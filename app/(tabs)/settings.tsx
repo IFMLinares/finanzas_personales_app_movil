@@ -55,6 +55,13 @@ export default function SettingsScreen() {
 
   const menuItems = [
     {
+      title: 'Vehículos',
+      subtitle: 'Perfiles y kilometraje manual',
+      icon: 'car-outline',
+      color: '#465fff',
+      onPress: () => router.push('/vehicles'),
+    },
+    {
       title: 'Categorías',
       subtitle: 'Gestionar tipos de gastos e ingresos',
       icon: 'pricetag-outline',

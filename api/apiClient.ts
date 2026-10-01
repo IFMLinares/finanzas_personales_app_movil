@@ -1,5 +1,5 @@
 import { DeviceEventEmitter } from 'react-native';
-import axios from 'axios';
+import axios, { isCancel } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { router } from 'expo-router';
 import { ENDPOINTS } from '../constants/Endpoints';
@@ -31,6 +31,9 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
+    // Intentional cancellation must bypass authentication recovery, even without a request config.
+    if (isCancel(error)) return Promise.reject(error);
+
     const originalRequest = error.config;
 
     // Si recibimos un 401 y no hemos reintentado ya esta petición
@@ -80,6 +83,9 @@ apiClient.interceptors.response.use(
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
+    // Blur/refresh cancellation is not a connection failure; preserve the rejection for the caller.
+    if (isCancel(error)) return Promise.reject(error);
+
     // Si no hay respuesta del servidor (error.request existe pero error.response no)
     // o el mensaje es explícitamente "Network Error"
     if (!error.response || error.message === 'Network Error') {
