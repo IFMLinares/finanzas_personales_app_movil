@@ -15,6 +15,7 @@ function harness({ refreshToken = null } = {}) {
   let accessToken = 'original-access';
   const requests = [], events = [], redirects = [], storageReads = [], storageWrites = [], refreshes = [], logs = [];
   const states = [], effects = [], cleanups = [];
+  const pendingStorage = new Map();
   const cache = new Map();
   const refreshClient = axios.create({ adapter: async config => {
     refreshes.push(config);
@@ -30,10 +31,11 @@ function harness({ refreshToken = null } = {}) {
     } },
     'react-native': { DeviceEventEmitter: { emit: (name, data) => events.push({ name, data }) } },
     'expo-secure-store': {
-      getItemAsync: async key => { storageReads.push(key); return key === 'refreshToken' ? refreshToken : accessToken; },
-      setItemAsync: async (key, value) => { storageWrites.push([key, value]); if (key === 'accessToken') accessToken = value; },
-      deleteItemAsync: async key => storageWrites.push(['delete', key]),
+      getItemAsync: async key => { storageReads.push(key); return key.startsWith('vehicles.pending.') ? pendingStorage.get(key) || null : key === 'refreshToken' ? refreshToken : accessToken; },
+      setItemAsync: async (key, value) => { storageWrites.push([key, value]); if (key === 'accessToken') accessToken = value; else if (key.startsWith('vehicles.pending.')) pendingStorage.set(key, value); },
+      deleteItemAsync: async key => { storageWrites.push(['delete', key]); pendingStorage.delete(key); },
     },
+    'expo-modules-core': { uuid: { v4: () => 'native-operation-key' } },
     'expo-router': {
       router: { replace: route => redirects.push(route) },
       useFocusEffect: effect => effects.push(effect),
@@ -79,7 +81,7 @@ function harness({ refreshToken = null } = {}) {
   const focus = () => effects.forEach(effect => cleanups.push(effect()));
   const blur = () => cleanups.splice(0).forEach(cleanup => cleanup?.());
   focus();
-  return { service, services, hook, focus, blur, states, requests, events, redirects, storageReads, storageWrites, refreshes, logs };
+  return { service, services, hook, focus, blur, states, requests, events, redirects, storageReads, storageWrites, refreshes, logs, load, pendingStorage };
 }
 
 async function admitted(h, count = 1) {
@@ -87,6 +89,31 @@ async function admitted(h, count = 1) {
   assert.equal(h.requests.length, count, 'Request must reach the fake adapter, never a network adapter');
   return h.requests[count - 1];
 }
+
+test('actual financial binding persists before authenticated Axios dispatch and replays a lost response unchanged', async () => {
+  const h = harness();
+  const { vehicleFinance, vehiclePending } = h.load('services/vehicleFinanceService.ts');
+  const api = vehicleFinance(7);
+  const scope = { user: 4, vehicle: 7, event: null };
+  const payload = { category: 'fuel', date: '2026-09-30', odometer_km: 0, liters: '5.125', financial: { mode: 'new_expense', account: 1, category: 3, original_amount: '9999999999999.999999', original_currency: 'USD', ves_per_usd: '40.123456' } };
+  const first = vehiclePending.submit(scope, 'create', payload, operation => api.execute(operation));
+  const rejected = assert.rejects(() => first);
+  const request = await admitted(h);
+  assert.equal(h.pendingStorage.size, 1);
+  assert.equal(request.config.headers.Authorization, 'Bearer original-access');
+  assert.equal(request.config.headers['X-Vehicle-Rejection-Recovery'], '1');
+  assert.equal(request.config.url, '/vehicles/7/events/');
+  assert.equal(JSON.parse(request.config.data).financial.original_amount, '9999999999999.999999');
+  request.reject(new axios.AxiosError('Response lost', 'ECONNABORTED', request.config));
+  await rejected;
+  const retry = vehiclePending.retry(scope, operation => api.execute(operation));
+  const replay = await admitted(h, 2);
+  assert.equal(replay.config.data, request.config.data);
+  replay.resolve({ id: 12, vehicle: 7 });
+  assert.equal((await retry).id, 12);
+  assert.equal(h.pendingStorage.size, 0);
+  h.blur();
+});
 
 function assertNoAuthEffects(h) {
   assert.equal(h.storageReads.includes('refreshToken'), false);

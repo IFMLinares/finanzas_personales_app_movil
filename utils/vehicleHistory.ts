@@ -1,4 +1,5 @@
 import { parseOdometer, parsePurchaseDate, VehicleValidationError } from './vehicleProfiles';
+import type { FinancialIntent, FinancialSnapshot } from './vehicleFinance';
 
 export const eventLabels = {
   maintenance: 'Mantenimiento', mechanic_visit: 'Visita al taller', purchase: 'Compra', cleaning: 'Limpieza', fuel: 'Combustible',
@@ -15,7 +16,7 @@ export interface VehicleEvent {
   workshop: string;
   liters: string | null;
   full_tank: boolean | null;
-  financial?: { status: string; transaction_id: number | null };
+  financial?: FinancialSnapshot;
 }
 export interface MaintenanceTarget {
   id: number;
@@ -26,7 +27,7 @@ export interface MaintenanceTarget {
   status: 'due' | 'upcoming';
   due_reasons: ('date' | 'odometer')[];
 }
-export type EventPayload = Partial<Omit<VehicleEvent, 'id' | 'vehicle' | 'financial'>> & { financial?: { mode: 'no_cost' } };
+export type EventPayload = Partial<Omit<VehicleEvent, 'id' | 'vehicle' | 'financial'>> & { financial?: FinancialIntent };
 export type TargetPayload = Partial<Pick<MaintenanceTarget, 'name' | 'due_date' | 'odometer_km'>>;
 
 export function parseLiters(value: unknown): string {

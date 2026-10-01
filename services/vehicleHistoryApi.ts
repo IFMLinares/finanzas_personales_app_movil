@@ -29,7 +29,10 @@ export function createVehicleHistoryApi<T extends VehicleEvent | MaintenanceTarg
     },
     async get(id: unknown, signal?: AbortSignal) { return checked(await request<T>('GET', detailPath(id), signal), id); },
     async create(data: EventPayload | TargetPayload, signal?: AbortSignal) { return checked(await request<T>('POST', path, signal, data)); },
-    async update(id: unknown, data: EventPayload | TargetPayload, signal?: AbortSignal) { return checked(await request<T>('PATCH', detailPath(id), signal, data), id); },
+    async update(id: unknown, data: EventPayload | TargetPayload, signal?: AbortSignal) {
+      if ('financial' in data) throw new VehicleValidationError('Las ediciones del historial no admiten instrucciones financieras.');
+      return checked(await request<T>('PATCH', detailPath(id), signal, data), id);
+    },
     async remove(id: unknown, signal?: AbortSignal): Promise<void> { await request('DELETE', detailPath(id), signal); },
   };
 }

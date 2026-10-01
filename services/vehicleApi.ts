@@ -8,7 +8,7 @@ export interface VehiclePage {
 }
 
 export interface Transport {
-  request<T>(config: { method: string; url: string; data?: object; signal?: AbortSignal }): Promise<{ data: T }>;
+  request<T>(config: { method: string; url: string; data?: object; signal?: AbortSignal; headers?: Record<string, string> }): Promise<{ data: T }>;
 }
 
 export function vehiclePagePath(baseURL: string | undefined, path: string, link = path): string {

@@ -1,0 +1,15 @@
+{
+  "roundedZero": {
+    "detail": "This operation was rejected without effect. Its key is permanently sealed.",
+    "vehicle_operation": { "action": "create", "event_id": null, "idempotency_key": "payment-1", "outcome": "rejected_no_effect", "user_id": 1, "vehicle_id": 1 }
+  },
+  "duplicateLink": {
+    "detail": "This operation was rejected without effect. Its key is permanently sealed.",
+    "vehicle_operation": { "action": "create", "event_id": null, "idempotency_key": "duplicate-key", "outcome": "rejected_no_effect", "user_id": 1, "vehicle_id": 1 }
+  },
+  "unlinked": {
+    "category": "maintenance", "date": "2026-09-01", "description": "Oil inspection",
+    "financial": { "account_amount": "100.0000", "account_currency": "VES", "account_id": 1, "category_id": 1, "historical_usd": "2.5000", "historical_ves": "100.0000", "live_expense": null, "mode": "new_expense", "original_amount": "2.500000", "original_currency": "USD", "original_expense_id": 1, "rate_source": "explicit", "status": "unlinked", "transaction_id": null, "ves_per_usd": "40.000000" },
+    "full_tank": null, "id": 1, "liters": null, "notes": "No payment", "odometer_km": 900, "user": 1, "vehicle": 1, "workshop": "Local mechanic"
+  }
+}

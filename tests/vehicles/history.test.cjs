@@ -194,6 +194,7 @@ test('actual route entry gates reject malformed parent/record params and auth st
     '@/components/ui/Button': {}, '@/components/ui/GlassCard': {}, '@/components/ui/Typography': {},
     './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' },
     './HistoryForm': {},
+    './FinancialDetail': {},
   };
   function entry(file) {
     const filename = path.resolve(root, file);
@@ -255,7 +256,7 @@ test('actual target list focus reloads backend status after manual mileage chang
     '@/utils/vehicleProfiles': load('utils/vehicleProfiles.ts'), '@/utils/vehicleHistory': history,
     '@/services/vehicleService': services,
     '@/components/ui/Button': { Button: 'Button' }, '@/components/ui/GlassCard': { GlassCard: 'GlassCard' }, '@/components/ui/Typography': { Typography: 'Typography' },
-    './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {},
+    './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': {},
   };
   function entry(file) {
     const filename = path.resolve(root, file);

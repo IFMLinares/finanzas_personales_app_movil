@@ -6,6 +6,7 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { Typography } from '@/components/ui/Typography';
 import { VehicleFeedback, VehicleScreen } from './VehicleScreen';
 import { HistoryForm } from './HistoryForm';
+import { FinancialDetail } from './FinancialDetail';
 import { useVehicleProfile, useVehicleRequest } from '@/hooks/useVehicleRequest';
 import { parseVehicleId } from '@/utils/vehicleProfiles';
 import { eventLabels, financialNote, MaintenanceTarget, targetStatus, VehicleEvent } from '@/utils/vehicleHistory';
@@ -99,6 +100,7 @@ function ExistingRecord({ parent, kind, recordId, edit }: { parent: number; kind
     <VehicleFeedback loading={loading} error={error} retry={!item ? refresh : undefined} />
     {item && !inaccessible && (edit ? <HistoryForm parent={parent} kind={kind} previous={item} /> : <>
       <GlassCard className="p-5 gap-2"><RecordContent item={item} /></GlassCard>
+      {isEvent && <FinancialDetail key={item.id} event={item as VehicleEvent} onChange={setItem} />}
       <Button title="Editar" disabled={loading} onPress={() => router.push({ pathname: isEvent ? '/vehicles/[id]/history/[recordId]/edit' : '/vehicles/[id]/targets/[recordId]/edit', params: { id: parent, recordId } })} />
       <Button title="Eliminar" variant="outline" loading={loading} disabled={loading} onPress={confirmDelete} />
     </>)}
