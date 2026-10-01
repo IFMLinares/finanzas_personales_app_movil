@@ -7,23 +7,25 @@ export interface VehiclePage {
   results: VehicleProfile[];
 }
 
-interface Transport {
-  request<T>(config: { method: string; url: string; data?: ProfilePayload; signal?: AbortSignal }): Promise<{ data: T }>;
+export interface Transport {
+  request<T>(config: { method: string; url: string; data?: object; signal?: AbortSignal }): Promise<{ data: T }>;
+}
+
+export function vehiclePagePath(baseURL: string | undefined, path: string, link = path): string {
+  const invalid = () => new VehicleValidationError('El enlace de paginación no es válido. Actualice la lista.');
+  if (!baseURL || /[\\\s#]/.test(link) || link.startsWith('//')) throw invalid();
+  const base = new URL(baseURL.replace(/\/+$/, '') + '/');
+  const collection = new URL(path.slice(1), base);
+  const target = new URL(link.startsWith(path) ? link.slice(1) : link, link.startsWith('?') ? collection : base);
+  if (!['https:', 'http:'].includes(base.protocol) || target.origin !== base.origin ||
+      target.username || target.password || target.hash || target.pathname !== collection.pathname) throw invalid();
+  const entries = Array.from(target.searchParams.entries());
+  if (entries.length && (entries.length !== 1 || entries[0][0] !== 'page' || !parseVehicleId(entries[0][1]))) throw invalid();
+  return path + target.search;
 }
 
 export function createVehicleApi(transport: Transport, baseURL?: string) {
-  function pagePath(link = '/vehicles/'): string {
-    const invalid = () => new VehicleValidationError('El enlace de paginación no es válido. Actualice la lista.');
-    if (!baseURL || /[\\\s#]/.test(link) || link.startsWith('//')) throw invalid();
-    const base = new URL(baseURL.replace(/\/+$/, '') + '/');
-    const collection = new URL('vehicles/', base);
-    const target = new URL(link.startsWith('/vehicles/') ? link.slice(1) : link, link.startsWith('?') ? collection : base);
-    if (!['https:', 'http:'].includes(base.protocol) || target.origin !== base.origin ||
-        target.username || target.password || target.hash || target.pathname !== collection.pathname) throw invalid();
-    const entries = Array.from(target.searchParams.entries());
-    if (entries.length && (entries.length !== 1 || entries[0][0] !== 'page' || !parseVehicleId(entries[0][1]))) throw invalid();
-    return '/vehicles/' + target.search;
-  }
+  const pagePath = (link?: string) => vehiclePagePath(baseURL, '/vehicles/', link);
 
   function detailPath(raw: unknown) {
     const id = parseVehicleId(raw);

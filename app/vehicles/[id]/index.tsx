@@ -38,6 +38,8 @@ function ProfileDetail({ id }: { id: number }) {
           </GlassCard>
           <Button title="Editar perfil" disabled={deletion.loading} onPress={() => router.push({ pathname: '/vehicles/[id]/edit', params: { id } })} />
           <Button title="Actualizar kilometraje" disabled={deletion.loading} onPress={() => router.push({ pathname: '/vehicles/[id]/odometer', params: { id } })} />
+          <Button title="Historial" disabled={deletion.loading} onPress={() => router.push({ pathname: '/vehicles/[id]/history', params: { id } })} />
+          <Button title="Próximos mantenimientos" disabled={deletion.loading} onPress={() => router.push({ pathname: '/vehicles/[id]/targets', params: { id } })} />
           <Button title="Eliminar perfil" variant="outline" loading={deletion.loading} disabled={deletion.loading} onPress={confirmDelete} />
         </>
       )}

@@ -73,12 +73,13 @@ function harness({ refreshToken = null } = {}) {
     vm.runInNewContext(`(function(require, module, exports) {${source}\n})`, sandbox, { filename })(localRequire, module, module.exports);
     return module.exports;
   }
-  const service = load('services/vehicleService.ts').vehicleService;
+  const services = load('services/vehicleService.ts');
+  const service = services.vehicleService;
   const hook = load('hooks/useVehicleRequest.ts').useVehicleRequest();
   const focus = () => effects.forEach(effect => cleanups.push(effect()));
   const blur = () => cleanups.splice(0).forEach(cleanup => cleanup?.());
   focus();
-  return { service, hook, focus, blur, states, requests, events, redirects, storageReads, storageWrites, refreshes, logs };
+  return { service, services, hook, focus, blur, states, requests, events, redirects, storageReads, storageWrites, refreshes, logs };
 }
 
 async function admitted(h, count = 1) {
@@ -177,3 +178,33 @@ test('a real 401 with a refresh token still refreshes and retries using fake ada
   assert.equal(h.events.length, 0);
   h.blur();
 });
+
+for (const factory of ['vehicleEvents', 'vehicleTargets']) {
+  test(`actual ${factory} delete is retryable after failure and inert after blur cancellation`, async () => {
+    const h = harness();
+    const service = h.services[factory](7);
+    let loaded = { id: 3, vehicle: 7 };
+    const original = loaded;
+    const first = h.hook.run(signal => service.remove(3, signal), () => { loaded = null; });
+    const failed = await admitted(h);
+    assert.equal(failed.config.method, 'delete');
+    assert.equal(failed.config.url, `/vehicles/7/${factory === 'vehicleEvents' ? 'events' : 'maintenance-targets'}/3/`);
+    failed.reject(new axios.AxiosError('Server error', 'ERR_BAD_RESPONSE', failed.config, null, { ...response(failed.config), status: 500 }));
+    await first;
+    assert.equal(loaded, original);
+    assert.ok(h.states[2]);
+    const second = h.hook.run(signal => service.remove(3, signal), () => { loaded = null; });
+    const canceled = await admitted(h, 2);
+    h.blur();
+    await second;
+    assert.equal(canceled.config.signal.aborted, true);
+    assert.equal(loaded, original);
+    assert.equal(h.events.length, 0);
+    h.focus();
+    const retry = h.hook.run(signal => service.remove(3, signal), () => { loaded = null; });
+    (await admitted(h, 3)).resolve(null);
+    await retry;
+    assert.equal(loaded, null);
+    h.blur();
+  });
+}
