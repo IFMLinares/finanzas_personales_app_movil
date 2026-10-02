@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { KeyboardAvoidingView, Platform, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Typography } from '@/components/ui/Typography';
 import { DatePickerBottomSheet } from '@/components/ui/DatePickerBottomSheet';
+import { SelectModal } from '@/components/ui/SelectModal';
 import { VehicleFeedback } from './VehicleScreen';
 import { useVehicleRequest } from '@/hooks/useVehicleRequest';
-import { parsePurchaseDate } from '@/utils/vehicleProfiles';
+import { parsePurchaseDate, vehicleError } from '@/utils/vehicleProfiles';
 import { buildEventPayload, buildTargetPayload, EventCategory, eventLabels, financialNote, MaintenanceTarget, VehicleEvent } from '@/utils/vehicleHistory';
 import { vehicleEvents, vehicleTargets } from '@/services/vehicleService';
 import { HistoryKind } from '@/services/vehicleHistoryApi';
@@ -50,6 +51,11 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
   const [workshop, setWorkshop] = useState(event?.workshop || '');
   const [liters, setLiters] = useState(event?.liters || '');
   const [full, setFull] = useState<boolean | null>(event?.full_tank ?? null);
+  const [step, setStep] = useState<'data' | 'expense'>('data');
+  const [detailsOpen, setDetailsOpen] = useState(Boolean(event && (event.description || event.workshop || event.notes)));
+  const [categoryPicker, setCategoryPicker] = useState(false);
+  const [tankPicker, setTankPicker] = useState(false);
+  const [validationError, setValidationError] = useState('');
   const [financial, setFinancial] = useState<FinancialDraft>({ mode: 'no_cost' });
   const [resources, setResources] = useState<FinanceResources>({ accounts: [], categories: [] });
   const payment = useVehicleFinancialOperation(parent, null, isEvent && !event);
@@ -59,52 +65,99 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
     if (router.canGoBack()) router.back();
     else router.replace({ pathname: isEvent ? '/vehicles/[id]/history' : '/vehicles/[id]/targets', params: { id: parent } });
   };
-  const save = () => void mutation.run(async signal => {
-    if (isEvent) {
-      const payload = buildEventPayload({ category, date, odometer_km: km, description, notes, workshop, liters, full_tank: full }, event);
-      const api = vehicleEvents(parent);
-      if (event) { if (Object.keys(payload).length) await api.update(event.id, payload, signal); }
-      else {
-        await payment.ensureNoPending();
-        payload.financial = buildFinancial(financial, resources);
-        if (payload.financial.mode === 'no_cost') await api.create(payload, signal);
-        else await payment.perform('create', payload, signal);
-      }
-    } else {
-      const payload = buildTargetPayload({ name, due_date: date, odometer_km: km }, target);
-      const api = vehicleTargets(parent);
-      if (target) { if (Object.keys(payload).length) await api.update(target.id, payload, signal); }
-      else await api.create(payload, signal);
+  const eventFields = () => ({ category, date, odometer_km: km, description, notes, workshop, liters, full_tank: full });
+  const next = () => {
+    if (disabled) return;
+    try {
+      buildEventPayload(eventFields());
+      setValidationError('');
+      setStep('expense');
+    } catch (cause) {
+      setDetailsOpen(true);
+      setValidationError(vehicleError(cause));
     }
-  }, completed);
-  return <View className="gap-3">
+  };
+  const save = () => {
+    if (disabled) return;
+    let createPayload: ReturnType<typeof buildEventPayload> | undefined;
+    if (isEvent && !event) {
+      try {
+        createPayload = buildEventPayload(eventFields());
+        setValidationError('');
+      } catch (cause) {
+        setDetailsOpen(true);
+        setStep('data');
+        setValidationError(vehicleError(cause));
+        return;
+      }
+    }
+    void mutation.run(async signal => {
+      if (isEvent) {
+        const payload = createPayload || buildEventPayload(eventFields(), event);
+        const api = vehicleEvents(parent);
+        if (event) { if (Object.keys(payload).length) await api.update(event.id, payload, signal); }
+        else {
+          await payment.ensureNoPending();
+          payload.financial = buildFinancial(financial, resources);
+          if (payload.financial.mode === 'no_cost') await api.create(payload, signal);
+          else await payment.perform('create', payload, signal);
+        }
+      } else {
+        const payload = buildTargetPayload({ name, due_date: date, odometer_km: km }, target);
+        const api = vehicleTargets(parent);
+        if (target) { if (Object.keys(payload).length) await api.update(target.id, payload, signal); }
+        else await api.create(payload, signal);
+      }
+    }, completed);
+  };
+  const creatingEvent = isEvent && !event;
+  const showingData = !creatingEvent || step === 'data';
+  const tankLabel = full === null ? 'Sin especificar' : full ? 'Sí' : 'No';
+  return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View className="gap-3">
     <VehicleFeedback error={mutation.error} />
-    {isEvent && !event && <VehicleFeedback error={payment.error} loading={payment.pending === undefined && !payment.error} retry={() => void payment.check()} />}
-    {isEvent && !event && payment.pending && <PendingFinancial pending={payment.pending} busy={mutation.loading} retry={() => void mutation.run(signal => payment.perform('retry', {}, signal), completed)} correct={() => void mutation.run(() => payment.correctRejected(), () => {})} />}
+    <VehicleFeedback error={validationError} />
+    {creatingEvent && <VehicleFeedback error={payment.error} loading={payment.pending === undefined && !payment.error} retry={() => void payment.check()} />}
+    {creatingEvent && payment.pending && <PendingFinancial pending={payment.pending} busy={mutation.loading} retry={() => void mutation.run(signal => payment.perform('retry', {}, signal), completed)} correct={() => void mutation.run(() => payment.correctRejected(), () => {})} />}
     {!mutation.inaccessible && <>
-      {isEvent && !event && !payment.blocked && <FinancialFields parent={parent} draft={financial} onChange={setFinancial} onResources={setResources} disabled={disabled} />}
-      {isEvent ? <>
-        <Typography>{event ? financialNote(event) : 'Sin gasto asociado'}</Typography>
-        <Typography weight="bold">Tipo de registro *</Typography>
-        {(Object.keys(eventLabels) as EventCategory[]).map(value => <Button key={value} title={eventLabels[value]} variant={category === value ? 'primary' : 'outline'} disabled={disabled} onPress={() => setCategory(value)} />)}
-        {category === 'purchase' && <Typography variant="caption">Registre la compra aquí. Su uso o instalación se registra por separado como mantenimiento.</Typography>}
-      </> : <Input label="Nombre *" value={name} onChangeText={setName} maxLength={100} editable={!disabled} />}
-      <CalendarInput value={date} onChange={setDate} optional={!isEvent} disabled={disabled} />
-      <Input label={isEvent ? `Kilometraje${category === 'fuel' ? ' *' : ' (opcional)'}` : 'Kilometraje objetivo (opcional)'} value={km} onChangeText={setKm} keyboardType="number-pad" editable={!disabled} />
-      <Typography variant="caption">{isEvent ? 'El kilometraje del historial no actualiza el kilometraje manual del perfil.' : 'Indique fecha o kilometraje, o ambos. El estado se calcula con el kilometraje manual del perfil y la fecha local del servidor.'}</Typography>
-      {isEvent && <>
-        {category === 'fuel' && <>
-          <Input label="Litros *" value={liters} onChangeText={setLiters} keyboardType="decimal-pad" editable={!disabled} />
-          <Typography variant="caption">Hasta tres decimales. Se admite coma o punto decimal.</Typography>
-          <Typography weight="bold">Tanque lleno</Typography>
-          {([{ value: null, label: 'Sin especificar' }, { value: true, label: 'Sí' }, { value: false, label: 'No' }] as const).map(option => <Button key={option.label} title={option.label} variant={full === option.value ? 'primary' : 'outline'} disabled={disabled} onPress={() => setFull(option.value)} />)}
+      {creatingEvent && <Typography weight="bold">{step === 'data' ? '1. Datos' : '2. Gasto'}</Typography>}
+      {showingData && <>
+        {isEvent ? <>
+          {event && <Typography>{financialNote(event)}</Typography>}
+          <Button title={`Tipo de registro: ${eventLabels[category]}`} variant="outline" disabled={disabled} onPress={() => setCategoryPicker(true)} accessibilityLabel="Seleccionar tipo de registro" />
+          <SelectModal isVisible={categoryPicker && !disabled} title="Tipo de registro" options={(Object.keys(eventLabels) as EventCategory[]).map(value => ({ id: value, label: eventLabels[value] }))} selectedValue={category} onClose={() => setCategoryPicker(false)} onSelect={option => {
+            if (!disabled) setCategory(option.id as EventCategory);
+            setCategoryPicker(false);
+          }} />
+          {category === 'purchase' && <Typography variant="caption">Registre la compra aquí. Su uso o instalación se registra por separado como mantenimiento.</Typography>}
+        </> : <Input label="Nombre *" value={name} onChangeText={setName} maxLength={100} editable={!disabled} />}
+        <CalendarInput value={date} onChange={setDate} optional={!isEvent} disabled={disabled} />
+        <Input label={isEvent ? `Kilometraje${category === 'fuel' ? ' *' : ' (opcional)'}` : 'Kilometraje objetivo (opcional)'} value={km} onChangeText={setKm} keyboardType="number-pad" editable={!disabled} />
+        <Typography variant="caption">{isEvent ? 'Este kilometraje se guarda solo en el historial; no cambia el kilometraje del perfil.' : 'Indique fecha o kilometraje, o ambos. El estado se calcula con el kilometraje manual del perfil y la fecha local del servidor.'}</Typography>
+        {isEvent && <>
+          {category === 'fuel' && <>
+            <Input label="Litros *" value={liters} onChangeText={setLiters} keyboardType="decimal-pad" editable={!disabled} />
+            <Typography variant="caption">Hasta tres decimales. Se admite coma o punto decimal.</Typography>
+            <Button title={`Tanque lleno: ${tankLabel}`} variant="outline" disabled={disabled} onPress={() => setTankPicker(true)} accessibilityLabel="Seleccionar estado de tanque lleno" />
+            <SelectModal isVisible={tankPicker && !disabled} title="Tanque lleno" options={[{ id: 'unspecified', label: 'Sin especificar' }, { id: 'true', label: 'Sí' }, { id: 'false', label: 'No' }]} selectedValue={full === null ? 'unspecified' : String(full)} onClose={() => setTankPicker(false)} onSelect={option => {
+              if (!disabled) setFull(option.id === 'unspecified' ? null : option.id === 'true');
+              setTankPicker(false);
+            }} />
+          </>}
+          <Button title={detailsOpen ? 'Ocultar detalles opcionales' : 'Agregar detalles opcionales'} variant="outline" disabled={disabled} accessibilityState={{ expanded: detailsOpen }} onPress={() => setDetailsOpen(value => !value)} />
+          {detailsOpen && <>
+            <Input label="Descripción (opcional)" value={description} onChangeText={setDescription} editable={!disabled} />
+            <Input label="Taller (opcional)" value={workshop} onChangeText={setWorkshop} maxLength={200} editable={!disabled} />
+            <Input label="Notas (opcional)" value={notes} onChangeText={setNotes} multiline editable={!disabled} />
+          </>}
         </>}
-        <Input label="Descripción (opcional)" value={description} onChangeText={setDescription} editable={!disabled} />
-        <Input label="Taller (opcional)" value={workshop} onChangeText={setWorkshop} maxLength={200} editable={!disabled} />
-        <Input label="Notas (opcional)" value={notes} onChangeText={setNotes} multiline editable={!disabled} />
       </>}
-      <Button title="Guardar" loading={mutation.loading} disabled={disabled} onPress={save} />
+      {creatingEvent && step === 'expense' && !payment.blocked && <FinancialFields parent={parent} draft={financial} onChange={setFinancial} onResources={setResources} disabled={disabled} />}
+      {creatingEvent && step === 'data' && <Button title="Siguiente" disabled={disabled} onPress={next} />}
+      {creatingEvent && step === 'expense' && <Button title="Atrás" variant="outline" disabled={disabled} onPress={() => setStep('data')} />}
+      {(!creatingEvent || step === 'expense') && <Button title="Guardar" loading={mutation.loading} disabled={disabled} onPress={save} />}
       <Button title="Cancelar y salir" variant="outline" disabled={mutation.loading} onPress={completed} />
     </>}
-  </View>;
+    </View>
+  </KeyboardAvoidingView>;
 }

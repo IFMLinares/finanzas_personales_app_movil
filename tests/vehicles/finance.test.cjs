@@ -204,7 +204,7 @@ function uiHarness({ sharedStorage, userId = 4 } = {}) {
   let adapter = async config => ({ data: { id: 12, vehicle: 7 } });
   const client = { defaults: { baseURL: 'https://offline.invalid/api' }, request: async config => { calls.push(plain({ ...config, signal: undefined })); return adapter(config); } };
   const boundaries = {
-    react, 'react-native': { View: 'View', RefreshControl: 'RefreshControl', Alert: { alert: (...args) => calls.push({ alert: args }) } },
+    react, 'react-native': { View: 'View', KeyboardAvoidingView: 'KeyboardAvoidingView', Platform: { OS: 'android' }, RefreshControl: 'RefreshControl', Alert: { alert: (...args) => calls.push({ alert: args }) } },
     'expo-router': { useFocusEffect: effect => effects.push(effect), useRouter: () => ({ canGoBack: () => true, back: () => calls.push({ back: true }) }), useLocalSearchParams: () => ({ id: '7' }) },
     '@/contexts/AuthContext': { useAuth: () => ({ user: { id: userId } }) },
     '@/api/apiClient': { __esModule: true, default: client },
@@ -228,17 +228,20 @@ function elements(tree) {
   return [tree, ...elements(tree.children)];
 }
 const settle = async () => { for (let tick = 0; tick < 80; tick++) await Promise.resolve(); };
-test('actual create form offers deliberate financial modes and metadata edit never offers payment creation', async () => {
+test('actual create form starts on Datos while metadata edit remains one payment-free form', async () => {
   const h = uiHarness(), Form = h.load('components/vehicles/HistoryForm.tsx').HistoryForm;
   let tree = h.render(Form, { parent: 7, kind: 'events' });
   h.focus(); await settle(); tree = h.render(Form, { parent: 7, kind: 'events' });
-  const modes = elements(tree).find(element => element.type?.name === 'FinancialFields');
-  assert.ok(modes, 'Create form must mount real financial choices');
-  assert.equal(modes.props.draft.mode, 'no_cost');
+  assert.match(text(tree), /1\. Datos/);
+  assert.ok(button(tree, 'Siguiente'));
+  assert.equal(elements(tree).some(element => element.type?.name === 'FinancialFields'), false);
+  assert.equal(elements(tree).some(element => element.props.title === 'Guardar'), false);
   h.blur();
   const edit = uiHarness();
   tree = edit.render(edit.load('components/vehicles/HistoryForm.tsx').HistoryForm, { parent: 7, kind: 'events', previous: { ...eventPayload, id: 12, vehicle: 7 } });
   assert.equal(elements(tree).some(element => element.type?.name === 'FinancialFields'), false);
+  assert.equal(elements(tree).some(element => element.props.title === 'Siguiente'), false);
+  assert.ok(button(tree, 'Guardar'));
 });
 
 const paidEvent = { id: 12, vehicle: 7, category: 'maintenance', date: '2026-09-30', financial: {
@@ -302,12 +305,95 @@ async function createForm(h) {
   h.render(Form, props); h.focus(); await settle();
   return { render: () => h.render(Form, props), Form, props };
 }
+function choose(tree, title) {
+  button(tree, title).props.onPress();
+}
+function selectModal(tree, title, id) {
+  node(tree, element => element.type === 'SelectModal' && element.props.title === title).props.onSelect({ id, label: String(id) });
+}
+function enterValidEventData(form, category = 'maintenance') {
+  let tree = form.render();
+  node(tree, element => element.type?.name === 'CalendarInput').props.onChange('2026-09-30');
+  tree = form.render();
+  if (category !== 'maintenance') {
+    choose(tree, 'Tipo de registro: Mantenimiento');
+    tree = form.render(); selectModal(tree, 'Tipo de registro', category);
+  }
+  if (category === 'fuel') {
+    tree = form.render(); node(tree, element => element.props.label?.startsWith('Kilometraje')).props.onChangeText('123');
+    tree = form.render(); node(tree, element => element.props.label === 'Litros *').props.onChangeText('5,125');
+    tree = form.render(); choose(tree, 'Tanque lleno: Sin especificar');
+    tree = form.render(); selectModal(tree, 'Tanque lleno', 'false');
+  }
+}
+function advanceToExpense(form) {
+  let tree = form.render();
+  button(tree, 'Siguiente').props.onPress();
+  return form.render();
+}
+test('Datos validates locally, preserves drafts and optional details, and reaches Gasto without writes', async () => {
+  const h = uiHarness(), form = await createForm(h);
+  let tree = form.render();
+  button(tree, 'Siguiente').props.onPress();
+  tree = form.render();
+  assert.match(node(tree, element => element.type === 'VehicleFeedback' && element.props.error).props.error, /fecha es obligatoria/i);
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.storage.values.size, 0);
+  assert.equal(button(tree, 'Ocultar detalles opcionales').props.accessibilityState.expanded, true);
+
+  enterValidEventData(form, 'fuel');
+  tree = form.render(); node(tree, element => element.props.label === 'Notas (opcional)').props.onChangeText('Conservar nota');
+  tree = form.render(); button(tree, 'Ocultar detalles opcionales').props.onPress();
+  tree = form.render(); assert.equal(elements(tree).some(element => element.props.label === 'Notas (opcional)'), false);
+  button(tree, 'Agregar detalles opcionales').props.onPress();
+  tree = form.render(); assert.equal(node(tree, element => element.props.label === 'Notas (opcional)').props.value, 'Conservar nota');
+  tree = advanceToExpense(form);
+  assert.match(text(tree), /2\. Gasto/);
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.storage.values.size, 0);
+  const fields = node(tree, element => element.type?.name === 'FinancialFields');
+  assert.equal(fields.props.draft.mode, 'no_cost');
+  fields.props.onChange({ mode: 'existing_expense', expense: 9, ves_per_usd: '40' });
+  fields.props.onResources({ ...resources, expenses: [expense] });
+  tree = form.render(); button(tree, 'Atrás').props.onPress(); tree = form.render();
+  assert.equal(node(tree, element => element.props.label === 'Notas (opcional)').props.value, 'Conservar nota');
+  assert.equal(node(tree, element => element.props.label === 'Litros *').props.value, '5,125');
+  assert.match(button(tree, 'Tanque lleno: No').props.title, /No/);
+  tree = advanceToExpense(form);
+  assert.equal(node(tree, element => element.type?.name === 'FinancialFields').props.draft.ves_per_usd, '40');
+  h.blur();
+});
+test('final save preserves every category and all three existing financial payload modes', async () => {
+  const cases = [
+    ...['maintenance', 'mechanic_visit', 'purchase', 'cleaning', 'fuel'].map(category => ({ category, financial: { mode: 'no_cost' } })),
+    { category: 'maintenance', financial: draft },
+    { category: 'maintenance', financial: { mode: 'existing_expense', expense: 9, ves_per_usd: '40' } },
+  ];
+  for (const expected of cases) {
+    const h = uiHarness(), form = await createForm(h);
+    enterValidEventData(form, expected.category);
+    let tree = advanceToExpense(form);
+    const fields = node(tree, element => element.type?.name === 'FinancialFields');
+    fields.props.onChange(expected.financial);
+    fields.props.onResources(expected.financial.mode === 'existing_expense' ? { ...resources, expenses: [expense] } : resources);
+    tree = form.render(); button(tree, 'Guardar').props.onPress(); await settle();
+    const request = h.calls.find(call => call.method === 'POST');
+    assert.equal(request.data.category, expected.category);
+    assert.equal(request.data.financial.mode, expected.financial.mode);
+    if (expected.category === 'fuel') {
+      assert.equal(request.data.liters, '5.125');
+      assert.equal(request.data.full_tank, false);
+    }
+    h.blur();
+  }
+});
 test('actual financial form double tap sends once, freezes unknown result and remount retries without edits', async () => {
   const h = uiHarness();
   h.adapter(async () => { throw new Error('server committed but response lost'); });
   const form = await createForm(h);
   let tree = form.render();
-  node(tree, element => element.type?.name === 'CalendarInput').props.onChange('2026-09-30');
+  enterValidEventData(form);
+  tree = advanceToExpense(form);
   const fields = node(tree, element => element.type?.name === 'FinancialFields');
   fields.props.onChange(draft); fields.props.onResources(resources);
   tree = form.render();
@@ -317,7 +403,7 @@ test('actual financial form double tap sends once, freezes unknown result and re
   assert.equal(h.storage.values.size, 1);
   tree = form.render();
   assert.equal(button(tree, 'Guardar').props.disabled, true);
-  assert.equal(node(tree, element => element.props.label === 'Descripción (opcional)').props.editable, false);
+  assert.equal(button(tree, 'Atrás').props.disabled, true);
   const pending = node(tree, element => element.type?.name === 'PendingFinancial');
   assert.equal(pending.props.pending.payload.financial.original_amount, '2.500000');
   h.blur();
@@ -339,27 +425,47 @@ test('actual no-cost save cannot bypass recovered financial operation and anothe
   await assert.rejects(() => store.submit(scope, 'create', eventPayload, async () => { throw new Error('timeout'); }));
   const h = uiHarness({ sharedStorage: storage }), form = await createForm(h);
   let tree = form.render();
-  node(tree, element => element.type?.name === 'CalendarInput').props.onChange('2026-09-30');
-  tree = form.render(); button(tree, 'Guardar').props.onPress(); await settle();
+  assert.equal(button(tree, 'Siguiente').props.disabled, true);
+  assert.ok(elements(tree).some(element => element.type?.name === 'PendingFinancial'));
+  enterValidEventData(form);
+  tree = form.render(); button(tree, 'Siguiente').props.onPress(); await settle();
   assert.equal(h.calls.length, 0);
   h.blur();
   const other = uiHarness({ sharedStorage: storage, userId: 5 }), otherForm = await createForm(other);
   tree = otherForm.render();
   assert.equal(elements(tree).some(element => element.type?.name === 'PendingFinancial'), false);
-  assert.ok(elements(tree).some(element => element.type?.name === 'FinancialFields'));
+  assert.ok(button(tree, 'Siguiente'));
   assert.equal(storage.values.size, 1);
   other.blur();
 });
-test('actual metadata form PATCH stays free of finance and preserves existing fuel target fields', async () => {
+test('actual metadata form stays single-step, opens existing details and PATCHes no finance', async () => {
   const h = uiHarness(), Form = h.load('components/vehicles/HistoryForm.tsx').HistoryForm;
-  const props = { parent: 7, kind: 'events', previous: { ...paidEvent, odometer_km: null, description: '', notes: '', workshop: '', liters: null, full_tank: null } };
+  const props = { parent: 7, kind: 'events', previous: { ...paidEvent, odometer_km: null, description: '', notes: 'Existing', workshop: '', liters: null, full_tank: null } };
   h.render(Form, props); h.focus(); await settle();
   let tree = h.render(Form, props);
+  assert.equal(elements(tree).some(element => element.props.title === 'Siguiente'), false);
+  assert.equal(button(tree, 'Ocultar detalles opcionales').props.accessibilityState.expanded, true);
   node(tree, element => element.props.label === 'Notas (opcional)').props.onChangeText('Changed metadata');
   tree = h.render(Form, props); button(tree, 'Guardar').props.onPress(); await settle();
   assert.deepEqual(h.calls[0], { method: 'PATCH', url: '/vehicles/7/events/12/', data: { notes: 'Changed metadata' } });
   assert.equal(h.storage.values.size, 0);
   h.blur();
+});
+test('actual metadata fuel switch clears fuel fields and targets keep their single form', async () => {
+  const h = uiHarness(), Form = h.load('components/vehicles/HistoryForm.tsx').HistoryForm;
+  const props = { parent: 7, kind: 'events', previous: { id: 12, vehicle: 7, category: 'fuel', date: '2026-09-30', odometer_km: 0, liters: '5.125', full_tank: false, description: '', notes: '', workshop: '' } };
+  h.render(Form, props); h.focus(); await settle();
+  let tree = h.render(Form, props);
+  choose(tree, 'Tipo de registro: Combustible');
+  tree = h.render(Form, props); selectModal(tree, 'Tipo de registro', 'cleaning');
+  tree = h.render(Form, props); button(tree, 'Guardar').props.onPress(); await settle();
+  assert.deepEqual(h.calls[0], { method: 'PATCH', url: '/vehicles/7/events/12/', data: { category: 'cleaning', liters: null, full_tank: null } });
+  h.blur();
+
+  const targetHarness = uiHarness();
+  const targetTree = targetHarness.render(targetHarness.load('components/vehicles/HistoryForm.tsx').HistoryForm, { parent: 7, kind: 'maintenance-targets' });
+  assert.equal(elements(targetTree).some(element => element.props.title === 'Siguiente' || element.props.title === 'Atrás'), false);
+  assert.ok(button(targetTree, 'Guardar'));
 });
 test('actual selectors use authenticated resource API and suggestion never replaces entered rate on refresh', async () => {
   const h = uiHarness(), Fields = h.load('components/vehicles/FinancialFields.tsx').OwnedFinancialFields;
@@ -653,7 +759,8 @@ test('P1 actual form requires Corregir datos before editing a classified 400 or 
       throw boundRejection(fixture, operation, status);
     });
     let tree = form.render();
-    node(tree, element => element.type?.name === 'CalendarInput').props.onChange('2026-09-30');
+    enterValidEventData(form);
+    tree = advanceToExpense(form);
     const fields = node(tree, element => element.type?.name === 'FinancialFields');
     fields.props.onChange(status === 400 ? { ...draft, original_amount: '0.000001' } : { mode: 'existing_expense', expense: 9, ves_per_usd: '40' });
     fields.props.onResources({ ...resources, expenses: [expense] });
@@ -681,12 +788,12 @@ test('P1 remounted rejected form permits no-cost only after explicit acknowledgm
   await assert.rejects(() => store.submit(scope, 'create', eventPayload, async operation => { throw boundRejection(recoveryFixture.roundedZero, operation, 400); }));
   const h = uiHarness({ sharedStorage: storage }), form = await createForm(h);
   let tree = form.render();
-  assert.equal(button(tree, 'Guardar').props.disabled, true);
+  assert.equal(button(tree, 'Siguiente').props.disabled, true);
   const pending = node(tree, element => element.type?.name === 'PendingFinancial');
   pending.props.correct(); await settle(); tree = form.render();
-  assert.equal(button(tree, 'Guardar').props.disabled, false);
-  node(tree, element => element.type?.name === 'CalendarInput').props.onChange('2026-09-30');
-  tree = form.render(); button(tree, 'Guardar').props.onPress(); await settle();
+  assert.equal(button(tree, 'Siguiente').props.disabled, false);
+  enterValidEventData(form);
+  tree = advanceToExpense(form); button(tree, 'Guardar').props.onPress(); await settle();
   assert.deepEqual(h.calls[0].data.financial, { mode: 'no_cost' });
   h.blur();
 });
