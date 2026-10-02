@@ -132,7 +132,7 @@ test('missing/inaccessible or mismatched details cannot masquerade as the reques
 
 test('server errors are scoped Spanish and retain history/target deletion explanation', () => {
   assert.match(profiles.vehicleError({ response: { status: 400, data: { history: ['Protected'] } } }), /historial.*mantenimiento/i);
-  assert.match(profiles.vehicleError({ response: { status: 404 } }), /no existe|disponible/i);
+  assert.equal(profiles.vehicleError({ response: { status: 404 } }), 'No se encontró el recurso solicitado. Revise la dirección de la API.');
   assert.match(profiles.vehicleError({ response: { status: 403 } }), /permiso/i);
   assert.match(profiles.vehicleError({ response: { status: 400, data: { brand: ['Invalid'] } } }), /marca/i);
   assert.match(profiles.vehicleError({}), /conexión/i);

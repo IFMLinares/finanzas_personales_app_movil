@@ -25,7 +25,7 @@ function harness({ refreshToken = null } = {}) {
     axios: { __esModule: true, isCancel: axios.isCancel, default: {
       create: config => axios.create({ ...config, adapter: request => new Promise((resolve, reject) => {
         request.signal?.addEventListener('abort', () => reject(new axios.CanceledError('Intentional cancellation', request)), { once: true });
-        requests.push({ config: request, reject, resolve: data => resolve(response(request, data)) });
+        requests.push({ config: request, reject, resolve: (data, status = 200) => resolve({ ...response(request, data), status }) });
       }) }),
       post: (...args) => refreshClient.post(...args),
     } },
@@ -89,6 +89,62 @@ async function admitted(h, count = 1) {
   assert.equal(h.requests.length, count, 'Request must reach the fake adapter, never a network adapter');
   return h.requests[count - 1];
 }
+
+test('actual hook and service accept isolated DRF profile create/list/detail response fixtures', async () => {
+  // Captured from the network-denying diagnose_profiles.py generator, not invented responses.
+  const fixture = require('./backend-profiles.json');
+  const h = harness();
+  const operations = [
+    [signal => h.service.create({ brand: 'Synthetic', model: 'Fixture' }, signal), fixture.created, 201],
+    [signal => h.service.list(undefined, signal), fixture.listing, 200],
+    [signal => h.service.get(String(fixture.created.id), signal), fixture.detail, 200],
+  ];
+  for (const [index, [operation, data, status]] of operations.entries()) {
+    let accepted;
+    const pending = h.hook.run(operation, value => { accepted = value; });
+    (await admitted(h, index + 1)).resolve(data, status);
+    await pending;
+    assert.deepEqual(JSON.parse(JSON.stringify(accepted)), data);
+    assert.equal(h.states[2], '');
+  }
+  h.blur();
+});
+
+for (const operation of ['list', 'create']) {
+  test(`actual hook collection ${operation} 404 reports unavailable module, not a missing vehicle`, async () => {
+    const h = harness();
+    const pending = h.hook.run(signal => operation === 'list'
+      ? h.service.list(undefined, signal)
+      : h.service.create({ brand: 'Synthetic', model: 'Fixture' }, signal));
+    const request = await admitted(h);
+    assert.equal(request.config.url, '/vehicles/');
+    request.reject(new axios.AxiosError('Not Found', 'ERR_BAD_REQUEST', request.config, null,
+      { ...response(request.config), status: 404 }));
+    await pending;
+    assert.equal(h.states[2], 'El módulo de vehículos no está disponible en el servidor configurado. Revise la dirección de la API.');
+    assertNoAuthEffects(h);
+    h.blur();
+  });
+}
+
+test('404 messaging distinguishes detail, nested and ambiguous request paths without exposing URLs', () => {
+  const { vehicleError } = harness().load('utils/vehicleProfiles.ts');
+  const message = (url, method = 'get') => vehicleError(new axios.AxiosError('Not Found', 'ERR_BAD_REQUEST',
+    { url, method }, null, { status: 404 }));
+  assert.equal(message('/vehicles/7/'), 'El vehículo no existe o ya no está disponible.');
+  assert.equal(message('https://offline.invalid/api/vehicles/7/?token=never-display'), message('/vehicles/7/'));
+  for (const url of ['/vehicles/7/events/', '/vehicles/7/maintenance-targets/', '/vehicles/7/events/2/', '/vehicles/7/summary/']) {
+    assert.equal(message(url), 'El recurso de vehículos solicitado no está disponible en el servidor configurado.');
+  }
+  for (const url of [undefined, '/unknown/', 'not a url', '/vehicles/7/extra/unknown/']) {
+    assert.equal(message(url), 'No se encontró el recurso solicitado. Revise la dirección de la API.');
+  }
+  assert.equal(message('/vehicles/', 'GET'), message('/api/vehicles/?page=2'));
+  assert.equal(message('/vehicles/7/', 'post'), message(undefined));
+  assert.equal(vehicleError({ response: { status: 404 } }), message(undefined));
+  assert.equal(vehicleError({ response: { status: 403 } }), 'No tiene permiso para acceder a este vehículo.');
+  assert.equal(vehicleError({ response: { status: 500 } }), 'No se pudo completar la operación del vehículo. Intente nuevamente.');
+});
 
 test('actual financial binding persists before authenticated Axios dispatch and replays a lost response unchanged', async () => {
   const h = harness();

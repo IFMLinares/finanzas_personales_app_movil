@@ -68,7 +68,25 @@ export function vehicleError(error: unknown): string {
   const response = (error as { response?: { status?: number; data?: Record<string, unknown> } })?.response;
   if (response?.status === 401) return 'La sesión venció. Inicie sesión nuevamente.';
   if (response?.status === 403) return 'No tiene permiso para acceder a este vehículo.';
-  if (response?.status === 404) return 'El vehículo no existe o ya no está disponible.';
+  if (response?.status === 404) {
+    const config = (error as { config?: { url?: string; method?: string } })?.config;
+    const method = config?.method?.toLowerCase();
+    let path = '';
+    try {
+      // Classify only the path; never include origins, query strings or credentials in UI copy.
+      if (config?.url) path = new URL(config.url, 'https://local.invalid').pathname;
+    } catch { /* Unknown request paths use the generic message below. */ }
+    if (/^\/(?:api\/)?vehicles\/$/.test(path) && (method === 'get' || method === 'post')) {
+      return 'El módulo de vehículos no está disponible en el servidor configurado. Revise la dirección de la API.';
+    }
+    if (/^\/(?:api\/)?vehicles\/[1-9]\d*\/$/.test(path) && ['get', 'patch', 'put', 'delete'].includes(method || '')) {
+      return 'El vehículo no existe o ya no está disponible.';
+    }
+    if (/^\/(?:api\/)?vehicles\/[1-9]\d*\/(?:events|maintenance-targets|summary)\/(?:[1-9]\d*\/)?$/.test(path)) {
+      return 'El recurso de vehículos solicitado no está disponible en el servidor configurado.';
+    }
+    return 'No se encontró el recurso solicitado. Revise la dirección de la API.';
+  }
   if (response?.status === 409) return 'Conflicto: esta operación o gasto ya existe, cambió o fue eliminado. La clave original se conserva; no se generará otro pago automáticamente. Revise el historial y Finanzas antes de reintentar.';
   if (response?.status === 400) {
     if (response.data?.history) return 'No se puede eliminar un vehículo con historial o metas de mantenimiento. El perfil se conserva.';

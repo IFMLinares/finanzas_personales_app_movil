@@ -1,0 +1,5 @@
+{
+  "created": {"id": 1, "user": 1, "brand": "Synthetic", "model": "Fixture", "nickname": "", "purchase_date": null, "current_odometer_km": 0},
+  "listing": {"count": 1, "next": null, "previous": null, "results": [{"id": 1, "user": 1, "brand": "Synthetic", "model": "Fixture", "nickname": "", "purchase_date": null, "current_odometer_km": 0}]},
+  "detail": {"id": 1, "user": 1, "brand": "Synthetic", "model": "Fixture", "nickname": "", "purchase_date": null, "current_odometer_km": 0}
+}
