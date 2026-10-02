@@ -37,6 +37,16 @@ function RecordContent({ item }: { item: RecordItem }) {
   </>;
 }
 
+function CompactHistoryRow({ item }: { item: VehicleEvent }) {
+  const shortFinancialStatus = financialNote(item).split('.')[0];
+  return <GlassCard className="p-4 gap-1">
+    <Typography weight="bold">{eventLabels[item.category]} · {item.date}</Typography>
+    <Typography variant="caption">{item.odometer_km === null ? 'Sin kilometraje' : `${item.odometer_km} km`} · {shortFinancialStatus}</Typography>
+    {!!item.description && <Typography numberOfLines={1}>{item.description}</Typography>}
+    <Typography variant="caption" accessibilityElementsHidden>›</Typography>
+  </GlassCard>;
+}
+
 function HistoryList({ parent, kind }: { parent: number; kind: HistoryKind }) {
   const router = useRouter();
   const api = useHistoryApi(parent, kind);
@@ -68,8 +78,8 @@ function HistoryList({ parent, kind }: { parent: number; kind: HistoryKind }) {
     <VehicleFeedback loading={loading} error={error} retry={inaccessible ? refresh : () => load(failedNext)} />
     {!inaccessible && <>
       {page?.results.length === 0 && !loading && !error && <Typography>{isEvent ? 'Aún no hay registros en el historial.' : 'Aún no hay mantenimientos programados.'}</Typography>}
-      {page?.results.map(item => <TouchableOpacity key={item.id} accessibilityRole="button" onPress={() => router.push({ pathname: isEvent ? '/vehicles/[id]/history/[recordId]' : '/vehicles/[id]/targets/[recordId]', params: { id: parent, recordId: item.id } })}>
-        <GlassCard className="p-5 gap-2"><RecordContent item={item} /></GlassCard>
+      {page?.results.map(item => <TouchableOpacity key={item.id} accessibilityRole="button" accessibilityLabel={isEvent ? `Ver ${eventLabels[(item as VehicleEvent).category]} del ${(item as VehicleEvent).date}` : `Ver mantenimiento ${(item as MaintenanceTarget).name}`} onPress={() => router.push({ pathname: isEvent ? '/vehicles/[id]/history/[recordId]' : '/vehicles/[id]/targets/[recordId]', params: { id: parent, recordId: item.id } })}>
+        {isEvent ? <CompactHistoryRow item={item as VehicleEvent} /> : <GlassCard className="p-5 gap-2"><RecordContent item={item} /></GlassCard>}
       </TouchableOpacity>)}
       {page?.next && !error && <Button title="Cargar más" variant="outline" disabled={loading} onPress={() => load(page.next!)} />}
     </>}

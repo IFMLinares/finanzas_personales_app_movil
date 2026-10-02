@@ -265,15 +265,29 @@ test('actual detail separates immutable original from live projections and unlin
   assert.match(confirmation[1], /el gasto y saldo se conservan/);
   h.blur();
 });
-test('actual summary displays incomplete exclusions, per-currency raw totals and both rate projections', () => {
+test('actual summary leads with exact projections and one switchable breakdown while raw currencies stay accessible', () => {
   const h = uiHarness(), Summary = h.load('components/vehicles/VehicleSummary.tsx').SummaryContent;
   const totals = { raw_totals: [{ currency: 'USD', amount: '2.5000', expense_count: 1 }, { currency: 'VES', amount: '40.0000', expense_count: 1 }], projected_totals: { basis: 'projected_at_snapshot_rate', usd: '3.5000', ves: '140.0000' } };
   const summary = { ...totals, vehicle_id: 7, status: 'incomplete', included_expense_count: 2, excluded_expense_count: 1, linked_expense_count: 3, period: { basis: 'finance_transaction_date', timezone: 'America/Caracas' }, by_event_category: [{ ...totals, category: 'fuel', expense_count: 2 }], by_finance_category: [{ ...totals, category_id: 3, label: 'Repairs', expense_count: 2 }] };
-  const tree = h.render(Summary, { summary });
+  let tree = h.render(Summary, { summary });
   assert.match(text(tree), /parciales.*1 gastos excluidos/);
-  assert.match(text(tree), /con tasa registrada/);
+  assert.match(text(tree), /USD 3,5000.*Bs 140,0000/);
+  assert.match(text(tree), /Desglose por\s+tipo/);
   assert.match(text(tree), /Combustible/);
+  assert.doesNotMatch(text(tree), /Repairs/);
+  assert.doesNotMatch(text(tree), /USD 2,5000/);
+  const callsBeforeSwitch = h.calls.length;
+  button(tree, 'Ver por categoría').props.onPress();
+  tree = h.render(Summary, { summary });
+  assert.match(text(tree), /Desglose por\s+categoría/);
   assert.match(text(tree), /Repairs/);
+  assert.doesNotMatch(text(tree), /Combustible/);
+  assert.equal(h.calls.length, callsBeforeSwitch, 'Breakdown switching is local');
+  assert.ok(button(tree, 'Ver por tipo'));
+  button(tree, 'Ver importes por moneda').props.onPress();
+  tree = h.render(Summary, { summary });
+  assert.match(text(tree), /USD 2,5000.*Bs 40,0000/);
+  assert.match(text(tree), /parciales.*1 gastos excluidos/, 'Incomplete warning remains visible after expanding details');
 });
 
 function node(tree, predicate) {
@@ -411,17 +425,85 @@ test('metadata service refuses financial PATCH before transport even if a caller
   assert.equal(dispatched, false);
 });
 const emptySummary = { vehicle_id: 7, status: 'complete', linked_expense_count: 0, included_expense_count: 0, excluded_expense_count: 0, period: { start_date: null, end_date: null, basis: 'finance_transaction_date', timezone: 'America/Caracas' }, raw_totals: [], projected_totals: { basis: 'projected_at_snapshot_rate', usd: '0.0000', ves: '0.0000' }, by_event_category: [], by_finance_category: [] };
-test('actual summary screen loads empty, applies calendar filters, fences canceled response and retries errors', async () => {
+test('actual summary screen collapses filters and uses the returned period until a draft is applied', async () => {
   const h = uiHarness(), Screen = h.load('components/vehicles/VehicleSummary.tsx').SummaryScreen;
-  h.adapter(async () => ({ data: emptySummary }));
+  const serverMonth = { ...emptySummary, period: { ...emptySummary.period, start_date: '2024-01-01', end_date: '2024-01-31' } };
+  h.adapter(async () => ({ data: serverMonth }));
   h.render(Screen, { parent: 7 }); h.focus(); await settle();
   let tree = h.render(Screen, { parent: 7 });
   assert.equal(h.calls[0].url, '/vehicles/7/summary/');
   assert.equal(node(tree, element => element.type?.name === 'SummaryContent').props.summary.included_expense_count, 0);
-  button(tree, 'Mes').props.onPress(); tree = h.render(Screen, { parent: 7 });
+  assert.deepEqual(plain(node(tree, element => element.type?.name === 'SummaryContent').props.summary.period), serverMonth.period);
+  assert.equal(elements(tree).some(element => element.props.title === 'Aplicar filtros'), false);
+  const show = button(tree, 'Mostrar filtros');
+  assert.equal(show.props.accessibilityState.expanded, false);
+  show.props.onPress(); tree = h.render(Screen, { parent: 7 });
+  assert.equal(button(tree, 'Ocultar filtros').props.accessibilityState.expanded, true);
+  button(tree, 'Período: Todo el período').props.onPress(); tree = h.render(Screen, { parent: 7 });
+  const period = node(tree, element => element.type === 'SelectModal' && element.props.title === 'Período');
+  period.props.onSelect({ id: 'month', label: 'Mes' });
+  tree = h.render(Screen, { parent: 7 });
   node(tree, element => element.props.label === 'Mes (AAAA-MM)').props.onChangeText('2024-02');
+  tree = h.render(Screen, { parent: 7 }); button(tree, 'Ocultar filtros').props.onPress();
+  tree = h.render(Screen, { parent: 7 });
+  assert.deepEqual(plain(node(tree, element => element.type?.name === 'SummaryContent').props.summary.period), serverMonth.period, 'Closing filters cannot relabel old totals with a draft period');
+  button(tree, 'Mostrar filtros').props.onPress(); tree = h.render(Screen, { parent: 7 });
+  button(tree, 'Período: Todo el período').props.onPress(); tree = h.render(Screen, { parent: 7 });
+  node(tree, element => element.type === 'SelectModal' && element.props.title === 'Período').props.onSelect({ id: 'month', label: 'Mes' });
+  tree = h.render(Screen, { parent: 7 }); node(tree, element => element.props.label === 'Mes (AAAA-MM)').props.onChangeText('2024-02');
+  h.adapter(async () => ({ data: { ...emptySummary, period: { ...emptySummary.period, start_date: '2024-02-01', end_date: '2024-02-29' } } }));
   tree = h.render(Screen, { parent: 7 }); button(tree, 'Aplicar filtros').props.onPress(); await settle();
   assert.equal(h.calls.at(-1).url, '/vehicles/7/summary/?start_date=2024-02-01&end_date=2024-02-29');
+  tree = h.render(Screen, { parent: 7 });
+  assert.deepEqual(plain(node(tree, element => element.type?.name === 'SummaryContent').props.summary.period), { ...emptySummary.period, start_date: '2024-02-01', end_date: '2024-02-29' });
+  assert.equal(button(tree, 'Mostrar filtros').props.accessibilityState.expanded, false);
+  h.blur();
+});
+test('actual summary keeps invalid and failed filter drafts open until a successful correction', async () => {
+  const h = uiHarness(), Screen = h.load('components/vehicles/VehicleSummary.tsx').SummaryScreen;
+  const appliedMonth = { ...emptySummary, period: { ...emptySummary.period, start_date: '2024-01-01', end_date: '2024-01-31' } };
+  h.adapter(async () => ({ data: appliedMonth }));
+  h.render(Screen, { parent: 7 }); h.focus(); await settle();
+  let tree = h.render(Screen, { parent: 7 });
+  button(tree, 'Mostrar filtros').props.onPress(); tree = h.render(Screen, { parent: 7 });
+  h.focus(); await settle(); tree = h.render(Screen, { parent: 7 });
+  assert.equal(button(tree, 'Ocultar filtros').props.accessibilityState.expanded, true, 'Focus refresh does not close the user-opened panel');
+  button(tree, 'Período: Todo el período').props.onPress(); tree = h.render(Screen, { parent: 7 });
+  node(tree, element => element.type === 'SelectModal' && element.props.title === 'Período').props.onSelect({ id: 'custom', label: 'Fechas personalizadas' });
+  tree = h.render(Screen, { parent: 7 });
+  node(tree, element => element.props.label === 'Inicio (AAAA-MM-DD)').props.onChangeText('2024-02-01');
+  tree = h.render(Screen, { parent: 7 });
+  node(tree, element => element.props.label === 'Fin (AAAA-MM-DD)').props.onChangeText('2024-02-30');
+  tree = h.render(Screen, { parent: 7 }); button(tree, 'Aplicar filtros').props.onPress(); await settle();
+  tree = h.render(Screen, { parent: 7 });
+  assert.equal(h.calls.length, 2, 'Invalid dates never reach the API');
+  assert.equal(button(tree, 'Ocultar filtros').props.accessibilityState.expanded, true);
+  assert.equal(node(tree, element => element.props.label === 'Inicio (AAAA-MM-DD)').props.value, '2024-02-01');
+  assert.equal(node(tree, element => element.props.label === 'Fin (AAAA-MM-DD)').props.value, '2024-02-30');
+  assert.equal(elements(tree).some(element => element.type?.name === 'SummaryContent'), false, 'Old totals are not relabeled as the invalid period');
+
+  node(tree, element => element.props.label === 'Fin (AAAA-MM-DD)').props.onChangeText('2024-02-29');
+  h.adapter(async () => { throw new Error('offline'); });
+  tree = h.render(Screen, { parent: 7 }); button(tree, 'Aplicar filtros').props.onPress(); await settle();
+  tree = h.render(Screen, { parent: 7 });
+  assert.equal(h.calls.at(-1).url, '/vehicles/7/summary/?start_date=2024-02-01&end_date=2024-02-29');
+  assert.equal(button(tree, 'Ocultar filtros').props.accessibilityState.expanded, true);
+  assert.equal(node(tree, element => element.props.label === 'Fin (AAAA-MM-DD)').props.value, '2024-02-29');
+  assert.equal(elements(tree).some(element => element.type?.name === 'SummaryContent'), false, 'Old totals are not relabeled after request failure');
+
+  const corrected = { ...emptySummary, period: { ...emptySummary.period, start_date: '2024-02-01', end_date: '2024-02-29' } };
+  h.adapter(async () => ({ data: corrected }));
+  button(tree, 'Aplicar filtros').props.onPress(); await settle(); tree = h.render(Screen, { parent: 7 });
+  assert.equal(h.calls.at(-1).url, '/vehicles/7/summary/?start_date=2024-02-01&end_date=2024-02-29');
+  assert.equal(button(tree, 'Mostrar filtros').props.accessibilityState.expanded, false);
+  assert.deepEqual(plain(node(tree, element => element.type?.name === 'SummaryContent').props.summary.period), corrected.period);
+  h.blur();
+});
+test('actual summary refresh, retry and cancel preserve applied request callbacks', async () => {
+  const h = uiHarness(), Screen = h.load('components/vehicles/VehicleSummary.tsx').SummaryScreen;
+  h.adapter(async () => ({ data: emptySummary }));
+  h.render(Screen, { parent: 7 }); h.focus(); await settle();
+  let tree = h.render(Screen, { parent: 7 });
   h.adapter(async () => { throw new Error('offline'); });
   tree = h.render(Screen, { parent: 7 }); button(tree, 'Actualizar resumen').props.onPress(); await settle();
   tree = h.render(Screen, { parent: 7 });

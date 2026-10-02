@@ -290,3 +290,94 @@ test('actual target list focus reloads backend status after manual mileage chang
   assert.equal(states.find(state => state?.results)?.results[0].status, 'due');
   cleanups.forEach(cleanup => cleanup?.());
 });
+
+test('actual history list uses compact rows while detail retains every record field', async () => {
+  const states = [], effects = [], pushes = [];
+  let cursor = 0;
+  let params = { id: '7' };
+  const detailed = { ...event, description: 'Cambio de aceite y filtro', workshop: 'Taller Central', notes: 'Usar repuesto original', financial: { status: 'linked', transaction_id: 10 } };
+  const requests = [];
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    Fragment: 'Fragment',
+    useState: initial => {
+      const index = cursor++;
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
+      return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }];
+    },
+    useCallback: callback => callback,
+    useMemo: factory => factory(),
+    useRef: initial => react.useState({ current: initial })[0],
+  };
+  const request = async config => {
+    requests.push(config.url);
+    if (config.url.endsWith('/3/')) return { data: detailed };
+    if (config.url.includes('page=2')) return { data: { count: 2, next: null, previous: '/vehicles/7/events/', results: [{ ...detailed, id: 2 }] } };
+    return { data: { count: 2, next: 'https://offline.invalid/api/vehicles/7/events/?page=2', previous: null, results: [detailed] } };
+  };
+  const services = { vehicleEvents: parent => createVehicleHistoryApi({ request }, 'https://offline.invalid/api', parent, 'events'), vehicleTargets() { assert.fail('Not a target test'); } };
+  const boundaries = {
+    react, 'react-native': { RefreshControl: 'RefreshControl', TouchableOpacity: 'TouchableOpacity', Alert: { alert() {} } },
+    'expo-router': { useLocalSearchParams: () => params, useRouter: () => ({ push: route => pushes.push(route) }), useFocusEffect: effect => effects.push(effect) },
+    '@/utils/vehicleProfiles': load('utils/vehicleProfiles.ts'), '@/utils/vehicleHistory': history,
+    '@/services/vehicleService': services,
+    '@/components/ui/Button': { Button: 'Button' }, '@/components/ui/GlassCard': { GlassCard: 'GlassCard' }, '@/components/ui/Typography': { Typography: 'Typography' },
+    './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': { FinancialDetail: 'FinancialDetail' },
+  };
+  function entry() {
+    const filename = path.resolve(root, 'components/vehicles/HistoryRoutes.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  }
+  boundaries['@/hooks/useVehicleRequest'] = (() => {
+    const filename = path.resolve(root, 'hooks/useVehicleRequest.ts');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  const { HistoryRoute } = entry();
+  const listRoute = HistoryRoute({ kind: 'events', mode: 'list' });
+  let tree = listRoute.type(listRoute.props);
+  effects.splice(0).forEach(effect => effect());
+  for (let tick = 0; tick < 30; tick++) await Promise.resolve();
+  cursor = 0; effects.length = 0; tree = listRoute.type(listRoute.props);
+  const expand = value => value && typeof value === 'object' && typeof value.type === 'function' ? value.type(value.props) : value;
+  const flatten = value => {
+    value = expand(value);
+    return Array.isArray(value) ? value.flatMap(flatten) : value && typeof value === 'object' ? [value, ...flatten(value.children)] : [];
+  };
+  const renderedText = value => {
+    value = expand(value);
+    return Array.isArray(value) ? value.map(renderedText).join(' ') : value && typeof value === 'object' ? renderedText(value.children) : String(value ?? '');
+  };
+  const listText = renderedText(tree);
+  assert.match(listText, /Combustible.*2026-09-30.*0 km.*Gasto vinculado.*Cambio de aceite y filtro/);
+  assert.doesNotMatch(listText, /Taller Central|Usar repuesto original|5\.125 litros|Tanque lleno/);
+  const row = flatten(tree).find(element => element.type === 'TouchableOpacity' && element.props.accessibilityLabel?.includes('Combustible'));
+  assert.ok(row);
+  row.props.onPress();
+  assert.equal(pushes[0].params.recordId, 3);
+  flatten(tree).find(element => element.props?.title === 'Cargar más').props.onPress();
+  for (let tick = 0; tick < 30; tick++) await Promise.resolve();
+  assert.equal(requests.at(-1), '/vehicles/7/events/?page=2');
+  cursor = 0; effects.length = 0; tree = listRoute.type(listRoute.props);
+  flatten(tree).find(element => element.props?.title === 'Actualizar lista').props.onPress();
+  for (let tick = 0; tick < 30; tick++) await Promise.resolve();
+  assert.equal(requests.at(-1), '/vehicles/7/events/');
+
+  states.length = 0; effects.length = 0; cursor = 0;
+  params = { id: '7', recordId: '3' };
+  const detailRoute = HistoryRoute({ kind: 'events', mode: 'detail' });
+  tree = detailRoute.type(detailRoute.props);
+  effects.splice(0).forEach(effect => effect());
+  for (let tick = 0; tick < 30; tick++) await Promise.resolve();
+  cursor = 0; effects.length = 0; tree = detailRoute.type(detailRoute.props);
+  const detailText = renderedText(tree);
+  assert.match(detailText, /Taller Central/);
+  assert.match(detailText, /Usar repuesto original/);
+  assert.match(detailText, /5\.125\s+litros/);
+  assert.ok(flatten(tree).some(element => element.type === 'FinancialDetail'));
+});
