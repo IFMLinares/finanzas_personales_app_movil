@@ -3,15 +3,16 @@ import axios, { isCancel } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { router } from 'expo-router';
 import { ENDPOINTS } from '../constants/Endpoints';
+import { API_BASE_URL } from './apiBaseUrl';
 
 const apiClient = axios.create({
-  baseURL: process.env.EXPO_PUBLIC_API_URL,
+  baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-console.log('[API] Client initialized with baseURL:', process.env.EXPO_PUBLIC_API_URL);
+console.log('[API] Client initialized with baseURL:', API_BASE_URL);
 
 // Interceptor de peticiones para añadir el Access Token
 apiClient.interceptors.request.use(
@@ -54,7 +55,7 @@ apiClient.interceptors.response.use(
         }
 
         // Intentar obtener un nuevo access token
-        const response = await axios.post(`${process.env.EXPO_PUBLIC_API_URL}${ENDPOINTS.AUTH.REFRESH}`, {
+        const response = await axios.post(`${API_BASE_URL}${ENDPOINTS.AUTH.REFRESH}`, {
           refresh: refreshToken,
         });
 
