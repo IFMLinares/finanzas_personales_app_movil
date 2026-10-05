@@ -1,7 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { createRequestGate, vehicleError, VehicleProfile } from '@/utils/vehicleProfiles';
-import { vehicleService } from '@/services/vehicleService';
+import { VehicleEvent } from '@/utils/vehicleHistory';
+import { vehicleEvents, vehicleService } from '@/services/vehicleService';
 
 export function useVehicleRequest() {
   const [gate] = useState(createRequestGate);
@@ -52,12 +53,32 @@ export function useVehicleRequest() {
 
 export function useVehicleProfile(id: number) {
   const [profile, setProfile] = useState<VehicleProfile | null>(null);
+  const [revision, setRevision] = useState(0);
   const { run, reset, loading, error } = useVehicleRequest();
   const refresh = useCallback(() => {
     reset();
     setProfile(null);
-    void run(signal => vehicleService.get(id, signal), setProfile);
+    void run(signal => vehicleService.get(id, signal), value => {
+      setProfile(value);
+      setRevision(current => current + 1);
+    });
   }, [id, run, reset]);
   useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
-  return { profile, refresh, loading, error };
+  return { profile, revision, refresh, loading, error };
+}
+
+export function useVehicleRecentEvents(id: number, enabled: boolean, refreshKey: number, limit = 4) {
+  const [events, setEvents] = useState<VehicleEvent[] | null>(null);
+  const { run, reset, loading, error } = useVehicleRequest();
+  const refresh = useCallback(() => {
+    reset();
+    setEvents(null);
+    if (!enabled) return;
+    void run(signal => vehicleEvents(id).list(undefined, signal), page => setEvents(page.results.slice(0, limit)));
+  }, [enabled, id, limit, reset, run]);
+  useEffect(() => {
+    refresh();
+    return reset;
+  }, [refresh, refreshKey, reset]);
+  return { events, refresh, loading, error };
 }
