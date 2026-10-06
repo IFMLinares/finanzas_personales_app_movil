@@ -1,0 +1,182 @@
+{
+  "base_url": "http://testserver/api",
+  "filters": {
+    "end_date": "2026-04-01",
+    "event_category": "cleaning",
+    "expense_link": "unlinked",
+    "page_size": 10,
+    "search": "Needle",
+    "start_date": "2026-04-01"
+  },
+  "page_1": {
+    "count": 12,
+    "next": "http://testserver/api/vehicles/1/events/?end_date=2026-04-01&event_category=cleaning&expense_link=unlinked&page=2&page_size=10&search=Needle&start_date=2026-04-01",
+    "previous": null,
+    "results": [
+      {
+        "category": "cleaning",
+        "date": "2026-04-01",
+        "description": "Needle 11",
+        "full_tank": null,
+        "id": 12,
+        "liters": null,
+        "notes": "",
+        "odometer_km": null,
+        "user": 1,
+        "vehicle": 1,
+        "workshop": ""
+      },
+      {
+        "category": "cleaning",
+        "date": "2026-04-01",
+        "description": "Needle 10",
+        "full_tank": null,
+        "id": 11,
+        "liters": null,
+        "notes": "",
+        "odometer_km": null,
+        "user": 1,
+        "vehicle": 1,
+        "workshop": ""
+      },
+      {
+        "category": "cleaning",
+        "date": "2026-04-01",
+        "description": "Needle 09",
+        "full_tank": null,
+        "id": 10,
+        "liters": null,
+        "notes": "",
+        "odometer_km": null,
+        "user": 1,
+        "vehicle": 1,
+        "workshop": ""
+      },
+      {
+        "category": "cleaning",
+        "date": "2026-04-01",
+        "description": "Needle 08",
+        "full_tank": null,
+        "id": 9,
+        "liters": null,
+        "notes": "",
+        "odometer_km": null,
+        "user": 1,
+        "vehicle": 1,
+        "workshop": ""
+      },
+      {
+        "category": "cleaning",
+        "date": "2026-04-01",
+        "description": "Needle 07",
+        "full_tank": null,
+        "id": 8,
+        "liters": null,
+        "notes": "",
+        "odometer_km": null,
+        "user": 1,
+        "vehicle": 1,
+        "workshop": ""
+      },
+      {
+        "category": "cleaning",
+        "date": "2026-04-01",
+        "description": "Needle 06",
+        "full_tank": null,
+        "id": 7,
+        "liters": null,
+        "notes": "",
+        "odometer_km": null,
+        "user": 1,
+        "vehicle": 1,
+        "workshop": ""
+      },
+      {
+        "category": "cleaning",
+        "date": "2026-04-01",
+        "description": "Needle 05",
+        "full_tank": null,
+        "id": 6,
+        "liters": null,
+        "notes": "",
+        "odometer_km": null,
+        "user": 1,
+        "vehicle": 1,
+        "workshop": ""
+      },
+      {
+        "category": "cleaning",
+        "date": "2026-04-01",
+        "description": "Needle 04",
+        "full_tank": null,
+        "id": 5,
+        "liters": null,
+        "notes": "",
+        "odometer_km": null,
+        "user": 1,
+        "vehicle": 1,
+        "workshop": ""
+      },
+      {
+        "category": "cleaning",
+        "date": "2026-04-01",
+        "description": "Needle 03",
+        "full_tank": null,
+        "id": 4,
+        "liters": null,
+        "notes": "",
+        "odometer_km": null,
+        "user": 1,
+        "vehicle": 1,
+        "workshop": ""
+      },
+      {
+        "category": "cleaning",
+        "date": "2026-04-01",
+        "description": "Needle 02",
+        "full_tank": null,
+        "id": 3,
+        "liters": null,
+        "notes": "",
+        "odometer_km": null,
+        "user": 1,
+        "vehicle": 1,
+        "workshop": ""
+      }
+    ]
+  },
+  "page_2": {
+    "count": 12,
+    "next": null,
+    "previous": "http://testserver/api/vehicles/1/events/?end_date=2026-04-01&event_category=cleaning&expense_link=unlinked&page_size=10&search=Needle&start_date=2026-04-01",
+    "results": [
+      {
+        "category": "cleaning",
+        "date": "2026-04-01",
+        "description": "Needle 01",
+        "full_tank": null,
+        "id": 2,
+        "liters": null,
+        "notes": "",
+        "odometer_km": null,
+        "user": 1,
+        "vehicle": 1,
+        "workshop": ""
+      },
+      {
+        "category": "cleaning",
+        "date": "2026-04-01",
+        "description": "Needle 00",
+        "full_tank": null,
+        "id": 1,
+        "liters": null,
+        "notes": "",
+        "odometer_km": null,
+        "user": 1,
+        "vehicle": 1,
+        "workshop": ""
+      }
+    ]
+  },
+  "vehicle_id": 1
+}

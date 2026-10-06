@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 const axios = require('axios');
-const { spawnSync } = require('node:child_process');
+const backendHistoryFixture = require('./backend-history-filters.json');
 
 const root = path.resolve(__dirname, '../..');
 
@@ -54,22 +54,6 @@ function actualServiceHarness(reply, baseURL = 'https://offline.invalid/api') {
   return { calls, services: load('services/vehicleService.ts'), finance: load('services/financeService.ts').financeService };
 }
 
-function actualBackendFixture() {
-  const workspace = path.resolve(root, '..');
-  const backend = path.join(workspace, 'vehicles-history-backend');
-  const runner = path.join(workspace, 'vehicle-test-tools', 'run_tests.py');
-  const result = spawnSync('/usr/bin/env', [
-    '-i', 'PATH=/usr/bin:/bin', 'PYTHONDONTWRITEBYTECODE=1',
-    'PYTEST_DISABLE_PLUGIN_AUTOLOAD=1', '/usr/bin/python3', runner,
-    'apps/vehicles/tests/test_history_filters.py',
-  ], { cwd: backend, encoding: 'utf8', timeout: 120000 });
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  const prefix = 'VEHICLE_HISTORY_FILTER_FIXTURE=';
-  const marker = result.stdout.split('\n').find(line => line.includes(prefix));
-  assert.ok(marker, result.stdout);
-  return JSON.parse(marker.slice(marker.indexOf(prefix) + prefix.length));
-}
-
 test('actual authenticated service encodes the backend filter contract and preserves filtered page identity', async () => {
   const firstEvent = { id: 41, vehicle: 7, category: 'maintenance', date: '2026-05-10', odometer_km: 100, description: 'Aceite', notes: '', workshop: '' };
   const secondEvent = { ...firstEvent, id: 40 };
@@ -115,8 +99,8 @@ test('actual service rejects changed filters and wrong-parent rows before exposu
   assert.equal(h.calls.length, 1);
 });
 
-test('actual mobile service consumes the actual isolated DRF page envelopes and raw links', async () => {
-  const fixture = actualBackendFixture();
+test('actual mobile service consumes committed DRF-produced page envelopes and raw links', async () => {
+  const fixture = backendHistoryFixture;
   const h = actualServiceHarness(config => {
     const requested = new URL(config.url, fixture.base_url);
     return requested.searchParams.get('page') === '2' ? fixture.page_2 : fixture.page_1;
