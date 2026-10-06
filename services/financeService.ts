@@ -116,15 +116,15 @@ class FinanceService {
     }));
   }
 
-  async getAccounts(): Promise<Account[]> {
-    const response = await apiClient.get<Account[]>(ENDPOINTS.FINANCE.ACCOUNTS);
+  async getAccounts(signal?: AbortSignal): Promise<Account[]> {
+    const response = await apiClient.get<Account[]>(ENDPOINTS.FINANCE.ACCOUNTS, { signal });
     const data = Array.isArray(response.data) ? response.data : [];
     // Ordenar por display_order. Si no tiene, se manda al final (999).
     return data.sort((a, b) => (a.display_order ?? 999) - (b.display_order ?? 999));
   }
 
-  async getCategories(): Promise<Category[]> {
-    const response = await apiClient.get<Category[]>(ENDPOINTS.FINANCE.CATEGORIES);
+  async getCategories(signal?: AbortSignal): Promise<Category[]> {
+    const response = await apiClient.get<Category[]>(ENDPOINTS.FINANCE.CATEGORIES, { signal });
     return Array.isArray(response.data) ? response.data : [];
   }
 

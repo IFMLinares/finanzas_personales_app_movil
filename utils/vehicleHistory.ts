@@ -1,10 +1,21 @@
-import { parseOdometer, parsePurchaseDate, VehicleValidationError } from './vehicleProfiles';
+import { parseOdometer, parsePurchaseDate, parseVehicleId, VehicleValidationError } from './vehicleProfiles';
 import type { FinancialIntent, FinancialSnapshot } from './vehicleFinance';
 
 export const eventLabels = {
   maintenance: 'Mantenimiento', mechanic_visit: 'Visita al taller', purchase: 'Compra', cleaning: 'Limpieza', fuel: 'Combustible',
 };
 export type EventCategory = keyof typeof eventLabels;
+export type ExpenseLinkFilter = 'all' | 'linked' | 'unlinked';
+export interface VehicleHistoryFilters {
+  search?: string;
+  start_date?: string;
+  end_date?: string;
+  event_category?: EventCategory;
+  expense_link?: ExpenseLinkFilter;
+  account?: number;
+  finance_category?: number;
+  page_size?: 10 | 20 | 50;
+}
 export interface VehicleEvent {
   id: number;
   vehicle: number;
@@ -29,6 +40,45 @@ export interface MaintenanceTarget {
 }
 export type EventPayload = Partial<Omit<VehicleEvent, 'id' | 'vehicle' | 'financial'>> & { financial?: FinancialIntent };
 export type TargetPayload = Partial<Pick<MaintenanceTarget, 'name' | 'due_date' | 'odometer_km'>>;
+
+export function vehicleHistoryFilters(input: VehicleHistoryFilters): VehicleHistoryFilters {
+  const filters: VehicleHistoryFilters = {};
+  if (input.search !== undefined) {
+    if (typeof input.search !== 'string' || !input.search.trim()) throw new VehicleValidationError('Escriba un texto para buscar o elimine el filtro de búsqueda.');
+    filters.search = input.search.trim();
+  }
+  for (const field of ['start_date', 'end_date'] as const) {
+    if (input[field] !== undefined) {
+      const value = calendarDate(input[field]);
+      if (!value) throw new VehicleValidationError('Seleccione un rango de fechas completo.');
+      filters[field] = value;
+    }
+  }
+  if ((filters.start_date && !filters.end_date) || (!filters.start_date && filters.end_date) ||
+      (filters.start_date && filters.end_date && filters.start_date > filters.end_date)) {
+    throw new VehicleValidationError('Seleccione un rango de fechas completo y en orden cronológico.');
+  }
+  if (input.event_category !== undefined) {
+    if (!Object.hasOwn(eventLabels, input.event_category)) throw new VehicleValidationError('Seleccione un tipo de registro válido.');
+    filters.event_category = input.event_category;
+  }
+  if (input.expense_link !== undefined && input.expense_link !== 'all') {
+    if (!['linked', 'unlinked'].includes(input.expense_link)) throw new VehicleValidationError('Seleccione un estado de gasto válido.');
+    filters.expense_link = input.expense_link;
+  }
+  for (const field of ['account', 'finance_category'] as const) {
+    if (input[field] !== undefined) {
+      const value = parseVehicleId(input[field]);
+      if (value === null) throw new VehicleValidationError('Seleccione una cuenta y categoría financiera válidas.');
+      filters[field] = value;
+    }
+  }
+  if (input.page_size !== undefined) {
+    if (![10, 20, 50].includes(input.page_size)) throw new VehicleValidationError('Seleccione 10, 20 o 50 registros por página.');
+    filters.page_size = input.page_size;
+  }
+  return filters;
+}
 
 export function parseLiters(value: unknown): string {
   if (typeof value !== 'string' || !/^\d{1,6}([.,]\d{1,3})?$/.test(value) || !/[1-9]/.test(value)) {

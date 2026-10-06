@@ -111,6 +111,30 @@ test('nested pagination retains backend order/status and accepts only its own co
   const targets = fakeApi('maintenance-targets', { ...page, next: null, results: [target] });
   assert.deepEqual((await targets.api.list()).results, [target]);
 });
+test('history list encodes applied filters and accepts only pagination links that preserve them', async () => {
+  const filteredPage = {
+    count: 21,
+    next: 'https://api.example.test/api/vehicles/7/events/?search=aceite&start_date=2026-05-01&end_date=2026-05-31&event_category=maintenance&expense_link=linked&account=4&finance_category=8&page_size=10&page=2',
+    previous: null,
+    results: [event],
+  };
+  const { api, calls } = fakeApi('events', filteredPage);
+  const filters = {
+    search: 'aceite', start_date: '2026-05-01', end_date: '2026-05-31',
+    event_category: 'maintenance', expense_link: 'linked', account: 4,
+    finance_category: 8, page_size: 10,
+  };
+  const first = await api.list({ filters });
+  assert.match(calls[0].url, /^\/vehicles\/7\/events\/\?/);
+  for (const pair of ['search=aceite', 'start_date=2026-05-01', 'end_date=2026-05-31', 'event_category=maintenance', 'expense_link=linked', 'account=4', 'finance_category=8', 'page_size=10']) {
+    assert.ok(calls[0].url.includes(pair), pair);
+  }
+  assert.ok(first.next.endsWith('page=2'));
+  await api.list({ filters, link: first.next });
+  await assert.rejects(() => api.list({ filters, link: first.next.replace('search=aceite', 'search=fuel') }));
+  await assert.rejects(() => api.list({ filters, link: first.next + '&page=3' }));
+  assert.equal(calls.length, 2);
+});
 test('foreign/context pagination and malformed route IDs are denied before transport', async () => {
   const { api, calls } = fakeApi('events', { count: 0, next: null, previous: null, results: [] });
   for (const next of ['https://evil.test/api/vehicles/7/events/', '//api.example.test/api/vehicles/7/events/', '/api/vehicles/8/events/', '/api/vehicles/7/maintenance-targets/', '/api/vehicles/', '/api/vehicles/7/events/?vehicle=8', '?page=0', '?page=2&page=3', '?page=2#x']) {
@@ -184,7 +208,7 @@ test('actual route entry gates reject malformed parent/record params and auth st
   let auth = { isLoading: false, user: null };
   const boundaries = {
     react: { createElement: (type, props, ...children) => ({ type, props, children }) },
-    'react-native': {},
+    'react-native': {}, '@expo/vector-icons': { Ionicons: 'Ionicons' },
     'expo-router': { useLocalSearchParams: () => params, Stack: 'Stack' },
     '@/contexts/AuthContext': { useAuth: () => auth },
     '@/utils/vehicleProfiles': load('utils/vehicleProfiles.ts'),
@@ -192,6 +216,8 @@ test('actual route entry gates reject malformed parent/record params and auth st
     '@/services/vehicleService': { vehicleEvents() { assert.fail('Route gate must not request'); }, vehicleTargets() { assert.fail('Route gate must not request'); } },
     '@/hooks/useVehicleRequest': {},
     '@/components/ui/Button': {}, '@/components/ui/GlassCard': {}, '@/components/ui/Typography': {},
+    '@/components/ui/DateFilterBottomSheet': {}, '@/components/ui/SelectModal': {},
+    '@/services/financeService': { financeService: {} }, '@/utils/vehicleFinance': {},
     './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' },
     './HistoryForm': {},
     './FinancialDetail': {},
@@ -251,11 +277,13 @@ test('actual target list focus reloads backend status after manual mileage chang
     return { data: { count: 1, next: null, previous: null, results: [responseItem] } };
   } }, 'https://offline.invalid/api', parent, 'maintenance-targets') };
   const boundaries = {
-    react, 'react-native': { RefreshControl: 'RefreshControl' },
+    react, 'react-native': { RefreshControl: 'RefreshControl' }, '@expo/vector-icons': { Ionicons: 'Ionicons' },
     'expo-router': { useLocalSearchParams: () => ({ id: '7' }), useRouter: () => ({}), useFocusEffect: effect => effects.push(effect) },
     '@/utils/vehicleProfiles': load('utils/vehicleProfiles.ts'), '@/utils/vehicleHistory': history,
     '@/services/vehicleService': services,
     '@/components/ui/Button': { Button: 'Button' }, '@/components/ui/GlassCard': { GlassCard: 'GlassCard' }, '@/components/ui/Typography': { Typography: 'Typography' },
+    '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' }, '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
+    '@/services/financeService': { financeService: {} }, '@/utils/vehicleFinance': { formatMoney: () => 'money' },
     './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': {},
   };
   function entry(file) {
@@ -312,16 +340,24 @@ test('actual history list uses compact rows while detail retains every record fi
   const request = async config => {
     requests.push(config.url);
     if (config.url.endsWith('/3/')) return { data: detailed };
-    if (config.url.includes('page=2')) return { data: { count: 2, next: null, previous: '/vehicles/7/events/', results: [{ ...detailed, id: 2 }] } };
-    return { data: { count: 2, next: 'https://offline.invalid/api/vehicles/7/events/?page=2', previous: null, results: [detailed] } };
+    if (config.url.includes('page=2')) {
+      const previous = new URLSearchParams(config.url.split('?')[1]);
+      previous.set('page', '1');
+      return { data: { count: 21, next: null, previous: `/vehicles/7/events/?${previous}`, results: [{ ...detailed, id: 2 }] } };
+    }
+    const query = config.url.split('?')[1] || '';
+    return { data: { count: 21, next: `https://offline.invalid/api/vehicles/7/events/?${query ? `${query}&` : ''}page=2`, previous: null, results: [detailed] } };
   };
   const services = { vehicleEvents: parent => createVehicleHistoryApi({ request }, 'https://offline.invalid/api', parent, 'events'), vehicleTargets() { assert.fail('Not a target test'); } };
   const boundaries = {
-    react, 'react-native': { RefreshControl: 'RefreshControl', TouchableOpacity: 'TouchableOpacity', Alert: { alert() {} } },
+    react, 'react-native': { RefreshControl: 'RefreshControl', TouchableOpacity: 'TouchableOpacity', TextInput: 'TextInput', View: 'View', Alert: { alert() {} } },
+    '@expo/vector-icons': { Ionicons: 'Ionicons' },
     'expo-router': { useLocalSearchParams: () => params, useRouter: () => ({ push: route => pushes.push(route) }), useFocusEffect: effect => effects.push(effect) },
     '@/utils/vehicleProfiles': load('utils/vehicleProfiles.ts'), '@/utils/vehicleHistory': history,
     '@/services/vehicleService': services,
     '@/components/ui/Button': { Button: 'Button' }, '@/components/ui/GlassCard': { GlassCard: 'GlassCard' }, '@/components/ui/Typography': { Typography: 'Typography' },
+    '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' }, '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
+    '@/services/financeService': { financeService: { getAccounts: async () => [], getCategories: async () => [] } }, '@/utils/vehicleFinance': { formatMoney: () => 'money' },
     './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': { FinancialDetail: 'FinancialDetail' },
   };
   function entry() {
@@ -353,20 +389,49 @@ test('actual history list uses compact rows while detail retains every record fi
     value = expand(value);
     return Array.isArray(value) ? value.map(renderedText).join(' ') : value && typeof value === 'object' ? renderedText(value.children) : String(value ?? '');
   };
+  assert.ok(flatten(tree).some(element => element.type === 'Button' && element.props.title === 'Agregar registro'));
+  assert.equal(flatten(tree).some(element => element.type === 'TextInput'), false);
+  flatten(tree).find(element => element.props?.title === 'Mostrar filtros').props.onPress();
+  cursor = 0; effects.length = 0; tree = listRoute.type(listRoute.props);
   const listText = renderedText(tree);
+  assert.match(listText, /Buscar en el historial|Buscar por descripción/);
+  assert.match(listText, /Todos los registros/);
+  assert.match(listText, /Página\s+1\s+\/\s+2/);
   assert.match(listText, /Combustible.*2026-09-30.*0 km.*Gasto vinculado.*Cambio de aceite y filtro/);
   assert.doesNotMatch(listText, /Taller Central|Usar repuesto original|5\.125 litros|Tanque lleno/);
+  flatten(tree).find(element => element.type === 'TextInput').props.onChangeText('aceite');
+  cursor = 0; effects.length = 0; tree = listRoute.type(listRoute.props);
+  flatten(tree).find(element => element.props?.title === 'Aplicar filtros').props.onPress();
+  for (let tick = 0; tick < 30; tick++) await Promise.resolve();
+  assert.equal(requests.at(-1), '/vehicles/7/events/?search=aceite&page_size=20');
+  cursor = 0; effects.length = 0; tree = listRoute.type(listRoute.props);
+  assert.match(renderedText(tree), /Filtros activos:\s+Texto:\s+aceite/);
+  flatten(tree).find(element => element.props?.title === 'Mostrar filtros').props.onPress();
+  cursor = 0; effects.length = 0; tree = listRoute.type(listRoute.props);
+  flatten(tree).find(element => element.type === 'TextInput').props.onChangeText('   ');
+  cursor = 0; effects.length = 0; tree = listRoute.type(listRoute.props);
+  const callsBeforeInvalidApply = requests.length;
+  flatten(tree).find(element => element.props?.title === 'Aplicar filtros').props.onPress();
+  cursor = 0; effects.length = 0; tree = listRoute.type(listRoute.props);
+  assert.equal(requests.length, callsBeforeInvalidApply);
+  assert.match(renderedText(tree), /Escriba un texto/);
+  flatten(tree).find(element => element.props?.title === 'Cancelar').props.onPress();
+  cursor = 0; effects.length = 0; tree = listRoute.type(listRoute.props);
+  tree.props.refreshControl.props.onRefresh();
+  for (let tick = 0; tick < 30; tick++) await Promise.resolve();
+  assert.equal(requests.at(-1), '/vehicles/7/events/?search=aceite&page_size=20');
   const row = flatten(tree).find(element => element.type === 'TouchableOpacity' && element.props.accessibilityLabel?.includes('Combustible'));
   assert.ok(row);
   row.props.onPress();
   assert.equal(pushes[0].params.recordId, 3);
-  flatten(tree).find(element => element.props?.title === 'Cargar más').props.onPress();
+  assert.equal(flatten(tree).some(element => element.props?.title === 'Cargar más'), false);
+  flatten(tree).find(element => element.props?.accessibilityLabel === 'Página siguiente').props.onPress();
   for (let tick = 0; tick < 30; tick++) await Promise.resolve();
-  assert.equal(requests.at(-1), '/vehicles/7/events/?page=2');
+  assert.equal(requests.at(-1), '/vehicles/7/events/?search=aceite&page_size=20&page=2');
   cursor = 0; effects.length = 0; tree = listRoute.type(listRoute.props);
-  flatten(tree).find(element => element.props?.title === 'Actualizar lista').props.onPress();
+  tree.props.refreshControl.props.onRefresh();
   for (let tick = 0; tick < 30; tick++) await Promise.resolve();
-  assert.equal(requests.at(-1), '/vehicles/7/events/');
+  assert.equal(requests.at(-1), '/vehicles/7/events/?search=aceite&page_size=20');
 
   states.length = 0; effects.length = 0; cursor = 0;
   params = { id: '7', recordId: '3' };

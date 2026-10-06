@@ -1,14 +1,37 @@
 import { Transport, vehiclePagePath } from './vehicleApi';
 import { parseVehicleId, VehicleValidationError } from '../utils/vehicleProfiles';
-import { EventPayload, MaintenanceTarget, TargetPayload, VehicleEvent } from '../utils/vehicleHistory';
+import { EventPayload, MaintenanceTarget, TargetPayload, VehicleEvent, VehicleHistoryFilters, vehicleHistoryFilters } from '../utils/vehicleHistory';
 
 export type HistoryKind = 'events' | 'maintenance-targets';
 export interface HistoryPage<T> { count: number; next: string | null; previous: string | null; results: T[] }
+export interface HistoryListRequest { filters: VehicleHistoryFilters; link?: string }
 export function createVehicleHistoryApi<T extends VehicleEvent | MaintenanceTarget>(transport: Transport, baseURL: string | undefined, rawParent: unknown, kind: HistoryKind) {
   const parent = parseVehicleId(rawParent);
   if (parent === null || !['events', 'maintenance-targets'].includes(kind)) throw new VehicleValidationError('El vehículo o el recurso no es válido.');
   const path = `/vehicles/${parent}/${kind}/`;
-  const pagePath = (link?: string) => vehiclePagePath(baseURL, path, link);
+  const filteredPath = (request: HistoryListRequest) => {
+    if (kind !== 'events') throw new VehicleValidationError('Los filtros solo corresponden al historial del vehículo.');
+    const filters = vehicleHistoryFilters(request.filters);
+    const expected = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) expected.set(key, String(value));
+    if (!request.link) return path + (expected.size ? `?${expected}` : '');
+    if (!baseURL || /[\\\s#]/.test(request.link) || request.link.startsWith('//')) throw new VehicleValidationError('El enlace de paginación no es válido. Actualice la lista.');
+    const base = new URL(baseURL.replace(/\/+$/, '') + '/');
+    const collection = new URL(path.slice(1), base);
+    const target = new URL(request.link.startsWith(path) ? request.link.slice(1) : request.link, request.link.startsWith('?') ? collection : base);
+    if (!['https:', 'http:'].includes(base.protocol) || target.origin !== base.origin || target.username || target.password || target.hash || target.pathname !== collection.pathname) {
+      throw new VehicleValidationError('El enlace de paginación no es válido. Actualice la lista.');
+    }
+    const keys = Array.from(new Set(target.searchParams.keys()));
+    if (Array.from(target.searchParams.entries()).length !== keys.length || keys.some(key => key !== 'page' && !expected.has(key)) ||
+        Array.from(expected).some(([key, value]) => target.searchParams.get(key) !== value) ||
+        keys.some(key => key !== 'page' && target.searchParams.get(key) !== expected.get(key)) ||
+        (target.searchParams.has('page') && !parseVehicleId(target.searchParams.get('page')))) {
+      throw new VehicleValidationError('El enlace de paginación no es válido. Actualice la lista.');
+    }
+    return path + target.search;
+  };
+  const pagePath = (request?: string | HistoryListRequest) => typeof request === 'object' && request !== null ? filteredPath(request) : vehiclePagePath(baseURL, path, request);
   const detailPath = (raw: unknown) => {
     const id = parseVehicleId(raw);
     if (id === null) throw new VehicleValidationError('El identificador del registro no es válido.');
@@ -23,9 +46,11 @@ export function createVehicleHistoryApi<T extends VehicleEvent | MaintenanceTarg
     return item;
   }
   return {
-    async list(next?: string, signal?: AbortSignal): Promise<HistoryPage<T>> {
+    async list(next?: string | HistoryListRequest, signal?: AbortSignal): Promise<HistoryPage<T>> {
       const page = await request<HistoryPage<T>>('GET', pagePath(next), signal);
-      return { ...page, results: page.results.map(item => checked(item)), next: page.next ? pagePath(page.next) : null, previous: page.previous ? pagePath(page.previous) : null };
+      const filters = typeof next === 'object' && next !== null ? next.filters : null;
+      const guard = (link: string) => pagePath(filters ? { filters, link } : link);
+      return { ...page, results: page.results.map(item => checked(item)), next: page.next ? guard(page.next) : null, previous: page.previous ? guard(page.previous) : null };
     },
     async get(id: unknown, signal?: AbortSignal) { return checked(await request<T>('GET', detailPath(id), signal), id); },
     async create(data: EventPayload | TargetPayload, signal?: AbortSignal) { return checked(await request<T>('POST', path, signal, data)); },
