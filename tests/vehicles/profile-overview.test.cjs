@@ -400,7 +400,9 @@ test('actual create, edit and delete flows refresh the profile preview through a
   h.focus(tree);
   await h.settle();
   tree = h.renderComponent(Form, formProps);
-  flatten(tree).find(item => item.props?.label === 'Fecha *').props.onChangeText('2026-10-06');
+  flatten(tree).find(item => item.type === 'TouchableOpacity' && item.props.accessibilityLabel === 'Fecha').props.onPress();
+  tree = h.renderComponent(Form, formProps);
+  flatten(tree).find(item => item.type === 'DatePickerBottomSheet').props.onSelectDate(new Date(2026, 9, 6, 12));
   tree = h.renderComponent(Form, formProps);
   flatten(tree).find(item => item.props?.title === 'Agregar detalles opcionales').props.onPress();
   tree = h.renderComponent(Form, formProps);

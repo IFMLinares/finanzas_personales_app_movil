@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -19,6 +20,11 @@ import { useVehicleFinancialOperation } from '@/hooks/useVehicleFinancialOperati
 
 function CalendarInput({ value, onChange, optional, disabled }: { value: string; onChange: (value: string) => void; optional?: boolean; disabled: boolean }) {
   const [visible, setVisible] = useState(false);
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
+  useEffect(() => {
+    if (disabled) setVisible(false);
+  }, [disabled]);
   let selected = new Date();
   try {
     if (parsePurchaseDate(value)) {
@@ -29,9 +35,41 @@ function CalendarInput({ value, onChange, optional, disabled }: { value: string;
     }
   } catch { /* Keep invalid typed input visible for submit validation. */ }
   return <>
-    <Input label={optional ? 'Fecha objetivo (opcional)' : 'Fecha *'} placeholder="AAAA-MM-DD" value={value} onChangeText={onChange} editable={!disabled} autoCapitalize="none" />
-    <Button title="Seleccionar fecha" variant="outline" disabled={disabled} onPress={() => setVisible(true)} />
-    <DatePickerBottomSheet isVisible={visible} value={selected} title="Seleccionar fecha" onClose={() => setVisible(false)} onSelectDate={date => {
+    <View className="mb-6">
+      <Typography variant="label" className="text-white/90 mb-2 ml-1">
+        {optional ? 'Fecha objetivo (opcional)' : 'Fecha *'}
+      </Typography>
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={optional ? 'Fecha objetivo' : 'Fecha'}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        onPress={() => {
+          if (!disabledRef.current) setVisible(true);
+        }}
+        className={`bg-white/5 border border-white/10 rounded-2xl h-14 px-4 flex-row items-center ${disabled ? 'opacity-50' : ''}`}
+      >
+        <Typography className={`flex-1 text-base ${value ? 'text-white' : 'text-white/70'}`}>
+          {value || 'AAAA-MM-DD'}
+        </Typography>
+        {optional && value && <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Borrar fecha objetivo"
+          disabled={disabled}
+          onPress={event => {
+            event.stopPropagation();
+            if (!disabledRef.current) onChange('');
+          }}
+          className="h-full justify-center px-3"
+        >
+          <Ionicons name="close-circle-outline" size={20} color="rgba(255, 255, 255, 0.7)" />
+        </TouchableOpacity>}
+        <Ionicons name="calendar-outline" size={20} color="rgba(255, 255, 255, 0.7)" />
+      </TouchableOpacity>
+    </View>
+    <DatePickerBottomSheet isVisible={visible && !disabled} value={selected} title="Seleccionar fecha" onClose={() => setVisible(false)} onSelectDate={date => {
+      setVisible(false);
+      if (disabledRef.current) return;
       onChange(`${String(date.getFullYear()).padStart(4, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`);
     }} />
   </>;

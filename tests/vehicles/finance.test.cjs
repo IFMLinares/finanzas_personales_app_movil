@@ -199,12 +199,14 @@ function uiHarness({ sharedStorage, userId = 4 } = {}) {
     useRef: initial => react.useState({ current: initial })[0],
     useCallback: callback => callback,
     useMemo: factory => factory(),
+    useEffect: effect => effect(),
   };
   const storage = sharedStorage || memoryStorage();
   let adapter = async config => ({ data: { id: 12, vehicle: 7 } });
   const client = { defaults: { baseURL: 'https://offline.invalid/api' }, request: async config => { calls.push(plain({ ...config, signal: undefined })); return adapter(config); } };
   const boundaries = {
-    react, 'react-native': { View: 'View', KeyboardAvoidingView: 'KeyboardAvoidingView', Platform: { OS: 'android' }, RefreshControl: 'RefreshControl', Alert: { alert: (...args) => calls.push({ alert: args }) } },
+    react, 'react-native': { View: 'View', TouchableOpacity: 'TouchableOpacity', KeyboardAvoidingView: 'KeyboardAvoidingView', Platform: { OS: 'android' }, RefreshControl: 'RefreshControl', Alert: { alert: (...args) => calls.push({ alert: args }) } },
+    '@expo/vector-icons': { Ionicons: 'Ionicons' },
     'expo-router': { useFocusEffect: effect => effects.push(effect), useRouter: () => ({ canGoBack: () => true, back: () => calls.push({ back: true }) }), useLocalSearchParams: () => ({ id: '7' }) },
     '@/contexts/AuthContext': { useAuth: () => ({ user: { id: userId } }) },
     '@/api/apiClient': { __esModule: true, default: client },
@@ -311,9 +313,15 @@ function choose(tree, title) {
 function selectModal(tree, title, id) {
   node(tree, element => element.type === 'SelectModal' && element.props.title === title).props.onSelect({ id, label: String(id) });
 }
+function selectCalendarDate(tree, year, month, day) {
+  const calendar = node(tree, element => element.type?.name === 'CalendarInput');
+  const dateField = calendar.type(calendar.props);
+  node(dateField, element => element.type === 'TouchableOpacity' && element.props.accessibilityLabel === (calendar.props.optional ? 'Fecha objetivo' : 'Fecha')).props.onPress();
+  node(dateField, element => element.type === 'DatePickerBottomSheet').props.onSelectDate(new Date(year, month - 1, day, 12));
+}
 function enterValidEventData(form, category = 'maintenance') {
   let tree = form.render();
-  node(tree, element => element.type?.name === 'CalendarInput').props.onChange('2026-09-30');
+  selectCalendarDate(tree, 2026, 9, 30);
   tree = form.render();
   if (category !== 'maintenance') {
     choose(tree, 'Tipo de registro: Mantenimiento');
@@ -379,6 +387,7 @@ test('final save preserves every category and all three existing financial paylo
     tree = form.render(); button(tree, 'Guardar').props.onPress(); await settle();
     const request = h.calls.find(call => call.method === 'POST');
     assert.equal(request.data.category, expected.category);
+    assert.equal(request.data.date, '2026-09-30');
     assert.equal(request.data.financial.mode, expected.financial.mode);
     if (expected.category === 'fuel') {
       assert.equal(request.data.liters, '5.125');
@@ -445,9 +454,11 @@ test('actual metadata form stays single-step, opens existing details and PATCHes
   let tree = h.render(Form, props);
   assert.equal(elements(tree).some(element => element.props.title === 'Siguiente'), false);
   assert.equal(button(tree, 'Ocultar detalles opcionales').props.accessibilityState.expanded, true);
+  selectCalendarDate(tree, 2024, 2, 29);
+  tree = h.render(Form, props);
   node(tree, element => element.props.label === 'Notas (opcional)').props.onChangeText('Changed metadata');
   tree = h.render(Form, props); button(tree, 'Guardar').props.onPress(); await settle();
-  assert.deepEqual(h.calls[0], { method: 'PATCH', url: '/vehicles/7/events/12/', data: { notes: 'Changed metadata' } });
+  assert.deepEqual(h.calls[0], { method: 'PATCH', url: '/vehicles/7/events/12/', data: { date: '2024-02-29', notes: 'Changed metadata' } });
   assert.equal(h.storage.values.size, 0);
   h.blur();
 });
