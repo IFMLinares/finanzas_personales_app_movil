@@ -8,6 +8,7 @@ import { VehicleFeedback } from './VehicleScreen';
 import { useVehicleRequest } from '@/hooks/useVehicleRequest';
 import { vehicleFinance } from '@/services/vehicleFinanceService';
 import { ExpenseOption, FinanceResources, FinancialMode, formatMoney } from '@/utils/vehicleFinance';
+import { ExpenseAccountCards, ExpenseAmountHero, ExpenseCategoryCard } from '@/components/finance/ExpenseCreationSections';
 
 export type FinancialDraft = Record<string, unknown> & { mode: FinancialMode; ves_per_usd?: string; original_amount?: string; original_currency?: string };
 export const financialModes: { mode: FinancialMode; label: string }[] = [
@@ -59,10 +60,32 @@ export function OwnedFinancialFields({ parent, draft, onChange, onResources, dis
   return <>
     <VehicleFeedback loading={request.loading} error={request.error} retry={refresh} />
     {draft.mode === 'new_expense' ? <>
-      <Button title={`Cuenta: ${resources.accounts.find(item => item.id === draft.account)?.name || 'Seleccionar'}`} variant="outline" disabled={busy} onPress={() => setSelector('account')} />
-      <Button title={`Categoría financiera: ${resources.categories.find(item => item.id === draft.category)?.name || 'Seleccionar'}`} variant="outline" disabled={busy} onPress={() => setSelector('category')} />
-      <Input label="Monto original *" value={draft.original_amount || ''} keyboardType="decimal-pad" editable={!busy} onChangeText={value => onChange({ ...draft, original_amount: value })} />
-      {['USD', 'VES'].map(code => <Button key={code} title={code === 'VES' ? 'Bs' : 'USD'} variant={draft.original_currency === code ? 'primary' : 'outline'} disabled={busy} onPress={() => onChange({ ...draft, original_currency: code })} />)}
+      <ExpenseAmountHero
+        amount={draft.original_amount || ''}
+        currency={draft.original_currency === 'USD' || draft.original_currency === 'VES' ? draft.original_currency : undefined}
+        accentColor="#f43f5e"
+        disabled={busy}
+        onAmountChange={value => onChange({ ...draft, original_amount: value })}
+        onCurrencyChange={value => onChange({ ...draft, original_currency: value })}
+        rateContext={draft.ves_per_usd ? `Tasa real: ${draft.ves_per_usd} VES/USD` : 'Ingrese la tasa real usada para este gasto.'}
+      />
+      <ExpenseAccountCards
+        title="¿De dónde sale?"
+        accounts={resources.accounts.map(account => ({ id: account.id, name: account.name, detail: account.currency_detail.code === 'VES' ? 'Bs' : account.currency_detail.code }))}
+        selectedId={draft.account as number | undefined}
+        disabled={busy}
+        loading={request.loading}
+        onSelect={value => onChange({ ...draft, account: value })}
+      />
+      <ExpenseCategoryCard
+        title="¿En qué se usó?"
+        name={resources.categories.find(item => item.id === draft.category)?.name}
+        subtitle="Gasto"
+        accentColor="#f43f5e"
+        disabled={busy}
+        loading={request.loading}
+        onPress={() => { if (!busy) setSelector('category'); }}
+      />
       <Typography variant="caption">El servidor convierte el monto a la moneda de la cuenta y redondea a cuatro decimales. El monto original se conserva.</Typography>
     </> : <>
       <Button title={`Gasto: ${draft.expense ? `#${draft.expense}` : 'Seleccionar'}`} variant="outline" disabled={busy} onPress={() => setSelector('expense')} />

@@ -53,6 +53,7 @@ function createHarness() {
     '@/services/vehicleService': { vehicleEvents: () => ({}), vehicleTargets: () => ({}) },
     './FinancialFields': { FinancialFields: 'FinancialFields' },
     './PendingFinancial': { PendingFinancial: 'PendingFinancial' },
+    '@/components/finance/ExpenseCreationSections': { ExpenseConfirmationButton: 'ExpenseConfirmationButton' },
     '@/utils/vehicleFinance': { buildFinancial: value => value },
     '@/hooks/useVehicleFinancialOperation': { useVehicleFinancialOperation: () => ({ blocked: false, pending: null, error: '', check() {} }) },
   };

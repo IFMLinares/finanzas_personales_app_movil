@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, ScrollView, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
+import { View, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -12,6 +12,7 @@ import { DatePickerBottomSheet } from '@/components/ui/DatePickerBottomSheet';
 import { financeService } from '@/services/financeService';
 import { transactionService } from '@/services/transactionService';
 import { appendMoneyDigit, deleteMoneyDigit } from '@/utils/moneyInput';
+import { ExpenseAccountCards, ExpenseAmountHero, ExpenseCategoryCard, ExpenseConfirmationButton } from '@/components/finance/ExpenseCreationSections';
 
 export default function CreateTransactionScreen() {
   const router = useRouter();
@@ -213,45 +214,17 @@ export default function CreateTransactionScreen() {
       </View>
 
       {/* Main Display Sector (Always Visible) */}
-      <View className={`justify-center items-center px-4 transition-all ${step === 'details' ? 'flex-0 py-8' : 'flex-1'}`}>
-        
-        {step === 'amount' && (
-          <TouchableOpacity 
-            onPress={toggleCurrency}
-            activeOpacity={0.7}
-            className="bg-white/5 px-4 py-2 rounded-full border border-white/10 mb-6 flex-row items-center"
-          >
-            <Ionicons name="swap-vertical" size={14} color="#94a3b8" />
-            <Typography className="text-ink-tertiary ml-2 uppercase text-xs" weight="bold">
-              Entrada en {inputCurrency}
-            </Typography>
-          </TouchableOpacity>
-        )}
-
-        <Typography 
-          className="text-white tracking-tighter" 
-          weight="bold" 
-          style={{ 
-            fontSize: step === 'details' ? 48 : (amount.length > 6 ? 64 : 80), 
-            color: colorBase 
-          }}
-        >
-          {inputCurrency === 'USD' ? '$' : 'BS'} {amount}
-        </Typography>
-
-        <Typography variant={step === 'details' ? 'caption' : 'h3'} className="text-ink-muted mt-2" weight="semibold">
-          ~ {secondarySymbol} {secondaryAmount}
-        </Typography>
-
-        {step === 'amount' && (
-           <View className="flex-row items-center mt-6">
-            <Ionicons name="information-circle-outline" size={14} color="#64748b" />
-            <Typography variant="caption" className="text-ink-tertiary ml-1">
-              Tasa BCV: {bcvRate.toFixed(2)} VES/USD
-            </Typography>
-          </View>
-        )}
-      </View>
+      <ExpenseAmountHero
+        amount={amount}
+        currency={inputCurrency}
+        accentColor={colorBase}
+        compact={step === 'details'}
+        showCurrencySelector={step === 'amount'}
+        onCurrencyChange={toggleCurrency}
+        secondaryAmount={secondaryAmount}
+        secondarySymbol={secondarySymbol}
+        rateContext={step === 'amount' ? `Tasa BCV: ${bcvRate.toFixed(2)} VES/USD` : undefined}
+      />
 
       {/* Dynamic Bottom Area */}
       {step === 'amount' ? (
@@ -269,70 +242,39 @@ export default function CreateTransactionScreen() {
            <ScrollView showsVerticalScrollIndicator={false} className="flex-1">
              
              {/* Cuentas */}
-             <Typography variant="h3" weight="bold" className="mb-4 text-white">¿De dónde sale?</Typography>
-             {loadingAccounts ? (
-               <ActivityIndicator color={colorBase} />
-             ) : (
-               <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-8 flex-row" contentContainerStyle={{ gap: 12 }}>
-                 {accounts.map(acc => {
-                   const isSelected = selectedAccountId === acc.id;
-                   return (
-                     <TouchableOpacity 
-                       key={acc.id}
-                       onPress={() => setSelectedAccountId(acc.id)}
-                       className={`px-5 py-4 rounded-2xl border ${isSelected ? `border-emerald-500 bg-emerald-500/10` : 'border-white/5 bg-white/5'}`}
-                     >
-                       <Typography variant="label" weight="bold" className={isSelected ? 'text-white' : 'text-ink-tertiary'}>
-                         {acc.name}
-                       </Typography>
-                       <Typography variant="caption" className={isSelected ? 'text-white/80' : 'text-ink-muted'}>
-                         {acc.currency_detail?.symbol} {typeof acc.balance === 'number' ? acc.balance.toFixed(2) : parseFloat(acc.balance).toFixed(2)}
-                       </Typography>
-                     </TouchableOpacity>
-                   );
-                 })}
-               </ScrollView>
-             )}
+              <ExpenseAccountCards
+                title="¿De dónde sale?"
+                accounts={accounts.map(acc => ({
+                  id: acc.id,
+                  name: acc.name,
+                  detail: `${acc.currency_detail?.symbol} ${typeof acc.balance === 'number' ? acc.balance.toFixed(2) : parseFloat(acc.balance).toFixed(2)}`,
+                }))}
+                selectedId={selectedAccountId}
+                onSelect={setSelectedAccountId}
+                loading={loadingAccounts}
+                accentColor={colorBase}
+              />
 
               {/* Categorías */}
-             <Typography variant="h3" weight="bold" className="mb-4 text-white">¿En qué se usó?</Typography>
-             {loadingCategories ? (
-               <ActivityIndicator color={colorBase} />
-             ) : (
-               <View className="mb-8">
-                 <TouchableOpacity
-                   onPress={() => setShowCategoryModal(true)}
-                   className="flex-row items-center justify-between bg-white/5 border border-white/10 p-5 rounded-2xl"
-                 >
-                   <View className="flex-row items-center">
-                     <View className="w-10 h-10 rounded-xl bg-white/5 justify-center items-center mr-4">
-                       <Ionicons 
-                         name={(categories.find(c => c.id === selectedCategoryId)?.icon || 'grid-outline') as any} 
-                         size={20} 
-                         color={colorBase} 
-                       />
-                     </View>
-                     <View>
-                        <Typography weight="bold" className="text-white">
-                          {categories.find(c => c.id === selectedCategoryId)?.name || 'Seleccionar Categoría'}
-                        </Typography>
-                        <Typography variant="caption" className="text-ink-tertiary">
-                          {isExpense ? 'Gasto' : 'Ingreso'}
-                        </Typography>
-                     </View>
-                   </View>
-                   <Ionicons name="chevron-forward" size={18} color="#475569" />
-                 </TouchableOpacity>
+              <View className="mb-8">
+                <ExpenseCategoryCard
+                  title="¿En qué se usó?"
+                  name={categories.find(c => c.id === selectedCategoryId)?.name}
+                  subtitle={isExpense ? 'Gasto' : 'Ingreso'}
+                  icon={categories.find(c => c.id === selectedCategoryId)?.icon}
+                  accentColor={colorBase}
+                  loading={loadingCategories}
+                  onPress={() => setShowCategoryModal(true)}
+                />
 
-                 <TouchableOpacity
-                   onPress={() => setShowCreateCategoryModal(true)}
-                   className="mt-3 flex-row items-center self-end px-4 py-2 bg-white/5 rounded-full border border-dashed border-white/20"
-                 >
-                   <Ionicons name="add" size={14} color="#64748b" className="mr-1" />
-                   <Typography variant="caption" className="text-ink-tertiary">Nueva</Typography>
-                 </TouchableOpacity>
-               </View>
-              )}
+                {!loadingCategories && <TouchableOpacity
+                  onPress={() => setShowCreateCategoryModal(true)}
+                  className="mt-3 flex-row items-center self-end px-4 py-2 bg-white/5 rounded-full border border-dashed border-white/20"
+                >
+                  <Ionicons name="add" size={14} color="#64748b" className="mr-1" />
+                  <Typography variant="caption" className="text-ink-tertiary">Nueva</Typography>
+                </TouchableOpacity>}
+              </View>
 
               <Typography variant="h3" weight="bold" className="mb-4 text-white">Fecha</Typography>
               <TouchableOpacity
@@ -351,24 +293,7 @@ export default function CreateTransactionScreen() {
             </ScrollView>
 
            <View className="pb-8 pt-4">
-            <TouchableOpacity 
-              className="w-full h-16 rounded-2xl justify-center items-center flex-row"
-              style={{ backgroundColor: colorBase }}
-              activeOpacity={0.8}
-              onPress={handleSave}
-              disabled={mutation.isPending}
-            >
-              {mutation.isPending ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <>
-                  <Ionicons name="checkmark-circle" size={24} color="white" className="mr-2" />
-                  <Typography variant="h3" weight="bold" className="text-white">
-                    Confirmar Transacción
-                  </Typography>
-                </>
-              )}
-            </TouchableOpacity>
+             <ExpenseConfirmationButton title="Confirmar Transacción" accentColor={colorBase} onPress={handleSave} loading={mutation.isPending} />
           </View>
         </View>
       )}

@@ -17,6 +17,7 @@ import { FinancialDraft, FinancialFields } from './FinancialFields';
 import { PendingFinancial } from './PendingFinancial';
 import { buildFinancial, FinanceResources } from '@/utils/vehicleFinance';
 import { useVehicleFinancialOperation } from '@/hooks/useVehicleFinancialOperation';
+import { ExpenseConfirmationButton } from '@/components/finance/ExpenseCreationSections';
 
 function CalendarInput({ value, onChange, optional, disabled }: { value: string; onChange: (value: string) => void; optional?: boolean; disabled: boolean }) {
   const [visible, setVisible] = useState(false);
@@ -193,7 +194,9 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
       {creatingEvent && step === 'expense' && !payment.blocked && <FinancialFields parent={parent} draft={financial} onChange={setFinancial} onResources={setResources} disabled={disabled} />}
       {creatingEvent && step === 'data' && <Button title="Siguiente" disabled={disabled} onPress={next} />}
       {creatingEvent && step === 'expense' && <Button title="Atrás" variant="outline" disabled={disabled} onPress={() => setStep('data')} />}
-      {(!creatingEvent || step === 'expense') && <Button title="Guardar" loading={mutation.loading} disabled={disabled} onPress={save} />}
+      {creatingEvent && step === 'expense' && financial.mode === 'new_expense'
+        ? <ExpenseConfirmationButton title="Guardar" loading={mutation.loading} disabled={disabled} onPress={save} />
+        : (!creatingEvent || step === 'expense') && <Button title="Guardar" loading={mutation.loading} disabled={disabled} onPress={save} />}
       <Button title="Cancelar y salir" variant="outline" disabled={mutation.loading} onPress={completed} />
     </>}
     </View>
