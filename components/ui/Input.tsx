@@ -7,6 +7,7 @@ interface InputProps extends TextInputProps {
   label?: string;
   error?: string;
   showPasswordToggle?: boolean;
+  trailingAccessory?: React.ReactNode;
 }
 
 export function Input({
@@ -16,6 +17,7 @@ export function Input({
   onBlur,
   secureTextEntry,
   autoCapitalize,
+  trailingAccessory,
   ...props
 }: InputProps) {
   const [isFocused, setIsFocused] = useState(false);
@@ -67,6 +69,8 @@ export function Input({
           {...props}
           onChangeText={handleChangeText}
         />
+
+        {trailingAccessory}
 
         {isPassword && (
           <TouchableOpacity

@@ -13,10 +13,12 @@ import { parsePurchaseDate, vehicleError } from '@/utils/vehicleProfiles';
 import { buildEventPayload, buildTargetPayload, EventCategory, eventLabels, financialNote, MaintenanceTarget, VehicleEvent } from '@/utils/vehicleHistory';
 import { vehicleEvents, vehicleTargets } from '@/services/vehicleService';
 import { HistoryKind } from '@/services/vehicleHistoryApi';
-import { FinancialDraft, FinancialFields } from './FinancialFields';
+import { FinancialFields } from './FinancialFields';
+import { buildFinancial, FinancialDraft } from '@/utils/vehicleFinance';
 import { PendingFinancial } from './PendingFinancial';
-import { buildFinancial, FinanceResources } from '@/utils/vehicleFinance';
 import { useVehicleFinancialOperation } from '@/hooks/useVehicleFinancialOperation';
+import { useVehicleFinanceResources } from '@/hooks/useVehicleFinanceResources';
+import { useVehicleOfficialRate } from '@/hooks/useVehicleOfficialRate';
 import { ExpenseConfirmationButton } from '@/components/finance/ExpenseCreationSections';
 
 function CalendarInput({ value, onChange, optional, disabled }: { value: string; onChange: (value: string) => void; optional?: boolean; disabled: boolean }) {
@@ -96,7 +98,6 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
   const [tankPicker, setTankPicker] = useState(false);
   const [validationError, setValidationError] = useState('');
   const [financial, setFinancial] = useState<FinancialDraft>({ mode: 'no_cost' });
-  const [resources, setResources] = useState<FinanceResources>({ accounts: [], categories: [] });
   const payment = useVehicleFinancialOperation(parent, null, isEvent && !event);
   const mutation = useVehicleRequest();
   const disabled = mutation.loading || payment.blocked;
@@ -137,7 +138,7 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
         if (event) { if (Object.keys(payload).length) await api.update(event.id, payload, signal); }
         else {
           await payment.ensureNoPending();
-          payload.financial = buildFinancial(financial, resources);
+          payload.financial = buildFinancial(financial, controller.resources);
           if (payload.financial.mode === 'no_cost') await api.create(payload, signal);
           else await payment.perform('create', payload, signal);
         }
@@ -150,6 +151,10 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
     }, completed);
   };
   const creatingEvent = isEvent && !event;
+  const resourcesEnabled = creatingEvent && step === 'expense';
+  const rateEnabled = resourcesEnabled && (financial.mode === 'new_expense' || financial.mode === 'existing_expense') && !payment.blocked;
+  const controller = useVehicleFinanceResources(parent, resourcesEnabled);
+  const rateState = useVehicleOfficialRate(parent, financial, setFinancial, rateEnabled);
   const showingData = !creatingEvent || step === 'data';
   const tankLabel = full === null ? 'Sin especificar' : full ? 'Sí' : 'No';
   return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -191,7 +196,7 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
           </>}
         </>}
       </>}
-      {creatingEvent && step === 'expense' && !payment.blocked && <FinancialFields parent={parent} draft={financial} onChange={setFinancial} onResources={setResources} disabled={disabled} />}
+      {creatingEvent && step === 'expense' && !payment.blocked && <FinancialFields draft={financial} onChange={setFinancial} controller={controller} rateState={rateState} disabled={disabled} />}
       {creatingEvent && step === 'data' && <Button title="Siguiente" disabled={disabled} onPress={next} />}
       {creatingEvent && step === 'expense' && <Button title="Atrás" variant="outline" disabled={disabled} onPress={() => setStep('data')} />}
       {creatingEvent && step === 'expense' && financial.mode === 'new_expense'

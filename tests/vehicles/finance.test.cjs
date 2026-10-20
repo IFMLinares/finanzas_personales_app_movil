@@ -213,11 +213,16 @@ function uiHarness({ sharedStorage, userId = 4 } = {}) {
     'expo-secure-store': { getItemAsync: storage.getItem, setItemAsync: storage.setItem, deleteItemAsync: storage.removeItem },
     'expo-modules-core': { uuid: { v4: () => `native-uuid-${++keySequence}` } },
   };
+  const financeResources = { accounts: [], categories: [], expenses: [] };
+  const financeController = { resources: financeResources, loading: false, error: '', next: null, loadExpenses() {}, loadMore() {}, retry() {}, cancel() {} };
+  const officialRateState = { rate: null, publicationDate: null, providerUpdatedAt: null, fetchedAt: null, loading: false, error: '', refresh() {}, markTouched() {} };
+  boundaries['@/hooks/useVehicleFinanceResources'] = { useVehicleFinanceResources: () => financeController };
+  boundaries['@/hooks/useVehicleOfficialRate'] = { useVehicleOfficialRate: () => officialRateState };
   for (const name of ['Button', 'Input', 'Typography', 'SelectModal', 'DatePickerBottomSheet', 'GlassCard']) boundaries[`@/components/ui/${name}`] = { [name]: name };
   boundaries['./VehicleScreen'] = { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' };
   boundaries['@/components/vehicles/VehicleScreen'] = boundaries['./VehicleScreen'];
   const loadUI = loader(boundaries);
-  return { load: loadUI, calls, storage, states,
+  return { load: loadUI, calls, storage, states, controller: financeController, rateState: officialRateState,
     adapter: value => { adapter = value; },
     render: (component, props) => { cursor = 0; effects.length = 0; return component(props); },
     focus: () => effects.forEach(effect => cleanups.push(effect())),
@@ -305,7 +310,7 @@ async function createForm(h) {
   const Form = h.load('components/vehicles/HistoryForm.tsx').HistoryForm;
   const props = { parent: 7, kind: 'events' };
   h.render(Form, props); h.focus(); await settle();
-  return { render: () => h.render(Form, props), Form, props };
+  return { render: () => h.render(Form, props), Form, props, controller: h.controller, rateState: h.rateState };
 }
 function choose(tree, title) {
   button(tree, title).props.onPress();
@@ -362,7 +367,7 @@ test('Datos validates locally, preserves drafts and optional details, and reache
   const fields = node(tree, element => element.type?.name === 'FinancialFields');
   assert.equal(fields.props.draft.mode, 'no_cost');
   fields.props.onChange({ mode: 'existing_expense', expense: 9, ves_per_usd: '40' });
-  fields.props.onResources({ ...resources, expenses: [expense] });
+  form.controller.resources = { ...resources, expenses: [expense] };
   tree = form.render(); button(tree, 'Atrás').props.onPress(); tree = form.render();
   assert.equal(node(tree, element => element.props.label === 'Notas (opcional)').props.value, 'Conservar nota');
   assert.equal(node(tree, element => element.props.label === 'Litros *').props.value, '5,125');
@@ -383,7 +388,7 @@ test('final save preserves every category and all three existing financial paylo
     let tree = advanceToExpense(form);
     const fields = node(tree, element => element.type?.name === 'FinancialFields');
     fields.props.onChange(expected.financial);
-    fields.props.onResources(expected.financial.mode === 'existing_expense' ? { ...resources, expenses: [expense] } : resources);
+    form.controller.resources = expected.financial.mode === 'existing_expense' ? { ...resources, expenses: [expense] } : resources;
     tree = form.render(); button(tree, 'Guardar').props.onPress(); await settle();
     const request = h.calls.find(call => call.method === 'POST');
     assert.equal(request.data.category, expected.category);
@@ -404,7 +409,7 @@ test('actual financial form double tap sends once, freezes unknown result and re
   enterValidEventData(form);
   tree = advanceToExpense(form);
   const fields = node(tree, element => element.type?.name === 'FinancialFields');
-  fields.props.onChange(draft); fields.props.onResources(resources);
+  fields.props.onChange(draft); form.controller.resources = resources;
   tree = form.render();
   button(tree, 'Guardar').props.onPress(); button(tree, 'Guardar').props.onPress();
   await settle();
@@ -478,28 +483,21 @@ test('actual metadata fuel switch clears fuel fields and targets keep their sing
   assert.equal(elements(targetTree).some(element => element.props.title === 'Siguiente' || element.props.title === 'Atrás'), false);
   assert.ok(button(targetTree, 'Guardar'));
 });
-test('actual selectors use authenticated resource API and suggestion never replaces entered rate on refresh', async () => {
+test('automatic quote controls replace suggestion buttons and refresh icon stays editable', async () => {
   const h = uiHarness(), Fields = h.load('components/vehicles/FinancialFields.tsx').OwnedFinancialFields;
-  const changes = [], published = [];
-  h.adapter(async config => ({ data: config.url === '/finance/accounts/' ? [...resources.accounts, { id: 99, currency_detail: { code: 'EUR' } }]
-    : config.url === '/finance/categories/' ? [...resources.categories, { id: 99, type: 'IN' }]
-      : config.url === '/finance/dashboard/summary/' ? { rates: { USD: 50.123456 } }
-        : { count: 40, next: 'https://offline.invalid/api/transactions/?type=EX&page=2', previous: null, results: [expense] } }));
-  const props = { parent: 7, draft: { mode: 'existing_expense', ves_per_usd: '40' }, disabled: false, onChange: value => changes.push(value), onResources: value => published.push(value) };
-  h.render(Fields, props); h.focus(); await settle();
+  const changes = [];
+  h.controller.resources = { ...resources, expenses: [expense] };
+  const props = { draft: { mode: 'existing_expense', ves_per_usd: '40' }, disabled: false, onChange: value => changes.push(plain(value)), controller: h.controller, rateState: h.rateState };
   let tree = h.render(Fields, props);
-  assert.deepEqual(plain(published.at(-1)), { ...resources, expenses: [expense] });
-  button(tree, 'Consultar sugerencia BCV guardada').props.onPress(); await settle();
-  tree = h.render(Fields, props);
-  assert.equal(changes.length, 0);
-  assert.equal(node(tree, element => element.props.label === 'Bs por 1 USD *').props.value, '40');
-  button(tree, 'Usar esta sugerencia y revisar').props.onPress();
-  assert.equal(changes[0].ves_per_usd, '50.123456');
-  button(tree, 'Actualizar opciones').props.onPress(); await settle();
-  assert.equal(changes.length, 1);
-  tree = h.render(Fields, props); button(tree, 'Cargar más gastos').props.onPress(); await settle();
-  assert.ok(h.calls.some(call => call.url === '/transactions/?type=EX&page=2'));
-  assert.equal(published.at(-1).expenses.length, 1);
+  assert.equal(elements(tree).some(element => element.props.title === 'Consultar sugerencia BCV guardada'), false);
+  assert.equal(elements(tree).some(element => element.props.title === 'Usar esta sugerencia y revisar'), false);
+  assert.equal(elements(tree).some(element => element.props.title === 'Actualizar opciones'), false);
+  assert.equal(elements(tree).some(element => element.props.title === 'Cargar más gastos'), false);
+  const rateInput = node(tree, element => element.props.label === 'Bs por 1 USD *');
+  assert.equal(rateInput.props.editable, true);
+  assert.equal(rateInput.props.value, '40');
+  rateInput.props.onChangeText('41');
+  assert.equal(changes.at(-1).ves_per_usd, '41');
   h.blur();
 });
 test('actual detail unlink/relink uses original expense only for generated and existing modes', async () => {
@@ -656,7 +654,7 @@ test('actual no-cost detail explicitly links existing expense with an actual rat
   const fields = node(tree, element => element.type?.name === 'FinancialFields');
   assert.equal(fields.props.linkOnly, true);
   fields.props.onChange({ mode: 'existing_expense', expense: 9, ves_per_usd: '40,123456' });
-  fields.props.onResources({ ...resources, expenses: [expense] });
+  h.controller.resources = { ...resources, expenses: [expense] };
   tree = h.render(Detail, props); button(tree, 'Confirmar vínculo').props.onPress(); await settle();
   assert.equal(h.calls[0].url, '/vehicles/7/events/12/link-expense/');
   assert.deepEqual(h.calls[0].data, { mode: 'existing_expense', expense: 9, ves_per_usd: '40.123456', idempotency_key: 'native-uuid-1' });
@@ -774,7 +772,7 @@ test('P1 actual form requires Corregir datos before editing a classified 400 or 
     tree = advanceToExpense(form);
     const fields = node(tree, element => element.type?.name === 'FinancialFields');
     fields.props.onChange(status === 400 ? { ...draft, original_amount: '0.000001' } : { mode: 'existing_expense', expense: 9, ves_per_usd: '40' });
-    fields.props.onResources({ ...resources, expenses: [expense] });
+    form.controller.resources = { ...resources, expenses: [expense] };
     tree = form.render(); button(tree, 'Guardar').props.onPress(); await settle();
     tree = form.render();
     const pending = node(tree, element => element.type?.name === 'PendingFinancial');
@@ -786,7 +784,7 @@ test('P1 actual form requires Corregir datos before editing a classified 400 or 
     assert.equal(h.calls.length, 1, 'Correction acknowledgment performs no HTTP');
     tree = form.render(); assert.equal(button(tree, 'Guardar').props.disabled, false);
     const editable = node(tree, element => element.type?.name === 'FinancialFields');
-    editable.props.onChange({ ...draft, original_amount: '1' }); editable.props.onResources(resources);
+    editable.props.onChange({ ...draft, original_amount: '1' }); form.controller.resources = resources;
     h.adapter(async () => ({ data: paidEvent }));
     tree = form.render(); button(tree, 'Guardar').props.onPress(); await settle();
     assert.equal(h.calls[1].data.financial.idempotency_key, 'native-uuid-2');
@@ -812,7 +810,7 @@ test('P1 remounted rejected form permits no-cost only after explicit acknowledgm
 test('NAV04 new expense renders the shared hero, account strip and category card in reference order', async () => {
   const h = uiHarness(), Fields = h.load('components/vehicles/FinancialFields.tsx').OwnedFinancialFields;
   h.adapter(async config => ({ data: config.url === '/finance/accounts/' ? resources.accounts : config.url === '/finance/categories/' ? resources.categories : {} }));
-  const props = { parent: 7, draft, disabled: false, onChange() {}, onResources() {} };
+  const props = { draft, disabled: false, onChange() {}, controller: h.controller, rateState: h.rateState };
   h.render(Fields, props); h.focus(); await settle();
   const tree = h.render(Fields, props);
   const names = elements(tree).map(element => element.type?.name).filter(Boolean);
@@ -829,7 +827,7 @@ test('NAV04 exact amount hero preserves six decimals, comma input and large stri
   const changes = [];
   h.adapter(async config => ({ data: config.url === '/finance/accounts/' ? resources.accounts : config.url === '/finance/categories/' ? resources.categories : {} }));
   let current = { ...draft, original_amount: '0.000001' };
-  const props = () => ({ parent: 7, draft: current, disabled: false, onChange: value => { changes.push(plain(value)); current = value; }, onResources() {} });
+  const props = () => ({ draft: current, disabled: false, onChange: value => { changes.push(plain(value)); current = value; }, controller: h.controller, rateState: h.rateState });
   h.render(Fields, props()); h.focus(); await settle();
   let tree = h.render(Fields, props());
   let hero = node(tree, element => element.type?.name === 'ExpenseAmountHero');
@@ -860,7 +858,7 @@ test('NAV04 empty exact amount stays empty, shows its visual placeholder and fai
   const h = uiHarness(), Fields = h.load('components/vehicles/FinancialFields.tsx').OwnedFinancialFields;
   h.adapter(async config => ({ data: config.url === '/finance/accounts/' ? resources.accounts : config.url === '/finance/categories/' ? resources.categories : {} }));
   const emptyDraft = { ...draft, original_amount: '' };
-  const props = { parent: 7, draft: emptyDraft, disabled: false, onChange() {}, onResources() {} };
+  const props = { draft: emptyDraft, disabled: false, onChange() {}, controller: h.controller, rateState: h.rateState };
   h.render(Fields, props); h.focus(); await settle();
   const tree = h.render(Fields, props);
   const hero = node(tree, element => element.type?.name === 'ExpenseAmountHero');
@@ -874,7 +872,7 @@ test('NAV04 empty exact amount stays empty, shows its visual placeholder and fai
   enterValidEventData(form);
   let saveTree = advanceToExpense(form);
   const fields = node(saveTree, element => element.type?.name === 'FinancialFields');
-  fields.props.onChange(emptyDraft); fields.props.onResources(resources);
+  fields.props.onChange(emptyDraft); form.controller.resources = resources;
   saveTree = form.render();
   node(saveTree, element => element.type?.name === 'ExpenseConfirmationButton').props.onPress();
   await settle();
@@ -886,7 +884,7 @@ test('NAV04 empty exact amount stays empty, shows its visual placeholder and fai
 test('NAV04 category card opens the existing modal and all new controls inherit the busy gate', async () => {
   const h = uiHarness(), Fields = h.load('components/vehicles/FinancialFields.tsx').OwnedFinancialFields;
   h.adapter(async config => ({ data: config.url === '/finance/accounts/' ? resources.accounts : config.url === '/finance/categories/' ? resources.categories : {} }));
-  const props = { parent: 7, draft, disabled: true, onChange() { assert.fail('Disabled controls cannot change the draft'); }, onResources() {} };
+  const props = { draft, disabled: true, onChange() { assert.fail('Disabled controls cannot change the draft'); }, controller: h.controller, rateState: h.rateState };
   const tree = h.render(Fields, props);
   const hero = node(tree, element => element.type?.name === 'ExpenseAmountHero');
   const accounts = node(tree, element => element.type?.name === 'ExpenseAccountCards');
@@ -899,7 +897,7 @@ test('NAV04 category card opens the existing modal and all new controls inherit 
   const enabled = uiHarness(), EnabledFields = enabled.load('components/vehicles/FinancialFields.tsx').OwnedFinancialFields;
   const changes = [];
   enabled.adapter(async config => ({ data: config.url === '/finance/accounts/' ? resources.accounts : config.url === '/finance/categories/' ? resources.categories : {} }));
-  const enabledProps = { parent: 7, draft, disabled: false, onChange: value => changes.push(plain(value)), onResources() {} };
+  const enabledProps = { draft, disabled: false, onChange: value => changes.push(plain(value)), controller: enabled.controller, rateState: enabled.rateState };
   enabled.render(EnabledFields, enabledProps); enabled.focus(); await settle();
   let enabledTree = enabled.render(EnabledFields, enabledProps);
   node(enabledTree, element => element.type?.name === 'ExpenseCategoryCard').props.onPress();
@@ -918,7 +916,7 @@ test('NAV04 HistoryForm uses shared rose confirmation only for new expense and k
   enterValidEventData(form);
   let tree = advanceToExpense(form);
   const fields = node(tree, element => element.type?.name === 'FinancialFields');
-  fields.props.onChange(draft); fields.props.onResources(resources);
+  fields.props.onChange(draft); form.controller.resources = resources;
   tree = form.render();
   const confirmation = node(tree, element => element.type?.name === 'ExpenseConfirmationButton');
   assert.equal(confirmation.props.title, 'Guardar');

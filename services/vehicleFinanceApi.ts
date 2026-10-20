@@ -1,7 +1,7 @@
 import { Transport } from './vehicleApi';
 import { HistoryPage } from './vehicleHistoryApi';
 import { parseVehicleId, VehicleValidationError } from '../utils/vehicleProfiles';
-import { ExpenseOption, FinanceAccount, FinanceCategory, FinanceResources, linkableExpense, moneyInput, SummaryFilterDraft, summaryFilters, supportedAccount, VehicleSummary } from '../utils/vehicleFinance';
+import { ExpenseOption, FinanceAccount, FinanceCategory, FinanceResources, linkableExpense, moneyInput, OfficialRate, SummaryFilterDraft, summaryFilters, supportedAccount, validateOfficialRate, VehicleSummary } from '../utils/vehicleFinance';
 import { VehicleEvent } from '../utils/vehicleHistory';
 import { FinancialAction } from '../utils/vehiclePending';
 
@@ -43,6 +43,10 @@ export function createVehicleFinanceApi(transport: Transport, baseURL: string | 
       const rate = data.rates?.USD;
       if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 1) return null;
       try { return moneyInput(String(rate)); } catch { return null; }
+    },
+    async officialUsd(signal?: AbortSignal): Promise<OfficialRate> {
+      const data = await request<unknown>('/finance/exchange-rates/official-usd/', signal);
+      return validateOfficialRate(data);
     },
     async execute(operation: { action: FinancialAction; event: number | null; payload: object }, signal?: AbortSignal): Promise<VehicleEvent> {
       const { action, event, payload } = operation;

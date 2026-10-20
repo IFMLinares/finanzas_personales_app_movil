@@ -10,6 +10,17 @@ export interface ExpenseOption {
   destination_account?: number | null; destination_amount?: string | null; exchange_rate?: string | null;
 }
 export interface FinanceResources { accounts: FinanceAccount[]; categories: FinanceCategory[]; expenses?: ExpenseOption[] }
+export interface OfficialRate {
+  id: number;
+  currency: 'USD';
+  source: 'oficial';
+  rate: string;
+  provider_updated_at: string;
+  publication_date: string;
+  fetched_at: string;
+  created: boolean;
+}
+export type FinancialDraft = Record<string, unknown> & { mode: FinancialMode; ves_per_usd?: string; original_amount?: string; original_currency?: string };
 export type FinancialIntent = { mode: 'no_cost' } | {
   mode: 'new_expense'; account: number; category: number; original_amount: string; original_currency: CurrencyCode; ves_per_usd: string; idempotency_key?: string;
 } | { mode: 'existing_expense'; expense: number; ves_per_usd?: string; idempotency_key?: string };
@@ -28,6 +39,56 @@ export function moneyInput(value: unknown): string {
     throw new VehicleValidationError('Ingrese un valor positivo, hasta 13 enteros y 6 decimales; sin redondeo automático.');
   }
   return value.replace(',', '.');
+}
+
+export function validateOfficialRate(value: unknown): OfficialRate {
+  if (!value || typeof value !== 'object') {
+    throw new VehicleValidationError('La cotización oficial no tiene el formato esperado.');
+  }
+  const data = value as Record<string, unknown>;
+  if (data.currency !== 'USD' || data.source !== 'oficial') {
+    throw new VehicleValidationError('La cotización oficial no tiene el formato esperado.');
+  }
+  if (typeof data.id !== 'number' || !Number.isInteger(data.id) || data.id <= 0) {
+    throw new VehicleValidationError('La cotización oficial no tiene el formato esperado.');
+  }
+  if (
+    typeof data.rate !== 'string' ||
+    !/^(?!0+\.0+$)\d{1,13}\.\d{6}$/.test(data.rate)
+  ) {
+    throw new VehicleValidationError('La cotización oficial no tiene el formato esperado.');
+  }
+  if (
+    typeof data.publication_date !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(data.publication_date)
+  ) {
+    throw new VehicleValidationError('La cotización oficial no tiene el formato esperado.');
+  }
+  let calendarDate: string | null;
+  try { calendarDate = parsePurchaseDate(data.publication_date); } catch { calendarDate = null; }
+  if (!calendarDate) {
+    throw new VehicleValidationError('La cotización oficial no tiene el formato esperado.');
+  }
+  const awareIso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+  if (typeof data.provider_updated_at !== 'string' || !awareIso.test(data.provider_updated_at)) {
+    throw new VehicleValidationError('La cotización oficial no tiene el formato esperado.');
+  }
+  if (typeof data.fetched_at !== 'string' || !awareIso.test(data.fetched_at)) {
+    throw new VehicleValidationError('La cotización oficial no tiene el formato esperado.');
+  }
+  const providerUpdatedAt = Date.parse(data.provider_updated_at);
+  const fetchedAt = Date.parse(data.fetched_at);
+  if (Number.isNaN(providerUpdatedAt) || Number.isNaN(fetchedAt)) {
+    throw new VehicleValidationError('La cotización oficial no tiene el formato esperado.');
+  }
+  const providerDate = new Date(data.provider_updated_at).toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
+  if (providerDate !== data.publication_date) {
+    throw new VehicleValidationError('La cotización oficial no tiene el formato esperado.');
+  }
+  if (typeof data.created !== 'boolean') {
+    throw new VehicleValidationError('La cotización oficial no tiene el formato esperado.');
+  }
+  return data as unknown as OfficialRate;
 }
 
 // Preserve every backend decimal digit, including projections larger than safe JS integers.

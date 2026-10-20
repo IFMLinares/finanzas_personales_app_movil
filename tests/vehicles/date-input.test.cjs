@@ -56,6 +56,8 @@ function createHarness() {
     '@/components/finance/ExpenseCreationSections': { ExpenseConfirmationButton: 'ExpenseConfirmationButton' },
     '@/utils/vehicleFinance': { buildFinancial: value => value },
     '@/hooks/useVehicleFinancialOperation': { useVehicleFinancialOperation: () => ({ blocked: false, pending: null, error: '', check() {} }) },
+    '@/hooks/useVehicleFinanceResources': { useVehicleFinanceResources: () => ({ resources: { accounts: [], categories: [], expenses: [] }, loading: false, error: '', next: null, loadExpenses() {}, loadMore() {}, retry() {}, cancel() {} }) },
+    '@/hooks/useVehicleOfficialRate': { useVehicleOfficialRate: () => ({ rate: null, publicationDate: null, providerUpdatedAt: null, fetchedAt: null, loading: false, error: '', refresh() {}, markTouched() {} }) },
   };
   const cache = new Map();
   function load(relative) {

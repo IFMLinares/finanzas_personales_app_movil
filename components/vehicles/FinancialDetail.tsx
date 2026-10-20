@@ -3,13 +3,15 @@ import { Alert } from 'react-native';
 import { Button } from '@/components/ui/Button';
 import { Typography } from '@/components/ui/Typography';
 import { VehicleEvent, financialNote } from '@/utils/vehicleHistory';
-import { buildFinancial, FinanceResources, formatMoney } from '@/utils/vehicleFinance';
+import { buildFinancial, FinancialDraft, formatMoney } from '@/utils/vehicleFinance';
 import { useVehicleRequest } from '@/hooks/useVehicleRequest';
 import { useVehicleFinancialOperation } from '@/hooks/useVehicleFinancialOperation';
-import { FinancialDraft, FinancialFields } from './FinancialFields';
+import { FinancialFields } from './FinancialFields';
 import { PendingFinancial } from './PendingFinancial';
 import { VehicleFeedback } from './VehicleScreen';
 import { parseVehicleId } from '@/utils/vehicleProfiles';
+import { useVehicleFinanceResources } from '@/hooks/useVehicleFinanceResources';
+import { useVehicleOfficialRate } from '@/hooks/useVehicleOfficialRate';
 
 export function FinancialDetail({ event, onChange }: { event: VehicleEvent; onChange: (event: VehicleEvent) => void }) {
   const financial = event.financial;
@@ -17,8 +19,9 @@ export function FinancialDetail({ event, onChange }: { event: VehicleEvent; onCh
   const originalExpense = parseVehicleId(financial?.original_expense_id);
   const [linking, setLinking] = useState(false);
   const [draft, setDraft] = useState<FinancialDraft>({ mode: 'existing_expense' });
-  const [resources, setResources] = useState<FinanceResources>({ accounts: [], categories: [] });
   const payment = useVehicleFinancialOperation(event.vehicle, event.id);
+  const controller = useVehicleFinanceResources(event.vehicle, linking);
+  const rateState = useVehicleOfficialRate(event.vehicle, draft, setDraft, linking && !financial && !payment.blocked);
   const mutation = useVehicleRequest();
   const busy = mutation.loading || payment.blocked;
   const completed = (result: VehicleEvent) => { setLinking(false); onChange(result); };
@@ -52,8 +55,8 @@ export function FinancialDetail({ event, onChange }: { event: VehicleEvent; onCh
       {financial?.transaction_id && <Button title="Desvincular gasto" disabled={busy} onPress={unlink} />}
       {!financial && <Button title="Vincular gasto existente" disabled={busy} onPress={() => setLinking(true)} />}
       {!financial && linking && <>
-        <FinancialFields parent={event.vehicle} draft={draft} onChange={setDraft} onResources={setResources} disabled={busy} linkOnly />
-        <Button title="Confirmar vínculo" disabled={busy} onPress={() => void mutation.run(signal => payment.perform('link', buildFinancial(draft, resources), signal), completed)} />
+        <FinancialFields draft={draft} onChange={setDraft} controller={controller} rateState={rateState} disabled={busy} linkOnly />
+        <Button title="Confirmar vínculo" disabled={busy} onPress={() => void mutation.run(signal => payment.perform('link', buildFinancial(draft, controller.resources), signal), completed)} />
         <Button title="Cancelar vínculo" variant="outline" disabled={mutation.loading} onPress={() => setLinking(false)} />
       </>}
       {financial?.status === 'unlinked' && <>
