@@ -132,3 +132,28 @@ test('actual finance service forwards and honors AbortSignal for account and cat
   const results = await Promise.allSettled(reads);
   assert.ok(results.every(result => result.status === 'rejected' && axios.isCancel(result.reason)));
 });
+
+test('multiple categories use the additive OR contract and remain bound across pages', async () => {
+  const filters = { event_categories: ['maintenance', 'fuel'], page_size: 10 };
+  const h = actualServiceHarness(config => ({ count: 11, next: config.url.includes('page=2') ? null : `${config.url}&page=2`, previous: null, results: [] }));
+  const api = h.services.vehicleEvents(7);
+  const first = await api.list({ filters });
+  assert.equal(new URL(h.calls[0].url, 'https://offline.invalid').searchParams.get('event_categories'), 'maintenance,fuel');
+  await api.list({ filters, link: first.next });
+  assert.equal(h.calls.length, 2);
+  await assert.rejects(api.list({ filters, link: first.next.replace('maintenance%2Cfuel', 'cleaning') }));
+  assert.equal(h.calls.length, 2);
+});
+
+test('invalid multi-category selections fail before transport and singular filters retain their wire format', async () => {
+  const h = actualServiceHarness(() => ({ count: 0, next: null, previous: null, results: [] }));
+  const api = h.services.vehicleEvents(7);
+  for (const filters of [
+    { event_categories: [] }, { event_categories: ['fuel', 'fuel'] },
+    { event_categories: ['unknown'] }, { event_categories: 'fuel,maintenance' },
+    { event_category: 'fuel', event_categories: ['maintenance'] },
+  ]) await assert.rejects(api.list({ filters }));
+  assert.equal(h.calls.length, 0);
+  await api.list({ filters: { event_category: 'fuel' } });
+  assert.equal(h.calls[0].url, '/vehicles/7/events/?event_category=fuel');
+});

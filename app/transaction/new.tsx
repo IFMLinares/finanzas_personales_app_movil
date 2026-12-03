@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, ScrollView, TouchableOpacity, Alert, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,14 +15,23 @@ import { transactionService } from '@/services/transactionService';
 import { useToast } from '@/contexts/ToastContext';
 import { getCurrencySymbol } from '@/utils/formatters';
 import { appendMoneyDigit, deleteMoneyDigit, normalizeMoneyDisplay } from '@/utils/moneyInput';
+import { useAuth } from '@/contexts/AuthContext';
+import { parseVehicleId } from '@/utils/vehicleProfiles';
+import { completeVehicleExpenseReturn, discardVehicleExpenseReturn, getVehicleExpenseReturnScope } from '@/utils/vehicleExpenseReturn';
 
 export default function NewTransactionScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { type: initialType, id } = useLocalSearchParams();
-  const isEditing = !!id;
+  const { type: initialType, id, vehicleExpenseReturn } = useLocalSearchParams();
+  const returnToken = typeof vehicleExpenseReturn === 'string' ? vehicleExpenseReturn : null;
+  const { user } = useAuth();
+  const userId = parseVehicleId(user?.id);
+  const vehicleReturnScope = returnToken ? getVehicleExpenseReturnScope(returnToken) : null;
+  const invalidReturnRoute = !!returnToken && !!id;
+  const contextualExpense = !!returnToken && !id && !!vehicleReturnScope && vehicleReturnScope.user === userId;
+  const isEditing = !!id && !returnToken;
 
-  const [type, setType] = useState<'IN' | 'EX' | 'TR'>((initialType as any) || 'EX');
+  const [type, setType] = useState<'IN' | 'EX' | 'TR'>(contextualExpense ? 'EX' : (initialType as any) || 'EX');
   const [amount, setAmount] = useState('0.00');
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
@@ -31,6 +40,7 @@ export default function NewTransactionScreen() {
   const { showToast } = useToast();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const contextualSaveStarted = useRef(false);
 
   const [selectedAccount, setSelectedAccount] = useState<any>(null);
   const [selectedDestinationAccount, setSelectedDestinationAccount] = useState<any>(null);
@@ -69,17 +79,33 @@ export default function NewTransactionScreen() {
   });
 
   const mutation = useMutation({
-    mutationFn: (data: any) => isEditing 
-      ? transactionService.updateTransaction(id as string, data)
-      : transactionService.createTransaction(data),
-    onSuccess: () => {
+    mutationFn: (data: any) => {
+      if (returnToken) {
+        const scope = getVehicleExpenseReturnScope(returnToken);
+        if (invalidReturnRoute || !contextualExpense || !scope || scope.user !== userId || scope.vehicle !== vehicleReturnScope?.vehicle || type !== 'EX') {
+          throw new Error('El retorno al registro del vehículo ya no está disponible.');
+        }
+      }
+      return isEditing
+        ? transactionService.updateTransaction(id as string, data)
+        : transactionService.createTransaction(data);
+    },
+    onSuccess: (createdTransaction: any) => {
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
       queryClient.invalidateQueries({ queryKey: ['recentTransactions'] });
       queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] });
+      if (returnToken && contextualExpense && vehicleReturnScope) {
+        const published = completeVehicleExpenseReturn(returnToken, userId!, vehicleReturnScope.vehicle, createdTransaction);
+        if (!published) {
+          showToast({ message: 'El gasto se guardó, pero no se pudo devolver al registro del vehículo. Vuelve y selecciónalo desde Finanzas.', type: 'error' });
+          return;
+        }
+      }
       showToast({ message: isEditing ? 'Movimiento actualizado' : 'Movimiento guardado exitosamente', type: 'success' });
       router.back();
     },
     onError: (error: any) => {
+      if (contextualExpense) contextualSaveStarted.current = false;
       console.error('Error creating transaction:', error.response?.data);
       const data = error.response?.data;
       let errorMsg = 'No se pudo registrar el movimiento.';
@@ -139,7 +165,7 @@ export default function NewTransactionScreen() {
     if (!isEditing && (pAmount || pCategory || pAccount || pTitle)) {
       if (pAmount) setAmount(normalizeMoneyDisplay(pAmount.toString()));
       if (pTitle) setTitle(pTitle.toString());
-      if (pType) setType(pType as any);
+      if (pType && !contextualExpense) setType(pType as any);
 
       if (pAccount && accounts.length > 0) {
         const acc = accounts.find(a => a.id.toString() === pAccount.toString());
@@ -157,7 +183,7 @@ export default function NewTransactionScreen() {
         }
       }
     }
-  }, [pAmount, pCategory, pAccount, pTitle, pType, accounts, categories, isEditing]);
+  }, [pAmount, pCategory, pAccount, pTitle, pType, accounts, categories, isEditing, contextualExpense]);
 
   // Lógica de tasas automáticas
   useEffect(() => {
@@ -219,6 +245,11 @@ export default function NewTransactionScreen() {
   const formattedDate = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium' }).format(date);
 
   const handleSave = () => {
+    if (invalidReturnRoute) {
+      showToast({ message: 'Este retorno de vehículo no puede editar una transacción existente. Cierra la pantalla y vuelve al formulario del vehículo.', type: 'error' });
+      return;
+    }
+    if (contextualExpense && contextualSaveStarted.current) return;
     let newErrors: Record<string, string> = {};
     if (!selectedAccount) newErrors.account = 'Debes seleccionar una cuenta';
     if (parseFloat(amount) <= 0) newErrors.amount = 'El monto debe ser mayor a 0';
@@ -226,6 +257,12 @@ export default function NewTransactionScreen() {
     const parsedExchangeRate = parseFloat(exchangeRate);
     if (type === 'TR' && (!Number.isFinite(parsedExchangeRate) || parsedExchangeRate <= 0)) {
       newErrors.exchange_rate = 'La tasa debe ser mayor a 0';
+    }
+    if (contextualExpense && selectedAccount && !['USD', 'VES'].includes(selectedAccount.currency_detail?.code)) {
+      newErrors.account = 'Selecciona una cuenta USD o Bs para vincular el gasto al vehículo';
+    }
+    if (contextualExpense && (!selectedCategory || !categories.some(category => category.id === selectedCategory.id && category.type === 'EX'))) {
+      newErrors.category = 'Selecciona una categoría de gasto válida para vincularlo al vehículo';
     }
 
     if (Object.keys(newErrors).length > 0) {
@@ -235,6 +272,7 @@ export default function NewTransactionScreen() {
     }
 
     setErrors({});
+    if (contextualExpense) contextualSaveStarted.current = true;
 
     const isTransfer = type === 'TR';
 
@@ -297,11 +335,14 @@ export default function NewTransactionScreen() {
     <SafeAreaView className="flex-1 bg-gray-950" edges={['top', 'bottom']}>
       {/* Header */}
       <View className="flex-row items-center justify-between px-5 py-4 border-b border-white/5">
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => {
+          if (returnToken && contextualExpense && vehicleReturnScope) discardVehicleExpenseReturn(returnToken, userId!, vehicleReturnScope.vehicle);
+          router.back();
+        }}>
           <Ionicons name="close" size={24} color="white" />
         </TouchableOpacity>
 
-        <View className="flex-row bg-gray-900 p-1 rounded-2xl">
+        {!contextualExpense && <View className="flex-row bg-gray-900 p-1 rounded-2xl">
           {(['EX', 'IN', 'TR'] as const).map((t) => (
             <TouchableOpacity
               key={t}
@@ -313,7 +354,7 @@ export default function NewTransactionScreen() {
               </Typography>
             </TouchableOpacity>
           ))}
-        </View>
+        </View>}
         <View className="w-6">
           {isEditing && (
             <TouchableOpacity onPress={() => setShowDeleteConfirm(true)}>
@@ -324,6 +365,7 @@ export default function NewTransactionScreen() {
       </View>
 
       <ScrollView className="flex-1 px-5 pt-6" showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingBottom: 16 }}>
+        {invalidReturnRoute && <Typography variant="caption" className="text-error-500 mb-4">Este retorno de vehículo no puede editar una transacción existente. Cierra la pantalla y vuelve al formulario del vehículo.</Typography>}
         {/* Amount Display */}
         <View className="items-center mb-8">
           <Typography variant="label" weight="bold" className={`mb-2 uppercase tracking-wide ${errors.amount ? 'text-error-500' : 'text-gray-500'}`}>Monto</Typography>

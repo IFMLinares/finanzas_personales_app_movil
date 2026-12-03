@@ -66,6 +66,8 @@ function harness(initial = page()) {
     'expo-secure-store': { getItemAsync: async key => key === 'accessToken' ? 'offline-access' : storage.get(key) || null, setItemAsync: async (key, value) => storage.set(key, value), deleteItemAsync: async key => storage.delete(key) },
     'expo-router': { router: { replace() {} }, useLocalSearchParams: () => ({ id: '7' }), useRouter: () => ({ push() {}, replace() {} }), useFocusEffect: effect => effects.push(effect) },
     '@/components/ui/Button': { Button: 'Button' }, '@/components/ui/GlassCard': { GlassCard: 'GlassCard' }, '@/components/ui/Typography': { Typography: 'Typography' },
+    '@/components/ui/FAB': { FAB: 'FAB' },
+    '@/components/ui/BaseBottomSheet': { BaseBottomSheet: 'BaseBottomSheet' },
     '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' }, '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
     './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': { FinancialDetail: 'FinancialDetail' },
   };
@@ -116,7 +118,7 @@ function text(value) {
   value = expand(value);
   return Array.isArray(value) ? value.map(text).join(' ') : value && typeof value === 'object' ? text(value.children) : String(value ?? '');
 }
-const button = (tree, title) => flatten(tree).find(item => item.type === 'Button' && item.props.title === title);
+const button = (tree, title) => flatten(tree).find(item => item.props.title === title || item.props.accessibilityLabel === title);
 const feedback = tree => flatten(tree).find(item => item.type === 'VehicleFeedback' && typeof item.props.retry === 'function');
 const rowText = tree => text(tree);
 
@@ -315,22 +317,23 @@ test('link-only filters are active and clearable with distinct empty messaging',
   }
 });
 
-test('collapsed initial history exposes selected chips and truthful pending refresh feedback', async () => {
+test('visible primary history filters expose selected chips and truthful pending refresh feedback', async () => {
   const h = harness();
   let tree = await loaded(h);
-  assert.ok(button(tree, 'Agregar registro'));
+  assert.equal(button(tree, 'Agregar registro'), undefined);
+  assert.equal(tree.props.action.type, 'FAB');
   assert.ok(button(tree, 'Mostrar filtros'));
-  assert.equal(flatten(tree).some(item => item.type === 'TextInput'), false);
+  assert.equal(flatten(tree).some(item => item.type === 'TextInput'), true);
   tree = openFilters(h, tree);
   const allType = flatten(tree).find(item => item.props.accessibilityLabel === 'Tipo: Todos');
   const maintenance = flatten(tree).find(item => item.props.accessibilityLabel === 'Tipo: Mantenimiento');
   const size20 = flatten(tree).find(item => item.props.accessibilityLabel === '20 registros por página');
-  assert.equal(allType.props.accessibilityState.selected, true);
-  assert.equal(maintenance.props.accessibilityState.selected, false);
+  assert.equal(allType.props.accessibilityState.checked, true);
+  assert.equal(maintenance.props.accessibilityState.checked, false);
   assert.equal(size20.props.accessibilityState.selected, true);
   maintenance.props.onPress();
   tree = h.render();
-  assert.equal(flatten(tree).find(item => item.props.accessibilityLabel === 'Tipo: Mantenimiento').props.accessibilityState.selected, true);
+  assert.equal(flatten(tree).find(item => item.props.accessibilityLabel === 'Tipo: Mantenimiento').props.accessibilityState.checked, true);
   button(tree, 'Cancelar').props.onPress();
   tree = h.render();
   h.plans.push('defer');

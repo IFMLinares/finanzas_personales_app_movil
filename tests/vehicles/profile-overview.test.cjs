@@ -127,6 +127,8 @@ function createHarness({ eventPage, deferEvents = false, profileFailure } = {}) 
     '@/components/ui/Typography': { Typography: 'Typography' },
     '@/components/ui/GlassCard': { GlassCard: 'GlassCard' },
     '@/components/ui/Button': { Button: 'Button' },
+    '@/components/ui/FAB': { FAB: 'FAB' },
+    '@/components/ui/BaseBottomSheet': { BaseBottomSheet: 'BaseBottomSheet' },
     '@/components/ui/Input': { Input: 'Input' },
     '@/components/ui/DatePickerBottomSheet': { DatePickerBottomSheet: 'DatePickerBottomSheet' },
     '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' },

@@ -1,6 +1,6 @@
 import { Transport } from './vehicleApi';
 import { HistoryPage } from './vehicleHistoryApi';
-import { parseVehicleId, VehicleValidationError } from '../utils/vehicleProfiles';
+import { parsePurchaseDate, parseVehicleId, VehicleValidationError } from '../utils/vehicleProfiles';
 import { ExpenseOption, FinanceAccount, FinanceCategory, FinanceResources, linkableExpense, moneyInput, OfficialRate, SummaryFilterDraft, summaryFilters, supportedAccount, validateOfficialRate, VehicleSummary } from '../utils/vehicleFinance';
 import { VehicleEvent } from '../utils/vehicleHistory';
 import { FinancialAction } from '../utils/vehiclePending';
@@ -36,6 +36,18 @@ export function createVehicleFinanceApi(transport: Transport, baseURL: string | 
     async expenses(resources: FinanceResources, next?: string, signal?: AbortSignal): Promise<HistoryPage<ExpenseOption>> {
       const page = await request<HistoryPage<ExpenseOption>>(expensePage(baseURL, next), signal);
       return { ...page, results: page.results.filter(item => linkableExpense(item, resources)), next: page.next ? expensePage(baseURL, page.next) : null, previous: page.previous ? expensePage(baseURL, page.previous) : null };
+    },
+    async searchExpenses(resources: FinanceResources, filters: { search: string; date_from: string; date_to: string; page: number; page_size: 10 | 20 | 50 }, signal?: AbortSignal): Promise<HistoryPage<ExpenseOption>> {
+      if (!parseVehicleId(filters.page) || ![10, 20, 50].includes(filters.page_size)) throw new VehicleValidationError('La página de gastos no es válida.');
+      const start = parsePurchaseDate(filters.date_from);
+      const end = parsePurchaseDate(filters.date_to);
+      if ((start && !end) || (!start && end) || (start && end && start > end)) throw new VehicleValidationError('Seleccione un rango de fechas válido.');
+      // Same query names used by the existing Finance history. Never follow a server URL here.
+      const query = new URLSearchParams({ type: 'EX', page: String(filters.page), page_size: String(filters.page_size) });
+      if (filters.search.trim()) query.set('search', filters.search.trim());
+      if (start && end) { query.set('date_from', start); query.set('date_to', end); }
+      const page = await request<HistoryPage<ExpenseOption>>(`/transactions/?${query}`, signal);
+      return { ...page, results: [...new Map(page.results.filter(item => linkableExpense(item, resources)).map(item => [item.id, item])).values()] };
     },
     async suggestion(signal?: AbortSignal): Promise<string | null> {
       // Existing authenticated endpoint reads stored rates only; it falls back to 1 when absent.

@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, RefreshControl, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Button } from '@/components/ui/Button';
@@ -17,6 +17,9 @@ import { HistoryKind, HistoryPage } from '@/services/vehicleHistoryApi';
 import { vehicleEvents, vehicleTargets } from '@/services/vehicleService';
 import { Account, Category, financeService } from '@/services/financeService';
 import { formatMoney } from '@/utils/vehicleFinance';
+import { FAB } from '@/components/ui/FAB';
+import { HistoryPagination } from './HistoryPagination';
+import { BaseBottomSheet } from '@/components/ui/BaseBottomSheet';
 
 type RecordItem = VehicleEvent | MaintenanceTarget;
 type Mode = 'list' | 'create' | 'detail' | 'edit';
@@ -51,7 +54,7 @@ function CompactHistoryRow({ item }: { item: VehicleEvent }) {
           : financial.status === 'linked' && financial.live_expense
             ? formatMoney(financial.live_expense.amount, financial.live_expense.currency)
             : financial.status === 'linked' ? 'Gasto vinculado · importe no disponible' : 'Asociación financiera registrada';
-  return <GlassCard className="p-4 flex-row items-center border border-white/5" intensity="low">
+  return <GlassCard className="p-4 flex-row items-center border border-white/10" intensity="low">
     <View className="w-11 h-11 rounded-2xl bg-brand-500/10 items-center justify-center mr-3">
       <Ionicons name="car-sport-outline" size={20} color="#465fff" />
     </View>
@@ -69,7 +72,7 @@ const emptyHistoryFilters: VehicleHistoryFilters = { expense_link: 'all', page_s
 function EventHistoryList({ parent }: { parent: number }) {
   const router = useRouter();
   const api = useMemo(() => vehicleEvents(parent), [parent]);
-  const [page, setPage] = useState<HistoryPage<VehicleEvent> | null>(null);
+  const [page, setPage] = useState<(HistoryPage<VehicleEvent> & { selectedTypesLabel: string }) | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
   const [draft, setDraft] = useState<VehicleHistoryFilters>(emptyHistoryFilters);
   const applied = useRef<VehicleHistoryFilters>(emptyHistoryFilters);
@@ -96,7 +99,7 @@ function EventHistoryList({ parent }: { parent: number }) {
       }
     }, result => {
       if (apply) applied.current = { ...filters };
-      setPage(result);
+      setPage({ ...result, selectedTypesLabel: filters.event_categories?.map(category => eventLabels[category]).join(', ') || '' });
       setPageNumber(targetPage);
       setFailed(undefined);
       if (apply) {
@@ -167,6 +170,14 @@ function EventHistoryList({ parent }: { parent: number }) {
   const selectedAccount = accounts.find(item => Number(item.id) === draft.account)?.name || (draft.account ? `#${draft.account}` : 'Todas');
   const selectedCategory = categories.find(item => Number(item.id) === draft.finance_category)?.name || (draft.finance_category ? `#${draft.finance_category}` : 'Todas');
   const linkLabel = draft.expense_link === 'linked' ? 'Con gasto vinculado' : draft.expense_link === 'unlinked' ? 'Sin gasto vinculado' : 'Todos';
+  const selectedTypes = draft.event_categories || (draft.event_category ? [draft.event_category] : []);
+  const toggleType = (category?: EventCategory) => {
+    if (loading) return;
+    const values = category
+      ? selectedTypes.includes(category) ? selectedTypes.filter(value => value !== category) : [...selectedTypes, category]
+      : [];
+    setDraft({ ...draft, event_category: undefined, event_categories: values.length ? values : undefined });
+  };
   const hasAppliedFilters = applied.current.expense_link === 'linked'
     || applied.current.expense_link === 'unlinked'
     || Object.entries(applied.current).some(([key, value]) => key !== 'page_size' && key !== 'expense_link' && value != null && value !== '' && value !== 'all');
@@ -180,61 +191,70 @@ function EventHistoryList({ parent }: { parent: number }) {
     applied.current.search && `Texto: ${applied.current.search}`,
     applied.current.start_date && `${applied.current.start_date} — ${applied.current.end_date}`,
     applied.current.event_category && eventLabels[applied.current.event_category],
+    page?.selectedTypesLabel,
     applied.current.expense_link === 'linked' && 'Con gasto vinculado',
     applied.current.expense_link === 'unlinked' && 'Sin gasto vinculado',
     applied.current.account && `Cuenta #${applied.current.account}`,
     applied.current.finance_category && `Categoría #${applied.current.finance_category}`,
   ].filter(Boolean).join(' · ');
 
-  return <VehicleScreen title="Historial" refreshControl={<RefreshControl refreshing={loading && !!page} onRefresh={refresh} />}>
-    {!inaccessible && <Button title="Agregar registro" disabled={loading} onPress={() => router.push({ pathname: '/vehicles/[id]/history/create', params: { id: parent } })} />}
-    <Button title={filtersOpen ? 'Ocultar filtros' : 'Mostrar filtros'} variant="outline" accessibilityState={{ expanded: filtersOpen }} onPress={filtersOpen ? cancelFilters : openFilters} />
-    {hasAppliedFilters && !filtersOpen && <Typography variant="caption">Filtros activos: {appliedSummary}</Typography>}
-    {filtersOpen && <GlassCard className="p-4 gap-4">
-      <Typography weight="bold">Buscar en el historial</Typography>
+  const applyVisible = (value: VehicleHistoryFilters) => {
+    setDraft(value);
+    if (!filtersOpen) {
+      try { load(vehicleHistoryFilters(value), undefined, 1, true); }
+      catch (cause) { setDraftError(cause instanceof Error ? cause.message : 'Revise los filtros.'); }
+    }
+  };
+  return <VehicleScreen title="Historial" refreshControl={<RefreshControl refreshing={loading && !!page} onRefresh={refresh} />} action={!inaccessible && <FAB onPress={() => router.push({ pathname: '/vehicles/[id]/history/create', params: { id: parent } })} />}>
       <View className="flex-row items-center bg-white/5 border border-white/10 px-4 h-12 rounded-2xl">
         <Ionicons name="search" size={18} color="#64748b" />
-        <TextInput accessibilityLabel="Buscar en el historial" placeholder="Buscar por descripción, notas o taller" placeholderTextColor="#4b5563" className="flex-1 ml-3 text-white" value={draft.search || ''} onChangeText={search => setDraft({ ...draft, search: search || undefined })} />
+        <TextInput accessibilityLabel="Buscar en el historial" placeholder="Buscar por descripción, notas o taller" placeholderTextColor="#4b5563" className="flex-1 ml-3 text-white" value={draft.search || ''} onChangeText={search => applyVisible({ ...draft, search: search || undefined })} />
       </View>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Seleccionar rango de fechas" onPress={() => setDateOpen(true)} className="flex-row items-center bg-white/5 border border-white/10 px-4 py-3 rounded-2xl">
-        <Ionicons name="calendar-outline" size={20} color="#465fff" />
-        <Typography className="ml-3" weight="semibold">{draft.start_date ? `${draft.start_date} — ${draft.end_date || 'Seleccione fin'}` : 'Todas las fechas'}</Typography>
+        <View className="w-10 h-10 bg-brand-500/10 rounded-xl items-center justify-center mr-3"><Ionicons name="calendar-outline" size={20} color="#465fff" /></View>
+        <View className="flex-1"><Typography variant="caption" className="text-gray-500">Rango de fechas</Typography><Typography weight="semibold">{draft.start_date ? `${draft.start_date} — ${draft.end_date || 'Seleccione fin'}` : 'Todas las fechas'}</Typography></View>
+        <Ionicons name="options-outline" size={20} color="#64748b" />
       </TouchableOpacity>
-      <Typography weight="bold">Todos los registros</Typography>
-      <View className="flex-row flex-wrap gap-2">
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Tipo: Todos" accessibilityState={{ selected: !draft.event_category }} onPress={() => setDraft({ ...draft, event_category: undefined })} className={`px-3 py-2 rounded-xl border ${!draft.event_category ? 'bg-brand-500 border-brand-500' : 'bg-white/5 border-white/10'}`}><Typography className={!draft.event_category ? 'text-white' : 'text-gray-400'}>Todos</Typography></TouchableOpacity>
-        {(Object.keys(eventLabels) as EventCategory[]).map(category => {
-          const selected = draft.event_category === category;
-          return <TouchableOpacity key={category} accessibilityRole="button" accessibilityLabel={`Tipo: ${eventLabels[category]}`} accessibilityState={{ selected }} onPress={() => setDraft({ ...draft, event_category: category })} className={`px-3 py-2 rounded-xl border ${selected ? 'bg-brand-500 border-brand-500' : 'bg-white/5 border-white/10'}`}><Typography className={selected ? 'text-white' : 'text-gray-400'}>{eventLabels[category]}</Typography></TouchableOpacity>;
-        })}
-      </View>
+    <HistoryPagination page={pageNumber} totalPages={totalPages} previous={!!page?.previous} next={!!page?.next} busy={loading} onPrevious={() => page?.previous && load(applied.current, page.previous, pageNumber - 1)} onNext={() => page?.next && load(applied.current, page.next, pageNumber + 1)} pageSize={draft.page_size} onPageSize={size => applyVisible({ ...draft, page_size: size })} />
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Mostrar filtros" accessibilityState={{ expanded: filtersOpen }} onPress={openFilters} className="flex-row items-center self-start gap-2 px-4 py-3 rounded-2xl bg-white/5 border border-white/10">
+      <Ionicons name="options-outline" size={18} color="#94a3b8" /><Typography variant="caption" weight="bold">Filtros{hasAppliedFilters ? ' activos' : ''}</Typography>
+    </TouchableOpacity>
+    {hasAppliedFilters && !filtersOpen && <Typography variant="caption">Filtros activos: {appliedSummary}</Typography>}
+    {filtersOpen && <BaseBottomSheet isVisible title="Filtrar historial" onClose={cancelFilters}>
+      <ScrollView className="px-6" keyboardShouldPersistTaps="handled">
+      <View className="gap-3 pb-4">
+      <Typography weight="bold">Tipos de registro</Typography>
+      <Typography variant="caption" className="text-gray-400">Puedes seleccionar más de uno. Se mostrarán los registros de cualquiera de los tipos elegidos.</Typography>
+      {([undefined, ...Object.keys(eventLabels)] as (EventCategory | undefined)[]).map(category => {
+        const checked = category ? selectedTypes.includes(category) : selectedTypes.length === 0;
+        const label = category ? eventLabels[category] : 'Todos';
+        return <TouchableOpacity key={category || 'all'} accessibilityRole="checkbox" accessibilityLabel={`Tipo: ${label}`} accessibilityState={{ checked, disabled: loading }} disabled={loading} onPress={() => toggleType(category)} className={`flex-row items-center gap-3 p-4 rounded-2xl border ${checked ? 'bg-brand-500/10 border-brand-500/40' : 'bg-white/5 border-white/10'}`}>
+          <Ionicons name={checked ? 'checkbox' : 'square-outline'} size={23} color={checked ? '#465fff' : '#64748b'} />
+          <Typography weight={checked ? 'semibold' : 'regular'} className="flex-1">{label}</Typography>
+        </TouchableOpacity>;
+      })}
+      <Typography weight="bold" className="mt-3">Más opciones</Typography>
       <Button title={`Gasto: ${linkLabel}`} variant="outline" onPress={() => setSelecting('expense')} />
       <Button title={`Cuenta: ${selectedAccount}`} variant="outline" disabled={resources.loading} onPress={() => loadResources('account')} />
       <Button title={`Categoría financiera: ${selectedCategory}`} variant="outline" disabled={resources.loading} onPress={() => loadResources('finance')} />
       <Typography variant="caption">Cuenta y categoría se aplican solo a gastos vinculados actualmente; no consultan valores históricos guardados.</Typography>
-      <View className="flex-row gap-2">
-        {[10, 20, 50].map(size => {
-          const selected = draft.page_size === size;
-          return <TouchableOpacity key={size} accessibilityRole="button" accessibilityLabel={`${size} registros por página`} accessibilityState={{ selected }} onPress={() => setDraft({ ...draft, page_size: size as 10 | 20 | 50 })} className={`px-4 py-2 rounded-xl border ${selected ? 'bg-brand-500 border-brand-500' : 'bg-white/5 border-white/10'}`}><Typography className={selected ? 'text-white' : 'text-gray-400'}>{size}</Typography></TouchableOpacity>;
-        })}
-      </View>
       {!!draftError && <Typography accessibilityRole="alert" className="text-rose-400">{draftError}</Typography>}
       <VehicleFeedback error={resources.error} />
+      <VehicleFeedback loading={loading} error={error} retry={failed ? () => load(failed.filters, failed.link, failed.page, failed.apply) : refresh} />
+      </View>
+      </ScrollView>
+      <View className="px-6 pt-3 gap-3 border-t border-white/10">
       <Button title="Aplicar filtros" disabled={loading} onPress={applyDraft} />
       <Button title="Cancelar" variant="outline" onPress={cancelFilters} />
-    </GlassCard>}
+      </View>
+    </BaseBottomSheet>}
     {hasAppliedFilters && <Button title="Limpiar filtros" variant="outline" disabled={loading} onPress={clearFilters} />}
-    <VehicleFeedback loading={loading} error={error} retry={failed ? () => load(failed.filters, failed.link, failed.page, failed.apply) : refresh} />
+    {!filtersOpen && <VehicleFeedback loading={loading} error={error} retry={failed ? () => load(failed.filters, failed.link, failed.page, failed.apply) : refresh} />}
     {!inaccessible && page?.results.length === 0 && !loading && !error && <Typography>{hasAppliedFilters ? 'No hay registros que coincidan con los filtros.' : 'Aún no hay registros en el historial.'}</Typography>}
     {!inaccessible && page?.results.map(item => <TouchableOpacity key={item.id} accessibilityRole="button" accessibilityLabel={`Ver ${eventLabels[item.category]} del ${item.date}`} onPress={() => router.push({ pathname: '/vehicles/[id]/history/[recordId]', params: { id: parent, recordId: item.id } })}>
       <CompactHistoryRow item={item} />
     </TouchableOpacity>)}
-    {!inaccessible && !!page && <View className="flex-row items-center justify-between">
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Página anterior" disabled={!page.previous || loading} onPress={() => page.previous && load(applied.current, page.previous, pageNumber - 1)}><Ionicons name="chevron-back" size={22} color={page.previous ? 'white' : '#334155'} /></TouchableOpacity>
-      <Typography variant="caption" weight="bold">Página {pageNumber} / {totalPages}</Typography>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Página siguiente" disabled={!page.next || loading} onPress={() => page.next && load(applied.current, page.next, pageNumber + 1)}><Ionicons name="chevron-forward" size={22} color={page.next ? 'white' : '#334155'} /></TouchableOpacity>
-    </View>}
-    <DateFilterBottomSheet isVisible={dateOpen} onClose={() => setDateOpen(false)} startDate={draft.start_date || ''} endDate={draft.end_date || ''} onSelectRange={(start_date, end_date) => setDraft({ ...draft, start_date: start_date || undefined, end_date: end_date || undefined })} />
+    <DateFilterBottomSheet isVisible={dateOpen} onClose={() => setDateOpen(false)} startDate={draft.start_date || ''} endDate={draft.end_date || ''} onSelectRange={(start_date, end_date) => { setDateOpen(false); applyVisible({ ...draft, start_date: start_date || undefined, end_date: end_date || undefined }); }} />
     <SelectModal title={selecting === 'expense' ? 'Relación con gastos' : selecting === 'account' ? 'Cuenta actual' : 'Categoría financiera actual'} isVisible={selecting !== null} options={options} onClose={() => setSelecting(null)} onSelect={option => {
       if (selecting === 'expense') setDraft({ ...draft, expense_link: option.id as VehicleHistoryFilters['expense_link'] });
       else if (selecting === 'account') setDraft({ ...draft, account: option.id === 'all' ? undefined : Number(option.id) });
@@ -248,38 +268,43 @@ function HistoryList({ parent, kind }: { parent: number; kind: HistoryKind }) {
   const router = useRouter();
   const api = useHistoryApi(parent, kind);
   const [page, setPage] = useState<HistoryPage<RecordItem> | null>(null);
-  const seen = useRef(new Set<string>());
+  const [pageNumber, setPageNumber] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const failedPage = useRef(1);
   const [failedNext, setFailedNext] = useState<string | undefined>();
   const { run, reset, loading, error, inaccessible } = useVehicleRequest();
-  const load = useCallback((next?: string) => {
+  const load = useCallback((next?: string, targetPage = 1) => {
+    reset();
     setFailedNext(next);
+    failedPage.current = targetPage;
     void run<HistoryPage<RecordItem>>(signal => api.list(next, signal), result => {
-      seen.current.add(next || `/vehicles/${parent}/${kind}/`);
-      setPage(previous => ({ ...result,
-        next: result.next && !seen.current.has(result.next) ? result.next : null,
-        results: next && previous ? Array.from(new Map([...previous.results, ...result.results].map(item => [item.id, item])).values()) : result.results,
-      }));
+      if (targetPage === 1 && result.results.length) setPageSize(result.results.length);
+      setPage(result);
+      setPageNumber(targetPage);
     });
-  }, [api, kind, parent, run]);
+  }, [api, reset, run]);
   const refresh = useCallback(() => {
     reset();
-    seen.current.clear();
     setPage(null);
     load();
   }, [load, reset]);
   useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
-  return <VehicleScreen title="Próximos mantenimientos" refreshControl={<RefreshControl refreshing={loading && !page} onRefresh={refresh} />}>
-    {!inaccessible && <Button title="Agregar mantenimiento" disabled={loading} onPress={() => router.push({ pathname: '/vehicles/[id]/targets/create', params: { id: parent } })} />}
-    <Typography variant="caption">Estado calculado por el servidor con el kilometraje manual del perfil y su fecha local. No genera notificaciones ni repetición automática.</Typography>
-    <VehicleFeedback loading={loading} error={error} retry={inaccessible ? refresh : () => load(failedNext)} />
+  return <VehicleScreen title="Próximos mantenimientos" refreshControl={<RefreshControl refreshing={loading && !page} onRefresh={refresh} />} action={!inaccessible && <FAB onPress={() => router.push({ pathname: '/vehicles/[id]/targets/create', params: { id: parent } })} />}>
+    <Typography variant="caption">Consulta qué necesita atención y abre un mantenimiento para ver sus detalles.</Typography>
+    <HistoryPagination page={pageNumber} totalPages={Math.ceil((page?.count || 0) / pageSize)} previous={!!page?.previous} next={!!page?.next} busy={loading} onPrevious={() => page?.previous && load(page.previous, pageNumber - 1)} onNext={() => page?.next && load(page.next, pageNumber + 1)} />
+    <VehicleFeedback loading={loading} error={error} retry={inaccessible ? refresh : () => load(failedNext, failedPage.current)} />
     {!inaccessible && <>
       {page?.results.length === 0 && !loading && !error && <Typography>Aún no hay mantenimientos programados.</Typography>}
       {page?.results.map(item => <TouchableOpacity key={item.id} accessibilityRole="button" accessibilityLabel={`Ver mantenimiento ${(item as MaintenanceTarget).name}`} onPress={() => router.push({ pathname: '/vehicles/[id]/targets/[recordId]', params: { id: parent, recordId: item.id } })}>
-        <GlassCard className="p-5 gap-2"><RecordContent item={item} /></GlassCard>
+        <GlassCard intensity="low" className="p-4 flex-row items-center border border-white/10">
+          <View className="w-11 h-11 rounded-2xl bg-brand-500/10 items-center justify-center mr-3"><Ionicons name="build-outline" size={20} color="#465fff" /></View>
+          <View className="flex-1 gap-1"><Typography weight="bold">{(item as MaintenanceTarget).name}</Typography><Typography variant="caption">{targetStatus(item as MaintenanceTarget)}</Typography><Typography variant="caption">{(item as MaintenanceTarget).due_date || 'Sin fecha'} · {item.odometer_km == null ? 'Sin kilometraje' : `${item.odometer_km} km`}</Typography></View>
+          <Ionicons name="chevron-forward" size={18} color="#64748b" />
+        </GlassCard>
       </TouchableOpacity>)}
-      {page?.next && !error && <Button title="Cargar más" variant="outline" disabled={loading} onPress={() => load(page.next!)} />}
     </>}
     <Button title="Actualizar lista" variant="outline" disabled={loading} onPress={refresh} />
+    <Typography variant="caption">Estado calculado por el servidor con el kilometraje manual del perfil y su fecha local. No genera notificaciones ni repetición automática.</Typography>
   </VehicleScreen>;
 }
 

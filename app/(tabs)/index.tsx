@@ -14,6 +14,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { formatCurrency, formatCurrencyWithSymbol, getCurrencySymbol } from '@/utils/formatters';
 import { FixedExpenseWidget } from '@/components/ui/FixedExpenseWidget';
+import { useBalanceVisibility } from '@/hooks/useBalanceVisibility';
 
 type CurrencyType = 'USD' | 'EUR' | 'USDT';
 
@@ -22,7 +23,7 @@ export default function DashboardScreen() {
   const router = useRouter();
   const [showFabMenu, setShowFabMenu] = useState(false);
   const [showCurrencyMenu, setShowCurrencyMenu] = useState(false);
-  const [showBalance, setShowBalance] = useState(true);
+  const { visible: showBalance, ready: visibilityReady, saving: savingVisibility, error: visibilityError, toggle: toggleBalance } = useBalanceVisibility();
   const [selectedCurrency, setSelectedCurrency] = useState<CurrencyType>('USD');
   const { signOut } = useAuth();
 
@@ -141,7 +142,7 @@ export default function DashboardScreen() {
                   <Ionicons name="chevron-down" size={12} color="white" className="opacity-60" />
                 </TouchableOpacity>
 
-                <TouchableOpacity onPress={() => setShowBalance(!showBalance)} className="w-9 h-9 bg-white/5 rounded-xl justify-center items-center border border-white/5">
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={showBalance ? 'Ocultar importes' : 'Mostrar importes'} accessibilityState={{ disabled: !visibilityReady || savingVisibility }} disabled={!visibilityReady || savingVisibility} onPress={toggleBalance} className="w-9 h-9 bg-white/5 rounded-xl justify-center items-center border border-white/5">
                   <Ionicons name={showBalance ? "eye-outline" : "eye-off-outline"} size={16} color="white" />
                 </TouchableOpacity>
               </View>
@@ -179,12 +180,13 @@ export default function DashboardScreen() {
               <View className="flex-row gap-4">
                 <View className="items-end">
                   <Typography variant="label" weight="bold" className="text-white/60 mb-1">MENSUAL</Typography>
-                  <Typography weight="bold" className="text-emerald-500 text-lg">+{formatCurrencyWithSymbol(dashboardData?.monthly_stats?.income_usd || 0, 'USD')}</Typography>
+                  <Typography weight="bold" className="text-emerald-500 text-lg">{showBalance ? `+${formatCurrencyWithSymbol(dashboardData?.monthly_stats?.income_usd || 0, 'USD')}` : '••••••'}</Typography>
                 </View>
               </View>
             </View>
           </View>
         </GlassCard>
+        {!!visibilityError && <Typography accessibilityRole="alert" variant="caption" className="text-amber-400 mb-4">{visibilityError}</Typography>}
 
         {/* Quick Templates Section */}
         {templates.length > 0 && (
@@ -259,7 +261,7 @@ export default function DashboardScreen() {
 
                   <View className="mb-6">
                     <Typography variant="caption" className="text-ink-tertiary mb-1">{acc.name}</Typography>
-                    <Typography variant="h3" weight="bold" numberOfLines={1}>{acc.currency_detail?.symbol} {formatCurrency(typeof acc.balance === 'string' ? parseFloat(acc.balance) : acc.balance)}</Typography>
+                    <Typography variant="h3" weight="bold" numberOfLines={1}>{showBalance ? `${acc.currency_detail?.symbol || ''} ${formatCurrency(typeof acc.balance === 'string' ? parseFloat(acc.balance) : acc.balance)}` : '••••••'}</Typography>
                   </View>
 
                   <TouchableOpacity onPress={() => router.push(`/accounts/${acc.id}`)} className="flex-row items-center self-start">

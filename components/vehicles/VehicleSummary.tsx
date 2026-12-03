@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { RefreshControl } from 'react-native';
+import { RefreshControl, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -12,6 +12,7 @@ import { vehicleFinance } from '@/services/vehicleFinanceService';
 import { parseVehicleId } from '@/utils/vehicleProfiles';
 import { EventCategory, eventLabels } from '@/utils/vehicleHistory';
 import { FinanceCategory, formatMoney, SummaryFilterDraft, summaryMessage, SummaryTotals, VehicleSummary } from '@/utils/vehicleFinance';
+import { summaryPercentage } from '@/utils/vehicleSummaryChart';
 
 function projectedTotals(totals: SummaryTotals, partial: boolean) {
   return <>
@@ -32,22 +33,36 @@ export function SummaryContent({ summary, filterSummary }: { summary: VehicleSum
   const groups = breakdown === 'event' ? summary.by_event_category : summary.by_finance_category;
   return <>
     <Typography>{summaryMessage(summary)}</Typography>
-    <GlassCard className="p-4 gap-1">
-      <Typography weight="bold">{summary.period.start_date || 'Sin inicio'} — {summary.period.end_date || 'Sin fin'}</Typography>
+    <GlassCard intensity="high" className="p-6 gap-3 border border-white/10">
+      <Typography variant="caption" className="text-gray-400">{summary.period.start_date || summary.period.end_date ? `${summary.period.start_date || 'Sin inicio'} — ${summary.period.end_date || 'Sin fin'}` : 'Todo el período'}</Typography>
       {!!filterSummary && <Typography variant="caption">{filterSummary}</Typography>}
-      <Typography>Incluidos: {summary.included_expense_count} · Excluidos: {summary.excluded_expense_count} · Vinculados: {summary.linked_expense_count}</Typography>
-      {projectedTotals(summary, partial)}
+      <Typography weight="bold">{partial ? 'Totales parciales' : 'Totales'} con tasa registrada</Typography>
+      <Typography variant="h2" weight="bold">{formatMoney(summary.projected_totals.usd, 'USD')}</Typography>
+      <Typography className="text-gray-400">Equivalente a {formatMoney(summary.projected_totals.ves, 'VES')}</Typography>
+      <View className="flex-row flex-wrap gap-4 pt-3 border-t border-white/10">
+        <View><Typography variant="h3" weight="bold">{summary.included_expense_count}</Typography><Typography variant="caption">Incluidos</Typography></View>
+        <View><Typography variant="h3" weight="bold" className={summary.excluded_expense_count ? 'text-amber-400' : 'text-gray-400'}>{summary.excluded_expense_count}</Typography><Typography variant="caption">Excluidos</Typography></View>
+        <View><Typography variant="h3" weight="bold">{summary.linked_expense_count}</Typography><Typography variant="caption">Vinculados</Typography></View>
+      </View>
     </GlassCard>
     <Typography variant="caption">Fecha actual de la transacción en Finanzas ({summary.period.timezone}); no fecha del historial. Los cambios en Finanzas se reflejan al actualizar.</Typography>
     <Button title={detailsOpen ? 'Ocultar importes por moneda' : 'Ver importes por moneda'} variant="outline" accessibilityState={{ expanded: detailsOpen }} onPress={() => setDetailsOpen(value => !value)} />
     {detailsOpen && <GlassCard className="p-4 gap-1">{rawTotals(summary, partial)}</GlassCard>}
     <Typography weight="bold">Desglose por {breakdown === 'event' ? 'tipo' : 'categoría'}{partial ? ' (parcial)' : ''}</Typography>
+    <Typography variant="caption" className="text-gray-400">Distribución del total en USD con la tasa registrada{partial ? ' · datos parciales' : ''}. Los valores en Bs son su equivalente, no un gasto adicional.</Typography>
     <Button title={breakdown === 'event' ? 'Ver por categoría' : 'Ver por tipo'} variant="outline" onPress={() => setBreakdown(value => value === 'event' ? 'finance' : 'event')} />
-    {groups.map(group => <GlassCard key={'category' in group ? group.category : group.category_id} className="p-4 gap-1">
-      <Typography weight="semibold">{'category' in group ? eventLabels[group.category] : group.label} · {group.expense_count} gastos</Typography>
+    {!groups.length && <Typography variant="caption">No hay datos para este desglose.</Typography>}
+    {groups.map((group, index) => {
+      const label = 'category' in group ? eventLabels[group.category] : group.label;
+      const share = summaryPercentage(group.projected_totals.usd, summary.projected_totals.usd);
+      const color = ['#465fff', '#14b8a6', '#f59e0b', '#a78bfa', '#f43f5e'][index % 5];
+      return <GlassCard key={'category' in group ? group.category : group.category_id} intensity="low" className="p-4 gap-3 border border-white/10">
+      <View className="flex-row items-center justify-between gap-3"><Typography weight="semibold" className="flex-1">{label} · {group.expense_count} gastos</Typography><Typography weight="bold">{share}%</Typography></View>
+      <View accessibilityRole="progressbar" accessibilityLabel={`${label}: proporción del total en USD${partial ? ' parcial' : ''}`} accessibilityValue={{ min: 0, max: 100, now: share }} className="h-3 rounded-full bg-white/10 overflow-hidden"><View style={{ width: `${share}%`, backgroundColor: color }} className="h-full rounded-full" /></View>
       {projectedTotals(group, partial)}
       {detailsOpen && rawTotals(group, partial)}
-    </GlassCard>)}
+    </GlassCard>;
+    })}
   </>;
 }
 export function SummaryScreen({ parent }: { parent: number }) {

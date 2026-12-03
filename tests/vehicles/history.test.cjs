@@ -216,6 +216,8 @@ test('actual route entry gates reject malformed parent/record params and auth st
     '@/services/vehicleService': { vehicleEvents() { assert.fail('Route gate must not request'); }, vehicleTargets() { assert.fail('Route gate must not request'); } },
     '@/hooks/useVehicleRequest': {},
     '@/components/ui/Button': {}, '@/components/ui/GlassCard': {}, '@/components/ui/Typography': {},
+    '@/components/ui/FAB': {}, './HistoryPagination': {},
+    '@/components/ui/BaseBottomSheet': {},
     '@/components/ui/DateFilterBottomSheet': {}, '@/components/ui/SelectModal': {},
     '@/services/financeService': { financeService: {} }, '@/utils/vehicleFinance': {},
     './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' },
@@ -281,6 +283,8 @@ test('actual target list focus reloads backend status after manual mileage chang
     'expo-router': { useLocalSearchParams: () => ({ id: '7' }), useRouter: () => ({}), useFocusEffect: effect => effects.push(effect) },
     '@/utils/vehicleProfiles': load('utils/vehicleProfiles.ts'), '@/utils/vehicleHistory': history,
     '@/services/vehicleService': services,
+    '@/components/ui/FAB': { FAB: 'FAB' }, './HistoryPagination': { HistoryPagination: 'HistoryPagination' },
+    '@/components/ui/BaseBottomSheet': { BaseBottomSheet: 'BaseBottomSheet' },
     '@/components/ui/Button': { Button: 'Button' }, '@/components/ui/GlassCard': { GlassCard: 'GlassCard' }, '@/components/ui/Typography': { Typography: 'Typography' },
     '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' }, '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
     '@/services/financeService': { financeService: {} }, '@/utils/vehicleFinance': { formatMoney: () => 'money' },
@@ -374,6 +378,15 @@ test('actual history list uses compact rows while detail retains every record fi
     vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
     return module.exports;
   })();
+  boundaries['@/components/ui/FAB'] = { FAB: 'FAB' };
+  boundaries['@/components/ui/BaseBottomSheet'] = { BaseBottomSheet: 'BaseBottomSheet' };
+  boundaries['./HistoryPagination'] = (() => {
+    const filename = path.resolve(root, 'components/vehicles/HistoryPagination.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
   const { HistoryRoute } = entry();
   const listRoute = HistoryRoute({ kind: 'events', mode: 'list' });
   let tree = listRoute.type(listRoute.props);
@@ -389,13 +402,13 @@ test('actual history list uses compact rows while detail retains every record fi
     value = expand(value);
     return Array.isArray(value) ? value.map(renderedText).join(' ') : value && typeof value === 'object' ? renderedText(value.children) : String(value ?? '');
   };
-  assert.ok(flatten(tree).some(element => element.type === 'Button' && element.props.title === 'Agregar registro'));
-  assert.equal(flatten(tree).some(element => element.type === 'TextInput'), false);
-  flatten(tree).find(element => element.props?.title === 'Mostrar filtros').props.onPress();
+  assert.equal(tree.props.action.type, 'FAB');
+  assert.equal(flatten(tree).some(element => element.type === 'TextInput'), true);
+  flatten(tree).find(element => element.props?.accessibilityLabel === 'Mostrar filtros').props.onPress();
   cursor = 0; effects.length = 0; tree = listRoute.type(listRoute.props);
   const listText = renderedText(tree);
-  assert.match(listText, /Buscar en el historial|Buscar por descripción/);
-  assert.match(listText, /Todos los registros/);
+  assert.ok(flatten(tree).some(element => element.props.accessibilityLabel === 'Buscar en el historial'));
+  assert.match(listText, /Todos/);
   assert.match(listText, /Página\s+1\s+\/\s+2/);
   assert.match(listText, /Combustible.*2026-09-30.*0 km.*Gasto vinculado.*Cambio de aceite y filtro/);
   assert.doesNotMatch(listText, /Taller Central|Usar repuesto original|5\.125 litros|Tanque lleno/);
@@ -406,7 +419,7 @@ test('actual history list uses compact rows while detail retains every record fi
   assert.equal(requests.at(-1), '/vehicles/7/events/?search=aceite&page_size=20');
   cursor = 0; effects.length = 0; tree = listRoute.type(listRoute.props);
   assert.match(renderedText(tree), /Filtros activos:\s+Texto:\s+aceite/);
-  flatten(tree).find(element => element.props?.title === 'Mostrar filtros').props.onPress();
+  flatten(tree).find(element => element.props?.accessibilityLabel === 'Mostrar filtros').props.onPress();
   cursor = 0; effects.length = 0; tree = listRoute.type(listRoute.props);
   flatten(tree).find(element => element.type === 'TextInput').props.onChangeText('   ');
   cursor = 0; effects.length = 0; tree = listRoute.type(listRoute.props);
@@ -420,7 +433,7 @@ test('actual history list uses compact rows while detail retains every record fi
   tree.props.refreshControl.props.onRefresh();
   for (let tick = 0; tick < 30; tick++) await Promise.resolve();
   assert.equal(requests.at(-1), '/vehicles/7/events/?search=aceite&page_size=20');
-  const row = flatten(tree).find(element => element.type === 'TouchableOpacity' && element.props.accessibilityLabel?.includes('Combustible'));
+  const row = flatten(tree).find(element => element.type === 'TouchableOpacity' && element.props.accessibilityLabel?.startsWith('Ver Combustible'));
   assert.ok(row);
   row.props.onPress();
   assert.equal(pushes[0].params.recordId, 3);

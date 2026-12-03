@@ -13,57 +13,60 @@ async function form(h) {
   await h.settle();
 }
 async function open(h) { h.button('Gasto: Seleccionar').props.onPress(); await h.settle(); }
-const list = h => h.find(item => item.type === 'FlatList');
-const close = h => h.find(item => item.type === 'BaseBottomSheet' && item.props.isVisible).props.onClose();
+const rows = h => elements(h.render()).filter(item => /^Seleccionar Expense \d+$/.test(item.props.accessibilityLabel || '')).map(item => Number(item.props.accessibilityLabel.match(/\d+$/)[0]));
+const close = h => h.button('Volver al registro').props.onPress();
 const select = (h, id) => h.find(item => item.type === 'TouchableOpacity' && text(item).includes(`Expense ${id}`)).props.onPress();
 
-test('visible bottom pages serially, deduplicates IDs, and stops repeated canonical cursors', async () => {
+test('expense pages require explicit navigation, deduplicate IDs and prevent double-tap page skipping', async () => {
   const h = harness(); h.plans.push(page([expense(9)], next(2)), 'hold');
   await form(h);
   assert.equal(gets(h).length, 0, 'Closed selector must not fetch expense pages');
   await open(h);
   assert.equal(elements(h.render()).some(item => item.props.title === 'Cargar más gastos'), false);
-  const end = list(h).props.onEndReached; end(); end(); end(); await h.settle();
+  const nextPage = h.button('Página siguiente').props.onPress; nextPage(); nextPage(); nextPage(); await h.settle();
   assert.equal(gets(h).length, 2);
   h.pending[0].resolve(page([expense(9), expense(10)], '?type=EX&page=2'));
   await h.settle();
-  assert.deepEqual(Array.from(list(h).props.data, item => item.id), [9, 10]);
-  list(h).props.onEndReached(); await h.settle(); assert.equal(gets(h).length, 2);
+  assert.deepEqual(rows(h), [9, 10]);
+  assert.equal(elements(h.render()).some(item => item.type === 'FlatList'), false);
+  assert.match(gets(h)[1].url, /page=2/);
 });
 
-test('short and empty eligible pages continue only while visible and end without a false empty state', async () => {
+test('empty eligible pages stay explicit and never fetch another page without a tap', async () => {
   const h = harness(); h.plans.push(page([{ ...expense(9), type: 'IN' }], next(2)), page([], next(3)), page([expense(11)]));
   await form(h); await open(h);
-  list(h).props.onLayout({ nativeEvent: { layout: { height: 500 } } });
-  list(h).props.onContentSizeChange(300, 0); await h.settle();
+  assert.equal(gets(h).length, 1);
+  assert.match(text(h.render()), /No hay gastos compatibles en esta página/);
+  h.button('Página siguiente').props.onPress(); await h.settle();
+  h.button('Página siguiente').props.onPress(); await h.settle();
   assert.equal(gets(h).length, 3);
-  assert.deepEqual(Array.from(list(h).props.data, item => item.id), [11]);
+  assert.deepEqual(rows(h), [11]);
   assert.doesNotMatch(text(h.render()), /No hay gastos/);
   close(h); await h.settle(); assert.equal(gets(h).length, 3);
 });
 
-test('failure stops automatic paging until explicit footer retry', async () => {
+test('failed expense page exposes retry without leaving old rows selectable', async () => {
   const h = harness(); h.plans.push(page([expense(9)], next(2)), 'error', page([expense(10)]));
-  await form(h); await open(h); list(h).props.onEndReached(); await h.settle();
-  list(h).props.onEndReached(); list(h).props.onEndReached(); await h.settle();
+  await form(h); await open(h); h.button('Página siguiente').props.onPress(); await h.settle();
+  assert.deepEqual(rows(h), []);
   assert.equal(gets(h).length, 2);
-  h.find(item => item.props.accessibilityLabel === 'Reintentar gastos').props.onPress(); await h.settle();
+  h.button('Reintentar gastos').props.onPress(); await h.settle();
   assert.equal(gets(h).length, 3);
-  assert.deepEqual(Array.from(list(h).props.data, item => item.id), [9, 10]);
+  assert.deepEqual(rows(h), [10]);
 });
 
-test('close aborts late work, reopening retains options and Datos/Gasto preserves a valid late-page POST', async () => {
-  const h = harness(); h.plans.push(page([expense(9)], next(2)), 'hold', page([expense(10)]));
-  await form(h); await open(h); list(h).props.onEndReached(); await h.settle();
+test('close aborts late work and Datos/Gasto preserves a selected expense and exact financial POST', async () => {
+  const h = harness(); h.plans.push(page([expense(9)], next(2)), 'hold', page([expense(10)]), page([expense(10)]));
+  await form(h); await open(h); h.button('Página siguiente').props.onPress(); await h.settle();
   close(h); h.render(); assert.equal(h.pending[0].signal.aborted, true);
   h.pending[0].resolve(page([expense(99)])); await h.settle();
-  await open(h); list(h).props.onEndReached(); await h.settle();
-  assert.deepEqual(Array.from(list(h).props.data, item => item.id), [9, 10]);
+  await open(h);
+  assert.deepEqual(rows(h), [10]);
   select(h, 10); h.render();
   h.find(item => item.props.label === 'Bs por 1 USD *').props.onChangeText('40,123456');
   h.button('Atrás').props.onPress(); h.button('Siguiente').props.onPress(); await h.settle();
   h.button('Gasto: #10').props.onPress(); await h.settle();
-  assert.deepEqual(Array.from(list(h).props.data, item => item.id), [9, 10]); close(h);
+  assert.deepEqual(rows(h), [10]); close(h);
   const save = h.button('Guardar').props.onPress; save(); save(); await h.settle();
   const posts = h.calls.filter(call => call.method === 'post'); assert.equal(posts.length, 1);
   assert.deepEqual(JSON.parse(posts[0].data).financial, { mode: 'existing_expense', expense: 10, ves_per_usd: '40.123456', idempotency_key: 'offline-key-1' });
@@ -88,15 +91,12 @@ const rateFixture = (rate, publicationDate = '2026-10-13') => ({
   fetched_at: '2026-10-13T19:50:03.557490+00:00',
   created: true,
 });
-const rateInput = h => h.find(item => item.props.label === 'Bs por 1 USD *');
+const rateInput = h => {
+  if (!elements(h.render()).some(item => item.props.label === 'Bs por 1 USD *')) h.button('Revisar conversión').props.onPress();
+  return h.find(item => item.props.label === 'Bs por 1 USD *');
+};
 async function newExpenseForm(h) {
-  h.mount(h.load('components/vehicles/HistoryForm.tsx').HistoryForm, { parent: 7, kind: 'events' });
-  await h.settle();
-  h.find(item => item.props.accessibilityLabel === 'Fecha').props.onPress();
-  h.find(item => item.type === 'DatePickerBottomSheet' && item.props.isVisible).props.onSelectDate(new Date(2026, 9, 1));
-  h.button('Siguiente').props.onPress();
-  h.button('Crear gasto').props.onPress();
-  await h.settle();
+  await form(h);
 }
 const paidEvent = {
   id: 12, vehicle: 7, category: 'maintenance', date: '2026-09-30', financial: {
@@ -106,7 +106,7 @@ const paidEvent = {
   },
 };
 
-test('auto-fills exact six-decimal official rate with real publication metadata', async () => {
+test('auto-fills exact six-decimal official rate for an existing-expense link with publication metadata', async () => {
   const h = harness(); h.ratePlans.push(rateFixture('876.797600', '2026-10-13'));
   await newExpenseForm(h); await h.settle();
   assert.equal(rateInput(h).props.value, '876.797600');
@@ -128,7 +128,7 @@ test('503 rate failure leaves draft empty and allows manual link', async () => {
   assert.deepEqual(JSON.parse(posts[0].data).financial, { mode: 'existing_expense', expense: 9, ves_per_usd: '42.123456', idempotency_key: 'offline-key-1' });
 });
 
-test('manual rate edit wins against a late auto-fill response', async () => {
+test('manual rate edit for a link wins against a late auto-fill response', async () => {
   const h = harness(); h.ratePlans.push('hold');
   await newExpenseForm(h); await h.settle();
   const pending = h.pendingRate();
@@ -139,7 +139,7 @@ test('manual rate edit wins against a late auto-fill response', async () => {
   assert.equal(rateInput(h).props.value, '50');
 });
 
-test('explicit refresh does not overwrite a later manual edit', async () => {
+test('explicit link-rate refresh does not overwrite a later manual edit', async () => {
   const h = harness(); h.ratePlans.push(rateFixture('100.000000'), 'hold');
   await newExpenseForm(h); await h.settle();
   assert.equal(rateInput(h).props.value, '100.000000');
@@ -151,7 +151,7 @@ test('explicit refresh does not overwrite a later manual edit', async () => {
   assert.equal(rateInput(h).props.value, '60');
 });
 
-test('mode change to no_cost cancels a late auto-fill response', async () => {
+test('switching from an existing-expense link to no_cost cancels a late auto-fill response', async () => {
   const h = harness(); h.ratePlans.push('hold');
   await newExpenseForm(h); await h.settle();
   const pending = h.pendingRate();
@@ -188,7 +188,7 @@ test('expense paging and quote load independently without blocking each other', 
   assert.ok(txPending, 'Transaction page request must be in flight');
   txPending.resolve(page([expense(9)]));
   await h.settle();
-  assert.deepEqual(Array.from(list(h).props.data, item => item.id), [9]);
+  assert.deepEqual(rows(h), [9]);
   h.pendingRate().resolve(rateFixture('55.000000'));
   await h.settle();
   assert.equal(rateInput(h).props.value, '55.000000');

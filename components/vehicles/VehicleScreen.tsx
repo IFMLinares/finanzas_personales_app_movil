@@ -6,9 +6,10 @@ import { useRouter } from 'expo-router';
 import { Typography } from '@/components/ui/Typography';
 import { Button } from '@/components/ui/Button';
 
-export function VehicleScreen({ title, children, refreshControl }: React.PropsWithChildren<{
+export function VehicleScreen({ title, children, refreshControl, action }: React.PropsWithChildren<{
   title: string;
   refreshControl?: ScrollViewProps['refreshControl'];
+  action?: React.ReactNode;
 }>) {
   const router = useRouter();
   return (
@@ -25,8 +26,9 @@ export function VehicleScreen({ title, children, refreshControl }: React.PropsWi
         <Typography variant="h2" weight="bold">{title}</Typography>
       </View>
       <ScrollView className="flex-1 px-6" keyboardShouldPersistTaps="handled" refreshControl={refreshControl}>
-        <View className="gap-4 pb-10">{children}</View>
+        <View className={`gap-4 ${action ? 'pb-28' : 'pb-10'}`}>{children}</View>
       </ScrollView>
+      {action}
     </SafeAreaView>
   );
 }

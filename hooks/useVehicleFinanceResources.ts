@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { vehicleFinance } from '@/services/vehicleFinanceService';
 import { createRequestGate, vehicleError } from '@/utils/vehicleProfiles';
-import { FinanceResources } from '@/utils/vehicleFinance';
+import { ExpenseOption, FinanceResources, linkableExpense } from '@/utils/vehicleFinance';
 
 export interface FinanceResourcesController {
+  parent: number;
   resources: FinanceResources;
   loading: boolean;
   error: string;
@@ -12,7 +13,9 @@ export interface FinanceResourcesController {
   loadExpenses: () => void;
   loadMore: () => void;
   retry: () => void;
+  refreshResources: () => Promise<FinanceResources>;
   cancel: () => void;
+  includeExpense: (expense: ExpenseOption) => void;
 }
 
 export function useVehicleFinanceResources(parent: number, enabled: boolean): FinanceResourcesController {
@@ -121,6 +124,27 @@ export function useVehicleFinanceResources(parent: number, enabled: boolean): Fi
     else refresh();
   }, [next, loadMore, refresh]);
 
+  const refreshResources = useCallback(async () => {
+    gate.cancel();
+    if (!active.current || !enabled) throw new Error('Vuelve al formulario del vehículo para cargar el gasto creado.');
+    const request = gate.begin();
+    if (!request) throw new Error('No se pudo iniciar la actualización de recursos financieros.');
+    setLoading(true);
+    setError('');
+    try {
+      const owned = await api.resources(request.signal);
+      if (!request.isCurrent() || !active.current) throw new Error('La actualización dejó de estar activa. Vuelve a intentarlo.');
+      publish(owned);
+      return owned;
+    } catch (cause) {
+      if (request.isCurrent() && active.current) setError(vehicleError(cause));
+      throw cause;
+    } finally {
+      if (request.isCurrent() && active.current) setLoading(false);
+      request.finish();
+    }
+  }, [api, enabled, gate, publish]);
+
   const cancel = useCallback(() => {
     gate.cancel();
     setLoading(false);
@@ -141,5 +165,10 @@ export function useVehicleFinanceResources(parent: number, enabled: boolean): Fi
     };
   }, [gate]));
 
-  return { resources, loading, error, next, loadExpenses, loadMore, retry, cancel };
+  const includeExpense = useCallback((expense: ExpenseOption) => {
+    setResources(previous => linkableExpense(expense, previous)
+      ? { ...previous, expenses: [...new Map([...(previous.expenses || []), expense].map(item => [item.id, item])).values()] }
+      : previous);
+  }, []);
+  return { parent, resources, loading, error, next, loadExpenses, loadMore, retry, refreshResources, cancel, includeExpense };
 }

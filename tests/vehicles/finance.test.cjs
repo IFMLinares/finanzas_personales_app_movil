@@ -220,6 +220,7 @@ function uiHarness({ sharedStorage, userId = 4 } = {}) {
   boundaries['@/hooks/useVehicleOfficialRate'] = { useVehicleOfficialRate: () => officialRateState };
   for (const name of ['Button', 'Input', 'Typography', 'SelectModal', 'DatePickerBottomSheet', 'GlassCard']) boundaries[`@/components/ui/${name}`] = { [name]: name };
   boundaries['./VehicleScreen'] = { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' };
+  boundaries['./ExpensePickerScreen'] = { ExpensePickerScreen: 'ExpensePickerScreen' };
   boundaries['@/components/vehicles/VehicleScreen'] = boundaries['./VehicleScreen'];
   const loadUI = loader(boundaries);
   return { load: loadUI, calls, storage, states, controller: financeController, rateState: officialRateState,
@@ -305,7 +306,7 @@ function node(tree, predicate) {
   assert.ok(found, 'Expected element must exist');
   return found;
 }
-const button = (tree, title) => node(tree, element => element.props.title === title);
+const button = (tree, title) => node(tree, element => element.props.title === title || element.props.accessibilityLabel === title);
 async function createForm(h) {
   const Form = h.load('components/vehicles/HistoryForm.tsx').HistoryForm;
   const props = { parent: 7, kind: 'events' };
@@ -493,6 +494,9 @@ test('automatic quote controls replace suggestion buttons and refresh icon stays
   assert.equal(elements(tree).some(element => element.props.title === 'Usar esta sugerencia y revisar'), false);
   assert.equal(elements(tree).some(element => element.props.title === 'Actualizar opciones'), false);
   assert.equal(elements(tree).some(element => element.props.title === 'Cargar más gastos'), false);
+  assert.equal(elements(tree).some(element => element.props.label === 'Bs por 1 USD *'), false);
+  button(tree, 'Revisar conversión').props.onPress();
+  tree = h.render(Fields, props);
   const rateInput = node(tree, element => element.props.label === 'Bs por 1 USD *');
   assert.equal(rateInput.props.editable, true);
   assert.equal(rateInput.props.value, '40');

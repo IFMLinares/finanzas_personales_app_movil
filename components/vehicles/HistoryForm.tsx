@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Typography } from '@/components/ui/Typography';
@@ -9,17 +10,19 @@ import { DatePickerBottomSheet } from '@/components/ui/DatePickerBottomSheet';
 import { SelectModal } from '@/components/ui/SelectModal';
 import { VehicleFeedback } from './VehicleScreen';
 import { useVehicleRequest } from '@/hooks/useVehicleRequest';
-import { parsePurchaseDate, vehicleError } from '@/utils/vehicleProfiles';
+import { parsePurchaseDate, parseVehicleId, vehicleError } from '@/utils/vehicleProfiles';
 import { buildEventPayload, buildTargetPayload, EventCategory, eventLabels, financialNote, MaintenanceTarget, VehicleEvent } from '@/utils/vehicleHistory';
 import { vehicleEvents, vehicleTargets } from '@/services/vehicleService';
 import { HistoryKind } from '@/services/vehicleHistoryApi';
 import { FinancialFields } from './FinancialFields';
-import { buildFinancial, FinancialDraft } from '@/utils/vehicleFinance';
+import { buildFinancial, ExpenseOption, FinancialDraft, linkableExpense } from '@/utils/vehicleFinance';
 import { PendingFinancial } from './PendingFinancial';
 import { useVehicleFinancialOperation } from '@/hooks/useVehicleFinancialOperation';
 import { useVehicleFinanceResources } from '@/hooks/useVehicleFinanceResources';
 import { useVehicleOfficialRate } from '@/hooks/useVehicleOfficialRate';
 import { ExpenseConfirmationButton } from '@/components/finance/ExpenseCreationSections';
+import { GlassCard } from '@/components/ui/GlassCard';
+import { beginVehicleExpenseReturn, discardVehicleExpenseReturn, takeVehicleExpenseReturn } from '@/utils/vehicleExpenseReturn';
 
 function CalendarInput({ value, onChange, optional, disabled }: { value: string; onChange: (value: string) => void; optional?: boolean; disabled: boolean }) {
   const [visible, setVisible] = useState(false);
@@ -42,6 +45,7 @@ function CalendarInput({ value, onChange, optional, disabled }: { value: string;
       <Typography variant="label" className="text-white/90 mb-2 ml-1">
         {optional ? 'Fecha objetivo (opcional)' : 'Fecha *'}
       </Typography>
+      <View className="flex-row gap-2">
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={optional ? 'Fecha objetivo' : 'Fecha'}
@@ -50,7 +54,7 @@ function CalendarInput({ value, onChange, optional, disabled }: { value: string;
         onPress={() => {
           if (!disabledRef.current) setVisible(true);
         }}
-        className={`bg-white/5 border border-white/10 rounded-2xl h-14 px-4 flex-row items-center ${disabled ? 'opacity-50' : ''}`}
+        className={`flex-1 bg-white/5 border border-white/10 rounded-2xl h-14 px-4 flex-row items-center ${disabled ? 'opacity-50' : ''}`}
       >
         <Typography className={`flex-1 text-base ${value ? 'text-white' : 'text-white/70'}`}>
           {value || 'AAAA-MM-DD'}
@@ -69,6 +73,19 @@ function CalendarInput({ value, onChange, optional, disabled }: { value: string;
         </TouchableOpacity>}
         <Ionicons name="calendar-outline" size={20} color="rgba(255, 255, 255, 0.7)" />
       </TouchableOpacity>
+      {!optional && <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Usar fecha de hoy"
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        onPress={() => {
+          if (disabledRef.current) return;
+          const today = new Date();
+          onChange(`${String(today.getFullYear()).padStart(4, '0')}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`);
+        }}
+        className={`h-14 px-4 rounded-2xl border border-white/10 justify-center ${disabled ? 'opacity-50' : 'bg-white/5'}`}
+      ><Typography weight="semibold">Hoy</Typography></TouchableOpacity>}
+      </View>
     </View>
     <DatePickerBottomSheet isVisible={visible && !disabled} value={selected} title="Seleccionar fecha" onClose={() => setVisible(false)} onSelectDate={date => {
       setVisible(false);
@@ -80,6 +97,8 @@ function CalendarInput({ value, onChange, optional, disabled }: { value: string;
 
 export function HistoryForm({ parent, kind, previous }: { parent: number; kind: HistoryKind; previous?: VehicleEvent | MaintenanceTarget }) {
   const router = useRouter();
+  const { user } = useAuth();
+  const userId = parseVehicleId(user?.id);
   const isEvent = kind === 'events';
   const event = isEvent ? previous as VehicleEvent | undefined : undefined;
   const target = !isEvent ? previous as MaintenanceTarget | undefined : undefined;
@@ -98,6 +117,14 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
   const [tankPicker, setTankPicker] = useState(false);
   const [validationError, setValidationError] = useState('');
   const [financial, setFinancial] = useState<FinancialDraft>({ mode: 'no_cost' });
+  const [returnedExpense, setReturnedExpense] = useState<ExpenseOption | null>(null);
+  const [returnError, setReturnError] = useState('');
+  const [returnPendingUi, setReturnPendingUi] = useState(false);
+  const [acceptedReturnExpenseId, setAcceptedReturnExpenseId] = useState<number | null>(null);
+  const returnToken = useRef<string | null>(null);
+  const returnGeneration = useRef(0);
+  const returnSaveLock = useRef(false);
+  const acceptedReturnExpense = useRef<number | null>(null);
   const payment = useVehicleFinancialOperation(parent, null, isEvent && !event);
   const mutation = useVehicleRequest();
   const disabled = mutation.loading || payment.blocked;
@@ -119,6 +146,10 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
   };
   const save = () => {
     if (disabled) return;
+    if (creatingEvent && step === 'expense' && (
+      returnSaveLock.current || returnedExpense !== null || !!returnError ||
+      (acceptedReturnExpense.current !== null && (financial.mode !== 'existing_expense' || financial.expense !== acceptedReturnExpense.current))
+    )) return;
     let createPayload: ReturnType<typeof buildEventPayload> | undefined;
     if (isEvent && !event) {
       try {
@@ -155,6 +186,61 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
   const rateEnabled = resourcesEnabled && (financial.mode === 'new_expense' || financial.mode === 'existing_expense') && !payment.blocked;
   const controller = useVehicleFinanceResources(parent, resourcesEnabled);
   const rateState = useVehicleOfficialRate(parent, financial, setFinancial, rateEnabled);
+  const returnBlocksSave = creatingEvent && step === 'expense' && (
+    returnPendingUi || returnedExpense !== null || !!returnError ||
+    (acceptedReturnExpenseId !== null && (financial.mode !== 'existing_expense' || financial.expense !== acceptedReturnExpenseId))
+  );
+  const saveDisabled = disabled || returnBlocksSave;
+  useEffect(() => {
+    const acceptedSelectionIsCurrent = acceptedReturnExpenseId !== null && financial.mode === 'existing_expense' && financial.expense === acceptedReturnExpenseId;
+    returnSaveLock.current = returnPendingUi || returnedExpense !== null || !!returnError || (acceptedReturnExpenseId !== null && !acceptedSelectionIsCurrent);
+  }, [acceptedReturnExpenseId, financial, returnError, returnPendingUi, returnedExpense]);
+  useEffect(() => () => {
+    returnGeneration.current++;
+    returnSaveLock.current = false;
+    acceptedReturnExpense.current = null;
+    const token = returnToken.current;
+    if (token && userId) discardVehicleExpenseReturn(token, userId, parent);
+  }, [parent, userId]);
+  const applyReturnedExpense = useCallback(async (expense: ExpenseOption) => {
+    const generation = returnGeneration.current;
+    const scopedUser = userId;
+    const scopedVehicle = parent;
+    returnSaveLock.current = true;
+    setReturnPendingUi(true);
+    setReturnedExpense(expense);
+    setReturnError('');
+    try {
+      const owned = await controller.refreshResources();
+      if (returnGeneration.current !== generation || userId !== scopedUser || parent !== scopedVehicle || !scopedUser) return;
+      if (!linkableExpense(expense, owned)) throw new Error('El gasto creado no es compatible con este vehículo. Revisa su cuenta y categoría de gasto.');
+      controller.includeExpense(expense);
+      acceptedReturnExpense.current = expense.id;
+      setAcceptedReturnExpenseId(expense.id);
+      setFinancial({ mode: 'existing_expense', expense: expense.id });
+      setReturnedExpense(null);
+      setReturnError('');
+      setReturnPendingUi(false);
+    } catch (cause) {
+      if (returnGeneration.current !== generation || userId !== scopedUser || parent !== scopedVehicle) return;
+      setReturnError(vehicleError(cause));
+      setReturnPendingUi(false);
+    }
+  }, [controller, parent, userId]);
+  useFocusEffect(useCallback(() => {
+    const token = returnToken.current;
+    if (!token || !userId || !creatingEvent) return;
+    returnToken.current = null;
+    const expense = takeVehicleExpenseReturn(token, userId, parent);
+    if (expense) void applyReturnedExpense(expense as ExpenseOption);
+    else discardVehicleExpenseReturn(token, userId, parent);
+  }, [applyReturnedExpense, creatingEvent, parent, userId]));
+  const createExpense = () => {
+    if (disabled || !userId || !creatingEvent) return;
+    const token = beginVehicleExpenseReturn(userId, parent);
+    returnToken.current = token;
+    router.push({ pathname: '/transaction/new', params: { type: 'EX', vehicleExpenseReturn: token } } as any);
+  };
   const showingData = !creatingEvent || step === 'data';
   const tankLabel = full === null ? 'Sin especificar' : full ? 'Sí' : 'No';
   return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -164,20 +250,28 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
     {creatingEvent && <VehicleFeedback error={payment.error} loading={payment.pending === undefined && !payment.error} retry={() => void payment.check()} />}
     {creatingEvent && payment.pending && <PendingFinancial pending={payment.pending} busy={mutation.loading} retry={() => void mutation.run(signal => payment.perform('retry', {}, signal), completed)} correct={() => void mutation.run(() => payment.correctRejected(), () => {})} />}
     {!mutation.inaccessible && <>
-      {creatingEvent && <Typography weight="bold">{step === 'data' ? '1. Datos' : '2. Gasto'}</Typography>}
+      {creatingEvent && <View className="gap-3 mb-2">
+        <View className="flex-row gap-2">{['data', 'expense'].map((value, index) => <View key={value} className={`h-1 flex-1 rounded-full ${step === value || step === 'expense' ? 'bg-brand-500' : 'bg-white/10'}`} />)}</View>
+        <Typography weight="bold">{step === 'data' ? '1. Datos' : '2. Gasto'}</Typography>
+        <Typography variant="caption" className="text-gray-400">{step === 'data' ? 'Empieza por el tipo y la fecha. Agrega más información solo si la necesitas.' : 'Decide si este registro tiene un pago asociado.'}</Typography>
+      </View>}
       {showingData && <>
         {isEvent ? <>
           {event && <Typography>{financialNote(event)}</Typography>}
           <Button title={`Tipo de registro: ${eventLabels[category]}`} variant="outline" disabled={disabled} onPress={() => setCategoryPicker(true)} accessibilityLabel="Seleccionar tipo de registro" />
           <SelectModal isVisible={categoryPicker && !disabled} title="Tipo de registro" options={(Object.keys(eventLabels) as EventCategory[]).map(value => ({ id: value, label: eventLabels[value] }))} selectedValue={category} onClose={() => setCategoryPicker(false)} onSelect={option => {
-            if (!disabled) setCategory(option.id as EventCategory);
+            if (!disabled) {
+              setCategory(option.id as EventCategory);
+            }
             setCategoryPicker(false);
           }} />
           {category === 'purchase' && <Typography variant="caption">Registre la compra aquí. Su uso o instalación se registra por separado como mantenimiento.</Typography>}
         </> : <Input label="Nombre *" value={name} onChangeText={setName} maxLength={100} editable={!disabled} />}
         <CalendarInput value={date} onChange={setDate} optional={!isEvent} disabled={disabled} />
-        <Input label={isEvent ? `Kilometraje${category === 'fuel' ? ' *' : ' (opcional)'}` : 'Kilometraje objetivo (opcional)'} value={km} onChangeText={setKm} keyboardType="number-pad" editable={!disabled} />
-        <Typography variant="caption">{isEvent ? 'Este kilometraje se guarda solo en el historial; no cambia el kilometraje del perfil.' : 'Indique fecha o kilometraje, o ambos. El estado se calcula con el kilometraje manual del perfil y la fecha local del servidor.'}</Typography>
+        {(!isEvent || category === 'fuel') && <>
+          <Input label={isEvent ? 'Kilometraje *' : 'Kilometraje objetivo (opcional)'} value={km} onChangeText={setKm} keyboardType="number-pad" editable={!disabled} />
+          <Typography variant="caption">{isEvent ? 'Este kilometraje se guarda solo en el historial; no cambia el kilometraje del perfil.' : 'Indique fecha o kilometraje, o ambos. El estado se calcula con el kilometraje manual del perfil y la fecha local del servidor.'}</Typography>
+        </>}
         {isEvent && <>
           {category === 'fuel' && <>
             <Input label="Litros *" value={liters} onChangeText={setLiters} keyboardType="decimal-pad" editable={!disabled} />
@@ -188,20 +282,34 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
               setTankPicker(false);
             }} />
           </>}
-          <Button title={detailsOpen ? 'Ocultar detalles opcionales' : 'Agregar detalles opcionales'} variant="outline" disabled={disabled} accessibilityState={{ expanded: detailsOpen }} onPress={() => setDetailsOpen(value => !value)} />
-          {detailsOpen && <>
+          <GlassCard intensity="low" className="p-4 gap-3 border border-white/10">
+            <View className="flex-row items-center gap-3"><Ionicons name="document-text-outline" size={22} color="#64748b" /><View className="flex-1"><Typography weight="semibold">Detalles del registro</Typography><Typography variant="caption" className="text-gray-400">Opcional · {category === 'fuel' ? 'Descripción, taller y notas' : 'Kilometraje, descripción, taller y notas'}</Typography></View></View>
+            <Button title={detailsOpen ? 'Ocultar detalles opcionales' : 'Agregar detalles opcionales'} variant="outline" disabled={disabled} accessibilityState={{ expanded: detailsOpen }} onPress={() => setDetailsOpen(value => !value)} />
+          {detailsOpen && <View className="pt-2">
+            {category !== 'fuel' && <><Input label="Kilometraje (opcional)" value={km} onChangeText={setKm} keyboardType="number-pad" editable={!disabled} /><Typography variant="caption" className="mb-4">Se guarda en el historial; no cambia el kilometraje del perfil.</Typography></>}
             <Input label="Descripción (opcional)" value={description} onChangeText={setDescription} editable={!disabled} />
             <Input label="Taller (opcional)" value={workshop} onChangeText={setWorkshop} maxLength={200} editable={!disabled} />
             <Input label="Notas (opcional)" value={notes} onChangeText={setNotes} multiline editable={!disabled} />
-          </>}
+          </View>}
+          </GlassCard>
         </>}
       </>}
-      {creatingEvent && step === 'expense' && !payment.blocked && <FinancialFields draft={financial} onChange={setFinancial} controller={controller} rateState={rateState} disabled={disabled} />}
+      {creatingEvent && step === 'expense' && !payment.blocked && <>
+        {returnError ? <VehicleFeedback error={returnError} /> : null}
+        {returnedExpense && <Button title="Reintentar cargar el gasto creado" variant="outline" disabled={disabled || controller.loading || returnPendingUi} onPress={() => void applyReturnedExpense(returnedExpense)} />}
+        <FinancialFields draft={financial} onChange={draft => {
+          if (acceptedReturnExpense.current !== null && (draft.mode !== 'existing_expense' || draft.expense !== acceptedReturnExpense.current)) {
+            acceptedReturnExpense.current = null;
+            setAcceptedReturnExpenseId(null);
+          }
+          setFinancial(draft);
+        }} controller={controller} rateState={rateState} disabled={disabled} onCreateExpense={createExpense} />
+      </>}
       {creatingEvent && step === 'data' && <Button title="Siguiente" disabled={disabled} onPress={next} />}
       {creatingEvent && step === 'expense' && <Button title="Atrás" variant="outline" disabled={disabled} onPress={() => setStep('data')} />}
       {creatingEvent && step === 'expense' && financial.mode === 'new_expense'
-        ? <ExpenseConfirmationButton title="Guardar" loading={mutation.loading} disabled={disabled} onPress={save} />
-        : (!creatingEvent || step === 'expense') && <Button title="Guardar" loading={mutation.loading} disabled={disabled} onPress={save} />}
+        ? <ExpenseConfirmationButton title="Guardar" loading={mutation.loading} disabled={saveDisabled} onPress={save} />
+        : (!creatingEvent || step === 'expense') && <Button title="Guardar" loading={mutation.loading} disabled={saveDisabled} onPress={save} />}
       <Button title="Cancelar y salir" variant="outline" disabled={mutation.loading} onPress={completed} />
     </>}
     </View>

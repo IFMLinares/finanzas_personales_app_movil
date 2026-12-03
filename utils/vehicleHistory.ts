@@ -11,6 +11,7 @@ export interface VehicleHistoryFilters {
   start_date?: string;
   end_date?: string;
   event_category?: EventCategory;
+  event_categories?: EventCategory[];
   expense_link?: ExpenseLinkFilter;
   account?: number;
   finance_category?: number;
@@ -61,6 +62,18 @@ export function vehicleHistoryFilters(input: VehicleHistoryFilters): VehicleHist
   if (input.event_category !== undefined) {
     if (!Object.hasOwn(eventLabels, input.event_category)) throw new VehicleValidationError('Seleccione un tipo de registro válido.');
     filters.event_category = input.event_category;
+  }
+  if (input.event_categories !== undefined) {
+    const categories = input.event_categories;
+    if (input.event_category !== undefined || !Array.isArray(categories) || !categories.length ||
+        categories.length > Object.keys(eventLabels).length || new Set(categories).size !== categories.length ||
+        categories.some(category => typeof category !== 'string' || !Object.hasOwn(eventLabels, category))) {
+      throw new VehicleValidationError('Seleccione tipos de registro válidos sin repetirlos.');
+    }
+    const ordered = (Object.keys(eventLabels) as EventCategory[]).filter(category => categories.includes(category));
+    // Keep a single selection compatible with servers supporting the original filter.
+    if (ordered.length === 1) filters.event_category = ordered[0];
+    else filters.event_categories = ordered;
   }
   if (input.expense_link !== undefined && input.expense_link !== 'all') {
     if (!['linked', 'unlinked'].includes(input.expense_link)) throw new VehicleValidationError('Seleccione un estado de gasto válido.');

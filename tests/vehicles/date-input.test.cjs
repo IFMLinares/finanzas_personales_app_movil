@@ -26,21 +26,24 @@ function createHarness() {
       if (!(index in states)) states[index] = { current: initial };
       return states[index];
     },
+    useCallback(callback) { return callback; },
     useEffect(effect) { effect(); },
   };
   const boundaries = {
     react,
     'react-native': { View: 'View', TouchableOpacity: 'TouchableOpacity', KeyboardAvoidingView: 'KeyboardAvoidingView', Platform: { OS: 'android' } },
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
-    'expo-router': { useRouter: () => ({ canGoBack: () => true, back() {}, replace() {} }) },
+    'expo-router': { useRouter: () => ({ canGoBack: () => true, back() {}, replace() {}, push() {} }), useFocusEffect() {} },
+    '@/contexts/AuthContext': { useAuth: () => ({ user: { id: 4 } }) },
     '@/components/ui/Button': { Button: 'Button' },
     '@/components/ui/Input': { Input: 'Input' },
     '@/components/ui/Typography': { Typography: 'Typography' },
+    '@/components/ui/GlassCard': { GlassCard: 'GlassCard' },
     '@/components/ui/DatePickerBottomSheet': { DatePickerBottomSheet: 'DatePickerBottomSheet' },
     '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
     './VehicleScreen': { VehicleFeedback: 'VehicleFeedback' },
     '@/hooks/useVehicleRequest': { useVehicleRequest: () => ({ loading: false, inaccessible: false, run() {} }) },
-    '@/utils/vehicleProfiles': { parsePurchaseDate: value => /^\d{4}-\d{2}-\d{2}$/.test(value), vehicleError: error => String(error) },
+    '@/utils/vehicleProfiles': { parsePurchaseDate: value => /^\d{4}-\d{2}-\d{2}$/.test(value), parseVehicleId: value => Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : null, vehicleError: error => String(error) },
     '@/utils/vehicleHistory': {
       buildEventPayload: fields => {
         if (!fields.date) throw new Error('La fecha es obligatoria');
@@ -56,8 +59,9 @@ function createHarness() {
     '@/components/finance/ExpenseCreationSections': { ExpenseConfirmationButton: 'ExpenseConfirmationButton' },
     '@/utils/vehicleFinance': { buildFinancial: value => value },
     '@/hooks/useVehicleFinancialOperation': { useVehicleFinancialOperation: () => ({ blocked: false, pending: null, error: '', check() {} }) },
-    '@/hooks/useVehicleFinanceResources': { useVehicleFinanceResources: () => ({ resources: { accounts: [], categories: [], expenses: [] }, loading: false, error: '', next: null, loadExpenses() {}, loadMore() {}, retry() {}, cancel() {} }) },
+    '@/hooks/useVehicleFinanceResources': { useVehicleFinanceResources: () => ({ resources: { accounts: [], categories: [], expenses: [] }, loading: false, error: '', next: null, loadExpenses() {}, loadMore() {}, retry() {}, refreshResources: async () => ({ accounts: [], categories: [], expenses: [] }), cancel() {}, includeExpense() {} }) },
     '@/hooks/useVehicleOfficialRate': { useVehicleOfficialRate: () => ({ rate: null, publicationDate: null, providerUpdatedAt: null, fetchedAt: null, loading: false, error: '', refresh() {}, markTouched() {} }) },
+    '@/utils/vehicleExpenseReturn': { beginVehicleExpenseReturn: () => 'return-1', clearVehicleExpenseReturns() {}, discardVehicleExpenseReturn() {}, takeVehicleExpenseReturn: () => null },
   };
   const cache = new Map();
   function load(relative) {
@@ -115,6 +119,27 @@ test('date field itself opens the existing picker without an editable text input
   field.props.onPress();
   tree = h.render(calendar.type, calendar.props);
   assert.equal(requiredElement(tree, element => element.type === 'DatePickerBottomSheet').props.isVisible, true);
+});
+
+test('required event date offers a local Today action beside the calendar and disabled callbacks are fenced', () => {
+  const h = createHarness();
+  const changes = [];
+  const calendar = calendarFromForm(h, { parent: 7, kind: 'events' });
+  h.reset();
+  const props = { ...calendar.props, value: '', disabled: false, onChange: value => changes.push(value) };
+  let tree = h.render(calendar.type, props);
+  const today = requiredElement(tree, element => element.type === 'TouchableOpacity' && element.props.accessibilityLabel === 'Usar fecha de hoy');
+  assert.equal(today.props.accessibilityRole, 'button');
+  assert.equal(today.props.accessibilityState.disabled, false);
+  today.props.onPress();
+  const now = new Date();
+  assert.deepEqual(changes, [`${String(now.getFullYear()).padStart(4, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`]);
+
+  tree = h.render(calendar.type, { ...props, disabled: true });
+  const disabledToday = requiredElement(tree, element => element.type === 'TouchableOpacity' && element.props.accessibilityLabel === 'Usar fecha de hoy');
+  assert.equal(disabledToday.props.accessibilityState.disabled, true);
+  disabledToday.props.onPress();
+  assert.equal(changes.length, 1);
 });
 
 test('mounting and canceling preserve empty and existing values; local leap-day selection confirms exactly', () => {

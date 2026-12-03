@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { ActivityIndicator, TouchableOpacity } from 'react-native';
+import { ActivityIndicator, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -10,6 +10,7 @@ import { FinanceResourcesController } from '@/hooks/useVehicleFinanceResources';
 import { OfficialRateState } from '@/hooks/useVehicleOfficialRate';
 import { ExpenseOption, FinancialDraft, FinancialMode, formatMoney } from '@/utils/vehicleFinance';
 import { ExpenseAccountCards, ExpenseAmountHero, ExpenseCategoryCard } from '@/components/finance/ExpenseCreationSections';
+import { ExpensePickerScreen } from './ExpensePickerScreen';
 
 export const financialModes: { mode: FinancialMode; label: string }[] = [
   { mode: 'no_cost', label: 'Sin gasto' }, { mode: 'new_expense', label: 'Crear gasto' }, { mode: 'existing_expense', label: 'Vincular gasto existente' },
@@ -22,40 +23,43 @@ interface Props {
   rateState: OfficialRateState;
   disabled: boolean;
   linkOnly?: boolean;
+  onCreateExpense?: () => void;
 }
 
 export function FinancialFields(props: Props) {
   const { draft, disabled, onChange } = props;
+  const descriptions = { no_cost: 'No modifica tus cuentas. Solo guarda el registro del vehículo.', new_expense: 'Registra el pago en Finanzas y lo asocia al vehículo.', existing_expense: 'Usa un gasto que ya registraste. No vuelve a descontar saldo.' };
   return <>
-    {!props.linkOnly && financialModes.map(({ mode, label }) => <Button key={mode} title={label} variant={draft.mode === mode ? 'primary' : 'outline'} disabled={disabled} onPress={() => onChange({ mode })} />)}
+    {!props.linkOnly && <View className="gap-3">
+      <Typography variant="h3" weight="bold">¿Cómo registraste este gasto?</Typography>
+      <View className="flex-row gap-2">
+        {financialModes.map(({ mode, label }) => <TouchableOpacity key={mode} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: draft.mode === mode, disabled }} disabled={disabled} onPress={() => mode === 'new_expense' && props.onCreateExpense ? props.onCreateExpense() : onChange({ mode })} className={`flex-1 items-center justify-center rounded-2xl border px-2 py-4 gap-2 ${draft.mode === mode ? 'bg-brand-500/20 border-brand-500' : 'bg-white/5 border-white/10'}`}>
+          <Ionicons name={mode === 'no_cost' ? 'document-text-outline' : mode === 'new_expense' ? 'add-circle-outline' : 'link-outline'} size={22} color={draft.mode === mode ? '#465fff' : '#94a3b8'} />
+          <Typography variant="caption" weight="bold">{mode === 'existing_expense' ? 'Vincular' : label}</Typography>
+        </TouchableOpacity>)}
+      </View>
+      <Typography variant="caption" className="text-gray-400">{descriptions[draft.mode]}</Typography>
+    </View>}
     {draft.mode !== 'no_cost' && <OwnedFinancialFields key={draft.mode} {...props} />}
   </>;
 }
 
 export function OwnedFinancialFields({ draft, onChange, controller, rateState, disabled, linkOnly }: Props) {
   const [selector, setSelector] = React.useState<'account' | 'category' | 'expense' | null>(null);
+  const [conversionOpen, setConversionOpen] = React.useState(false);
   const busy = disabled || controller.loading;
-  const controllerRef = React.useRef(controller);
-  controllerRef.current = controller;
-
+  const cancel = controller.cancel;
   React.useEffect(() => {
-    return () => { controllerRef.current.cancel(); };
-  }, []);
+    return () => { cancel(); };
+  }, [cancel]);
 
   const openSelector = useCallback((type: 'account' | 'category' | 'expense') => {
     setSelector(type);
-    if (type === 'expense') controller.loadExpenses();
-  }, [controller]);
+  }, []);
 
   const closeSelector = useCallback(() => {
     controller.cancel();
     setSelector(null);
-  }, [controller]);
-
-  const handleEndReached = useCallback(() => {
-    if (!controller.loading && !controller.error && controller.next) {
-      controller.loadMore();
-    }
   }, [controller]);
 
   const currency = (expense: ExpenseOption) => controller.resources.accounts.find(account => account.id === expense.account)?.currency_detail.code || '';
@@ -95,7 +99,7 @@ export function OwnedFinancialFields({ draft, onChange, controller, rateState, d
         disabled={busy}
         onAmountChange={value => onChange({ ...draft, original_amount: value })}
         onCurrencyChange={value => onChange({ ...draft, original_currency: value })}
-        rateContext={draft.ves_per_usd ? `Tasa real: ${draft.ves_per_usd} VES/USD` : 'Ingrese la tasa real usada para este gasto.'}
+        rateContext={draft.ves_per_usd ? 'Conversión preparada. Puedes revisarla antes de guardar.' : 'Preparando conversión del gasto.'}
       />
       <ExpenseAccountCards
         title="¿De dónde sale?"
@@ -117,10 +121,15 @@ export function OwnedFinancialFields({ draft, onChange, controller, rateState, d
       <Typography variant="caption">El servidor convierte el monto a la moneda de la cuenta y redondea a cuatro decimales. El monto original se conserva.</Typography>
     </> : <>
       <Button title={`Gasto: ${draft.expense ? `#${draft.expense}` : 'Seleccionar'}`} variant="outline" disabled={busy} onPress={() => openSelector('expense')} />
-      {!controller.loading && !controller.next && !(controller.resources.expenses || []).length && <Typography>No hay gastos válidos en las páginas cargadas.</Typography>}
-      <Typography variant="caption">Vincular no vuelve a descontar saldo. Ingrese la tasa real del gasto; no se puede recuperar una tasa histórica desconocida.</Typography>
+      {!!draft.expense && <Typography variant="caption">{controller.resources.expenses?.find(item => item.id === draft.expense)?.title || `Gasto #${draft.expense}`} · Vincular no vuelve a descontar saldo.</Typography>}
     </>}
-    <Input
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Revisar conversión" accessibilityState={{ expanded: conversionOpen }} onPress={() => setConversionOpen(value => !value)} className="flex-row items-center justify-between bg-white/5 border border-white/10 rounded-2xl p-4">
+      <View className="flex-1"><Typography weight="semibold">Conversión del gasto</Typography><Typography variant="caption" className="text-gray-400">{rateState.loading ? 'Preparando conversión…' : draft.ves_per_usd ? 'Lista · revisar solo si lo necesitas' : 'Necesita tu atención'}</Typography></View>
+      <Ionicons name={conversionOpen ? 'chevron-up' : 'chevron-down'} size={18} color="#64748b" />
+    </TouchableOpacity>
+    {(conversionOpen || (!rateState.loading && !draft.ves_per_usd)) && <View className="bg-white/5 rounded-2xl border border-white/10 p-4 gap-2">
+      <Typography variant="caption">Para un gasto anterior, verifica que esta sea la tasa realmente utilizada. La cotización de hoy no representa necesariamente ese pago.</Typography>
+      <Input
       label="Bs por 1 USD *"
       value={draft.ves_per_usd || ''}
       keyboardType="decimal-pad"
@@ -129,8 +138,14 @@ export function OwnedFinancialFields({ draft, onChange, controller, rateState, d
       onChangeText={value => { rateState.markTouched(); onChange({ ...draft, ves_per_usd: value }); }}
     />
     <Typography variant="caption">{rateCaption}</Typography>
+    </View>}
+    {selector === 'expense' && !disabled && <ExpensePickerScreen parent={controller.parent} resources={controller.resources} selected={draft.expense as number | undefined} onClose={closeSelector} onSelect={expense => {
+      controller.includeExpense(expense);
+      onChange({ ...draft, expense: expense.id });
+      closeSelector();
+    }} />}
     <SelectModal
-      isVisible={selector !== null && !disabled}
+      isVisible={selector !== null && selector !== 'expense' && !disabled}
       title="Seleccionar recurso propio"
       options={options}
       selectedValue={selector ? draft[selector] as number | undefined : undefined}
@@ -139,13 +154,6 @@ export function OwnedFinancialFields({ draft, onChange, controller, rateState, d
         if (!busy && selector) onChange({ ...draft, [selector]: option.id });
         closeSelector();
       }}
-      paginated={selector === 'expense'}
-      onEndReached={selector === 'expense' ? handleEndReached : undefined}
-      loadingMore={controller.loading}
-      loadingMoreError={controller.error}
-      onRetryLoadMore={controller.retry}
-      hasMore={!!controller.next}
-      next={controller.next}
     />
   </>;
 }
