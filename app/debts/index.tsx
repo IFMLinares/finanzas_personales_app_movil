@@ -12,6 +12,7 @@ import { CreateDebtModal } from '@/components/ui/CreateDebtModal';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { useState } from 'react';
 import { useToast } from '@/contexts/ToastContext';
+import { formatCurrency } from '@/utils/formatters';
 
 export default function DebtsScreen() {
     const { showToast } = useToast();
@@ -81,7 +82,7 @@ export default function DebtsScreen() {
                                 </View>
                                 <View className="flex-row items-center">
                                     <Typography weight="bold" className="text-white text-lg mr-4">
-                                        ${Number(debt.balance_remaining || 0).toFixed(2)}
+                                        ${formatCurrency(debt.balance_remaining || 0)}
                                     </Typography>
                                     <TouchableOpacity onPress={() => setDeleteId(debt.id)}>
                                         <Ionicons name="trash-outline" size={20} color="#f43f5e" />

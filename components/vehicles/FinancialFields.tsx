@@ -8,7 +8,7 @@ import { SelectModal } from '@/components/ui/SelectModal';
 import { VehicleFeedback } from './VehicleScreen';
 import { FinanceResourcesController } from '@/hooks/useVehicleFinanceResources';
 import { OfficialRateState } from '@/hooks/useVehicleOfficialRate';
-import { ExpenseOption, FinancialDraft, FinancialMode, formatMoney } from '@/utils/vehicleFinance';
+import { ExpenseOption, FinancialDraft, FinancialMode, formatMoney, formatMoneyAmount } from '@/utils/vehicleFinance';
 import { ExpenseAccountCards, ExpenseAmountHero, ExpenseCategoryCard } from '@/components/finance/ExpenseCreationSections';
 import { ExpensePickerScreen } from './ExpensePickerScreen';
 
@@ -65,7 +65,7 @@ export function OwnedFinancialFields({ draft, onChange, controller, rateState, d
   const currency = (expense: ExpenseOption) => controller.resources.accounts.find(account => account.id === expense.account)?.currency_detail.code || '';
   const options = selector === 'account' ? controller.resources.accounts.map(account => ({ id: account.id, label: `${account.name} (${account.currency_detail.code === 'VES' ? 'Bs' : 'USD'})` }))
     : selector === 'category' ? controller.resources.categories.map(category => ({ id: category.id, label: category.name }))
-      : (controller.resources.expenses || []).map(expense => ({ id: expense.id, label: `${expense.title || `Gasto #${expense.id}`} · ${formatMoney(expense.amount, currency(expense))}`, sublabel: expense.date }));
+      : (controller.resources.expenses || []).map(expense => ({ id: expense.id, label: `${expense.title || `Gasto #${expense.id}`} · ${formatMoneyAmount(expense.amount, currency(expense))}`, sublabel: expense.date }));
 
   const rateAccessory = (
     <TouchableOpacity

@@ -16,7 +16,7 @@ import { eventLabels, EventCategory, financialNote, MaintenanceTarget, targetSta
 import { HistoryKind, HistoryPage } from '@/services/vehicleHistoryApi';
 import { vehicleEvents, vehicleTargets } from '@/services/vehicleService';
 import { Account, Category, financeService } from '@/services/financeService';
-import { formatMoney } from '@/utils/vehicleFinance';
+import { formatMoneyAmount } from '@/utils/vehicleFinance';
 import { FAB } from '@/components/ui/FAB';
 import { HistoryPagination } from './HistoryPagination';
 import { BaseBottomSheet } from '@/components/ui/BaseBottomSheet';
@@ -52,7 +52,7 @@ function CompactHistoryRow({ item }: { item: VehicleEvent }) {
       : financial.status === 'expense_deleted' ? 'Gasto eliminado'
         : financial.status === 'incompatible_expense' ? 'Gasto incompatible'
           : financial.status === 'linked' && financial.live_expense
-            ? formatMoney(financial.live_expense.amount, financial.live_expense.currency)
+            ? formatMoneyAmount(financial.live_expense.amount, financial.live_expense.currency)
             : financial.status === 'linked' ? 'Gasto vinculado · importe no disponible' : 'Asociación financiera registrada';
   return <GlassCard className="p-4 flex-row items-center border border-white/10" intensity="low">
     <View className="w-11 h-11 rounded-2xl bg-brand-500/10 items-center justify-center mr-3">

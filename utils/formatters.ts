@@ -16,6 +16,7 @@ export const formatCurrency = (amount: number | string | undefined | null, decim
   // El locale 'de-DE' (Alemán) usa punto para miles y coma para decimales naturalmente.
   return parsedAmount.toLocaleString('de-DE', {
     minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
   });
 };
 

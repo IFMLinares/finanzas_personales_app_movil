@@ -13,7 +13,7 @@ import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { financeService, DashboardResponse } from '@/services/financeService';
 import { transactionService } from '@/services/transactionService';
 import { useToast } from '@/contexts/ToastContext';
-import { getCurrencySymbol } from '@/utils/formatters';
+import { formatCurrency, getCurrencySymbol } from '@/utils/formatters';
 import { appendMoneyDigit, deleteMoneyDigit, normalizeMoneyDisplay } from '@/utils/moneyInput';
 import { useAuth } from '@/contexts/AuthContext';
 import { parseVehicleId } from '@/utils/vehicleProfiles';
@@ -364,23 +364,23 @@ export default function NewTransactionScreen() {
         </View>
       </View>
 
-      <ScrollView className="flex-1 px-5 pt-6" showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingBottom: 16 }}>
+      <ScrollView className="flex-1 px-5 pt-3" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 12 }}>
         {invalidReturnRoute && <Typography variant="caption" className="text-error-500 mb-4">Este retorno de vehículo no puede editar una transacción existente. Cierra la pantalla y vuelve al formulario del vehículo.</Typography>}
         {/* Amount Display */}
-        <View className="items-center mb-8">
+        <View className="items-center mb-4">
           <Typography variant="label" weight="bold" className={`mb-2 uppercase tracking-wide ${errors.amount ? 'text-error-500' : 'text-gray-500'}`}>Monto</Typography>
           <Typography variant="h1" weight="bold" style={{ color: errors.amount ? '#f04438' : accentColor, fontSize: 52, lineHeight: 56 }} className="tracking-tighter py-1">
-            {isIncome ? '+ ' : isExpense ? '- ' : ''}{getCurrencySymbol(selectedAccount?.currency_detail?.code)}{amount}
+            {isIncome ? '+ ' : isExpense ? '- ' : ''}{getCurrencySymbol(selectedAccount?.currency_detail?.code)}{formatCurrency(amount)}
           </Typography>
           {errors.amount && <Typography variant="caption" className="text-error-500 mt-2">{errors.amount}</Typography>}
         </View>
 
         {/* Dynamic Fields */}
-        <View className="gap-3 mb-6">
+        <View className="gap-2 mb-3">
           <View>
             <TouchableOpacity
               onPress={() => setShowDatePicker(true)}
-              className="flex-row items-center justify-between border p-4 rounded-2xl bg-white/5 border-white/5"
+              className="flex-row items-center justify-between border p-3 rounded-2xl bg-white/5 border-white/5"
             >
               <View className="flex-row items-center">
                 <View className="w-8 h-8 rounded-full bg-white/5 justify-center items-center mr-3">
@@ -399,7 +399,7 @@ export default function NewTransactionScreen() {
             <View>
               <TouchableOpacity
                 onPress={() => { setShowAccountModal(true); setErrors(prev => ({...prev, account: ''})); }}
-                className={`flex-row items-center justify-between border p-4 rounded-2xl ${errors.account ? 'border-error-500/50 bg-error-500/5' : 'bg-white/5 border-white/5'}`}
+                className={`flex-row items-center justify-between border p-3 rounded-2xl ${errors.account ? 'border-error-500/50 bg-error-500/5' : 'bg-white/5 border-white/5'}`}
               >
                 <View className="flex-row items-center">
                   <View className="w-8 h-8 rounded-full bg-white/5 justify-center items-center mr-3">
@@ -425,7 +425,7 @@ export default function NewTransactionScreen() {
                   <TouchableOpacity onPress={() => { setShowAccountModal(true); setErrors(prev => ({...prev, account: ''})); }} className={`border p-3 rounded-2xl h-20 justify-center ${errors.account ? 'border-error-500/50 bg-error-500/5' : 'bg-white/5 border-white/5'}`}>
                     <Typography variant="caption" className="text-gray-500 font-bold uppercase text-[9px]">Desde</Typography>
                     <Typography className={selectedAccount ? 'text-white' : 'text-gray-400'} weight="semibold" numberOfLines={1}>{selectedAccount ? selectedAccount.name : 'Origen'}</Typography>
-                    {selectedAccount && <Typography className="text-blue-500 text-[10px] font-bold">{getCurrencySymbol(selectedAccount.currency_detail.code)} {selectedAccount.balance}</Typography>}
+                    {selectedAccount && <Typography className="text-blue-500 text-[10px] font-bold">{getCurrencySymbol(selectedAccount.currency_detail.code)} {formatCurrency(selectedAccount.balance)}</Typography>}
                   </TouchableOpacity>
                   {errors.account && <Typography variant="caption" className="text-error-500 mt-1 ml-1">{errors.account}</Typography>}
                 </View>
@@ -438,7 +438,7 @@ export default function NewTransactionScreen() {
                   <TouchableOpacity onPress={() => { setShowDestinationAccountModal(true); setErrors(prev => ({...prev, destination_account: ''})); }} className={`border p-3 rounded-2xl h-20 justify-center ${errors.destination_account ? 'border-error-500/50 bg-error-500/5' : 'bg-white/5 border-white/5'}`}>
                     <Typography variant="caption" className="text-gray-500 font-bold uppercase text-[9px]">Hacia</Typography>
                     <Typography className={selectedDestinationAccount ? 'text-white' : 'text-gray-400'} weight="semibold" numberOfLines={1}>{selectedDestinationAccount ? selectedDestinationAccount.name : 'Destino'}</Typography>
-                    {selectedDestinationAccount && <Typography className="text-blue-500 text-[10px] font-bold">Llega: {getCurrencySymbol(selectedDestinationAccount.currency_detail.code)} {destinationAmount}</Typography>}
+                    {selectedDestinationAccount && <Typography className="text-blue-500 text-[10px] font-bold">Llega: {getCurrencySymbol(selectedDestinationAccount.currency_detail.code)} {formatCurrency(destinationAmount)}</Typography>}
                   </TouchableOpacity>
                   {errors.destination_account && <Typography variant="caption" className="text-error-500 mt-1 ml-1">{errors.destination_account}</Typography>}
                 </View>
@@ -493,7 +493,7 @@ export default function NewTransactionScreen() {
           {!isTransfer && (
             <>
               <View>
-                <TouchableOpacity onPress={() => { setShowCategoryModal(true); setErrors(prev => ({...prev, category: ''})); }} className={`flex-row items-center justify-between border p-4 rounded-2xl ${errors.category ? 'border-error-500/50 bg-error-500/5' : 'bg-white/5 border-white/5'}`}>
+                <TouchableOpacity onPress={() => { setShowCategoryModal(true); setErrors(prev => ({...prev, category: ''})); }} className={`flex-row items-center justify-between border p-3 rounded-2xl ${errors.category ? 'border-error-500/50 bg-error-500/5' : 'bg-white/5 border-white/5'}`}>
                   <View className="flex-row items-center">
                     <View className="w-8 h-8 rounded-full bg-white/5 justify-center items-center mr-3">
                       <Ionicons name={selectedCategory?.icon || "grid-outline"} size={16} color={accentColor} />
@@ -541,8 +541,8 @@ export default function NewTransactionScreen() {
           )}
         </View>
 
-        <View className="flex-1" />
-        <View className="-mx-2 opacity-95 mt-auto">
+      </ScrollView>
+        <View className="shrink-0 px-3 py-1 bg-gray-950 border-t border-white/10">
           <CustomNumpad 
             onPress={handleNumpadPress} 
             onDelete={handleNumpadDelete}
@@ -552,10 +552,9 @@ export default function NewTransactionScreen() {
             confirmLabel={isEditing ? "GUARDAR" : "CONFIRMAR"}
           />
         </View>
-      </ScrollView>
 
-      <SelectModal isVisible={showAccountModal} onClose={() => setShowAccountModal(false)} title="Seleccionar Cuenta" options={accounts.map(a => ({ id: a.id, label: a.name, sublabel: `${getCurrencySymbol(a.currency_detail.code)} ${a.balance}`, icon: 'briefcase-outline' }))} selectedValue={selectedAccount?.id} onSelect={(opt) => setSelectedAccount(accounts.find(a => a.id === opt.id))} />
-      <SelectModal isVisible={showDestinationAccountModal} onClose={() => setShowDestinationAccountModal(false)} title="Hacia (Destino)" options={accounts.map(a => ({ id: a.id, label: a.name, sublabel: `${getCurrencySymbol(a.currency_detail.code)} ${a.balance}`, icon: 'swap-horizontal-outline' }))} selectedValue={selectedDestinationAccount?.id} onSelect={(opt) => setSelectedDestinationAccount(accounts.find(a => a.id === opt.id))} />
+      <SelectModal isVisible={showAccountModal} onClose={() => setShowAccountModal(false)} title="Seleccionar Cuenta" options={accounts.map(a => ({ id: a.id, label: a.name, sublabel: `${getCurrencySymbol(a.currency_detail.code)} ${formatCurrency(a.balance)}`, icon: 'briefcase-outline' }))} selectedValue={selectedAccount?.id} onSelect={(opt) => setSelectedAccount(accounts.find(a => a.id === opt.id))} />
+      <SelectModal isVisible={showDestinationAccountModal} onClose={() => setShowDestinationAccountModal(false)} title="Hacia (Destino)" options={accounts.map(a => ({ id: a.id, label: a.name, sublabel: `${getCurrencySymbol(a.currency_detail.code)} ${formatCurrency(a.balance)}`, icon: 'swap-horizontal-outline' }))} selectedValue={selectedDestinationAccount?.id} onSelect={(opt) => setSelectedDestinationAccount(accounts.find(a => a.id === opt.id))} />
       <SelectModal 
         isVisible={showCategoryModal} 
         onClose={() => setShowCategoryModal(false)} 

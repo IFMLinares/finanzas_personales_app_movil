@@ -10,7 +10,7 @@ import { useVehicleProfile, useVehicleRecentEvents, useVehicleRequest } from '@/
 import { parseVehicleId } from '@/utils/vehicleProfiles';
 import { vehicleService } from '@/services/vehicleService';
 import { eventLabels, VehicleEvent } from '@/utils/vehicleHistory';
-import { formatMoney } from '@/utils/vehicleFinance';
+import { formatMoneyAmount } from '@/utils/vehicleFinance';
 
 const quickActions = [
   { label: 'Editar', icon: 'create-outline', pathname: '/vehicles/[id]/edit' },
@@ -31,7 +31,7 @@ function recentFinancialText(event: VehicleEvent): string {
   if (financial.status === 'expense_deleted') return 'Gasto eliminado';
   if (financial.status === 'incompatible_expense') return 'Gasto incompatible';
   if (financial.status === 'linked' && financial.live_expense) {
-    const amount = formatMoney(financial.live_expense.amount, financial.live_expense.currency);
+    const amount = formatMoneyAmount(financial.live_expense.amount, financial.live_expense.currency);
     return amount === 'No disponible' ? 'Gasto vinculado · importe no disponible' : amount;
   }
   return financial.status === 'linked' ? 'Gasto vinculado · importe no disponible' : 'Asociación financiera registrada';

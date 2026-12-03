@@ -2,6 +2,7 @@ import React from 'react';
 import { ActivityIndicator, ScrollView, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Typography } from '@/components/ui/Typography';
+import { formatCurrency } from '@/utils/formatters';
 
 export type ExpenseCurrency = 'USD' | 'VES';
 
@@ -69,13 +70,13 @@ export function ExpenseAmountHero({
         selectionColor={accentColor}
         className="tracking-tighter font-outfitBold text-center"
         style={{ fontSize, color: accentColor, width: '85%' }}
-      /> : <Typography className="tracking-tighter" weight="bold" style={{ fontSize, color: accentColor }}>
-        {amount}
+      /> : <Typography className="tracking-tighter shrink" weight="bold" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize, color: accentColor }}>
+        {formatCurrency(amount)}
       </Typography>}
     </View>
 
     {secondaryAmount !== undefined && <Typography variant={compact ? 'caption' : 'h3'} className="text-ink-muted mt-2" weight="semibold">
-      ~ {secondarySymbol} {secondaryAmount}
+      ~ {secondarySymbol} {formatCurrency(secondaryAmount)}
     </Typography>}
     {rateContext && <View className="flex-row items-center mt-6">
       <Ionicons name="information-circle-outline" size={14} color="#64748b" />

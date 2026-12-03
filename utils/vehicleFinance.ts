@@ -97,6 +97,15 @@ export function formatMoney(value: string | undefined, currency: string): string
   const [whole, fraction] = value.split('.');
   return `${currency === 'VES' ? 'Bs' : currency} ${whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}${fraction === undefined ? '' : `,${fraction}`}`;
 }
+// Monetary presentation only; keep exact rates, snapshots and submitted values unchanged.
+export function formatMoneyAmount(value: string | undefined, currency: string): string {
+  if (typeof value !== 'string' || !/^-?\d+(\.\d+)?$/.test(value)) return 'No disponible';
+  const negative = value.startsWith('-');
+  const [whole, fraction = ''] = (negative ? value.slice(1) : value).split('.');
+  const digits = fraction.padEnd(3, '0');
+  const cents = BigInt(whole) * 100n + BigInt(digits.slice(0, 2)) + (digits[2] >= '5' ? 1n : 0n);
+  return formatMoney(`${negative ? '-' : ''}${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`, currency);
+}
 export function supportedAccount(account: FinanceAccount): boolean {
   return !!parseVehicleId(account.id) && ['USD', 'VES'].includes(account.currency_detail?.code);
 }

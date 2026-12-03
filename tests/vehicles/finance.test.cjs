@@ -276,17 +276,17 @@ test('actual detail separates immutable original from live projections and unlin
   assert.match(confirmation[1], /el gasto y saldo se conservan/);
   h.blur();
 });
-test('actual summary leads with exact projections and one switchable breakdown while raw currencies stay accessible', () => {
+test('actual summary displays two-decimal projections and one switchable breakdown while original data stays exact', () => {
   const h = uiHarness(), Summary = h.load('components/vehicles/VehicleSummary.tsx').SummaryContent;
   const totals = { raw_totals: [{ currency: 'USD', amount: '2.5000', expense_count: 1 }, { currency: 'VES', amount: '40.0000', expense_count: 1 }], projected_totals: { basis: 'projected_at_snapshot_rate', usd: '3.5000', ves: '140.0000' } };
   const summary = { ...totals, vehicle_id: 7, status: 'incomplete', included_expense_count: 2, excluded_expense_count: 1, linked_expense_count: 3, period: { basis: 'finance_transaction_date', timezone: 'America/Caracas' }, by_event_category: [{ ...totals, category: 'fuel', expense_count: 2 }], by_finance_category: [{ ...totals, category_id: 3, label: 'Repairs', expense_count: 2 }] };
   let tree = h.render(Summary, { summary });
   assert.match(text(tree), /parciales.*1 gastos excluidos/);
-  assert.match(text(tree), /USD 3,5000.*Bs 140,0000/);
+  assert.match(text(tree), /USD 3,50.*Bs 140,00/);
   assert.match(text(tree), /Desglose por\s+tipo/);
   assert.match(text(tree), /Combustible/);
   assert.doesNotMatch(text(tree), /Repairs/);
-  assert.doesNotMatch(text(tree), /USD 2,5000/);
+  assert.doesNotMatch(text(tree), /USD 2,50/);
   const callsBeforeSwitch = h.calls.length;
   button(tree, 'Ver por categoría').props.onPress();
   tree = h.render(Summary, { summary });
@@ -297,7 +297,9 @@ test('actual summary leads with exact projections and one switchable breakdown w
   assert.ok(button(tree, 'Ver por tipo'));
   button(tree, 'Ver importes por moneda').props.onPress();
   tree = h.render(Summary, { summary });
-  assert.match(text(tree), /USD 2,5000.*Bs 40,0000/);
+  assert.match(text(tree), /USD 2,50.*Bs 40,00/);
+  assert.equal(summary.projected_totals.usd, '3.5000');
+  assert.equal(summary.raw_totals[0].amount, '2.5000');
   assert.match(text(tree), /parciales.*1 gastos excluidos/, 'Incomplete warning remains visible after expanding details');
 });
 

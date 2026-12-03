@@ -11,19 +11,19 @@ import { useVehicleProfile, useVehicleRequest } from '@/hooks/useVehicleRequest'
 import { vehicleFinance } from '@/services/vehicleFinanceService';
 import { parseVehicleId } from '@/utils/vehicleProfiles';
 import { EventCategory, eventLabels } from '@/utils/vehicleHistory';
-import { FinanceCategory, formatMoney, SummaryFilterDraft, summaryMessage, SummaryTotals, VehicleSummary } from '@/utils/vehicleFinance';
+import { FinanceCategory, formatMoneyAmount, SummaryFilterDraft, summaryMessage, SummaryTotals, VehicleSummary } from '@/utils/vehicleFinance';
 import { summaryPercentage } from '@/utils/vehicleSummaryChart';
 
 function projectedTotals(totals: SummaryTotals, partial: boolean) {
   return <>
     <Typography weight="bold">{partial ? 'Totales parciales' : 'Totales'} con tasa registrada</Typography>
-    <Typography>{formatMoney(totals.projected_totals.usd, 'USD')} · {formatMoney(totals.projected_totals.ves, 'VES')}</Typography>
+    <Typography>{formatMoneyAmount(totals.projected_totals.usd, 'USD')} · {formatMoneyAmount(totals.projected_totals.ves, 'VES')}</Typography>
   </>;
 }
 function rawTotals(totals: SummaryTotals, partial: boolean) {
   return <>
     <Typography variant="caption">Importes actuales por moneda de cuenta (sin sumar monedas distintas):</Typography>
-    {totals.raw_totals.map(raw => <Typography key={raw.currency}>{formatMoney(raw.amount, raw.currency)} · {raw.expense_count} gastos{partial ? ' · parcial' : ''}</Typography>)}
+    {totals.raw_totals.map(raw => <Typography key={raw.currency}>{formatMoneyAmount(raw.amount, raw.currency)} · {raw.expense_count} gastos{partial ? ' · parcial' : ''}</Typography>)}
   </>;
 }
 export function SummaryContent({ summary, filterSummary }: { summary: VehicleSummary; filterSummary?: string }) {
@@ -37,8 +37,8 @@ export function SummaryContent({ summary, filterSummary }: { summary: VehicleSum
       <Typography variant="caption" className="text-gray-400">{summary.period.start_date || summary.period.end_date ? `${summary.period.start_date || 'Sin inicio'} — ${summary.period.end_date || 'Sin fin'}` : 'Todo el período'}</Typography>
       {!!filterSummary && <Typography variant="caption">{filterSummary}</Typography>}
       <Typography weight="bold">{partial ? 'Totales parciales' : 'Totales'} con tasa registrada</Typography>
-      <Typography variant="h2" weight="bold">{formatMoney(summary.projected_totals.usd, 'USD')}</Typography>
-      <Typography className="text-gray-400">Equivalente a {formatMoney(summary.projected_totals.ves, 'VES')}</Typography>
+      <Typography variant="h2" weight="bold">{formatMoneyAmount(summary.projected_totals.usd, 'USD')}</Typography>
+      <Typography className="text-gray-400">Equivalente a {formatMoneyAmount(summary.projected_totals.ves, 'VES')}</Typography>
       <View className="flex-row flex-wrap gap-4 pt-3 border-t border-white/10">
         <View><Typography variant="h3" weight="bold">{summary.included_expense_count}</Typography><Typography variant="caption">Incluidos</Typography></View>
         <View><Typography variant="h3" weight="bold" className={summary.excluded_expense_count ? 'text-amber-400' : 'text-gray-400'}>{summary.excluded_expense_count}</Typography><Typography variant="caption">Excluidos</Typography></View>

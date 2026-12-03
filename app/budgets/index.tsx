@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { CreateBudgetModal } from '@/components/ui/CreateBudgetModal';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { useToast } from '@/contexts/ToastContext';
+import { formatCurrency } from '@/utils/formatters';
 
 export default function BudgetsScreen() {
     const { showToast } = useToast();
@@ -91,7 +92,7 @@ export default function BudgetsScreen() {
                             <View className="flex-row items-center">
                                 <View className="items-end mr-4">
                                     <Typography weight="bold" className={budget.is_over_budget ? "text-rose-400" : "text-emerald-400"}>
-                                    ${Number(budget.spent || 0).toFixed(2)} / ${Number(budget.limit || 0).toFixed(2)}
+                                    ${formatCurrency(budget.spent || 0)} / ${formatCurrency(budget.limit || 0)}
                                     </Typography>
                                 </View>
                                 <TouchableOpacity onPress={() => setDeleteId(budget.budget_id)}>
@@ -112,7 +113,7 @@ export default function BudgetsScreen() {
                                 {Number(budget.percentage || 0).toFixed(0)}% consumido
                             </Typography>
                             <Typography variant="caption" className={budget.is_over_budget ? "text-rose-400" : "text-ink-tertiary"}>
-                                {Number(budget.remaining) > 0 ? `Restan $${Number(budget.remaining).toFixed(2)}` : 'Límite excedido'}
+                                {Number(budget.remaining) > 0 ? `Restan $${formatCurrency(budget.remaining)}` : 'Límite excedido'}
                             </Typography>
                         </View>
                     </GlassCard>

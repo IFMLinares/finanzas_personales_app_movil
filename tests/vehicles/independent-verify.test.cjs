@@ -137,12 +137,13 @@ test('S4 independent: exact mixed raw currencies and incomplete zero subtotal ar
   const h = harness();
   const totals = { raw_totals: [{ currency: 'USD', amount: '12.3400', expense_count: 1 }, { currency: 'VES', amount: '650.0000', expense_count: 1 }], projected_totals: { usd: '25.3400', ves: '1267.0000', basis: 'projected_at_snapshot_rate' } };
   h.mount(h.load('components/vehicles/VehicleSummary.tsx').SummaryContent, { summary: { ...totals, status: 'incomplete', included_expense_count: 2, excluded_expense_count: 1, linked_expense_count: 3, period: { start_date: null, end_date: null, timezone: 'America/Caracas' }, by_event_category: [{ ...totals, category: 'fuel', expense_count: 2 }], by_finance_category: [] } });
-  assert.match(text(h.render()), /USD 25,3400/);
-  assert.match(text(h.render()), /Bs 1\.267,0000/);
+  assert.match(text(h.render()), /USD 25,34/);
+  assert.match(text(h.render()), /Bs 1\.267,00/);
   assert.match(text(h.render()), /Totales y desgloses parciales: 1 gastos excluidos por datos incompatibles\. Un subtotal cero no significa ausencia de gastos\./);
   h.button('Ver importes por moneda').props.onPress();
-  assert.match(text(h.render()), /USD 12,3400/);
-  assert.match(text(h.render()), /Bs 650,0000/);
+  assert.match(text(h.render()), /USD 12,34/);
+  assert.match(text(h.render()), /Bs 650,00/);
+  assert.equal(totals.projected_totals.usd, '25.3400');
   const percentage = h.load('utils/vehicleSummaryChart.ts').summaryPercentage;
   for (const [value, total, expected] of [['0', '0', 0], ['1', '4', 25], ['0.1', '0.3', 33.33]]) assert.equal(percentage(value, total), expected);
 });

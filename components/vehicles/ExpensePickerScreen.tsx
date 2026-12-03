@@ -7,7 +7,7 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { Button } from '@/components/ui/Button';
 import { DateFilterBottomSheet } from '@/components/ui/DateFilterBottomSheet';
 import { vehicleFinance } from '@/services/vehicleFinanceService';
-import { ExpenseOption, FinanceResources, formatMoney } from '@/utils/vehicleFinance';
+import { ExpenseOption, FinanceResources, formatMoneyAmount } from '@/utils/vehicleFinance';
 import { vehicleError } from '@/utils/vehicleProfiles';
 import { HistoryPage } from '@/services/vehicleHistoryApi';
 import { HistoryPagination } from './HistoryPagination';
@@ -77,7 +77,7 @@ export function ExpensePickerScreen({ parent, resources, selected, onSelect, onC
               <GlassCard intensity="low" className="mb-3 p-4 flex-row items-center border border-white/10">
                 <View className="w-11 h-11 bg-rose-500/10 rounded-2xl items-center justify-center mr-3"><Ionicons name="arrow-up-circle" size={22} color="#f43f5e" /></View>
                 <View className="flex-1 mr-3"><Typography weight="bold">{expense.title || category?.name || `Gasto #${expense.id}`}</Typography><Typography variant="caption" className="text-gray-400">{account?.name} · {expense.date}</Typography></View>
-                <Typography weight="bold" className="text-rose-400">{formatMoney(expense.amount, account?.currency_detail.code || '')}</Typography>
+                <Typography weight="bold" className="text-rose-400">{formatMoneyAmount(expense.amount, account?.currency_detail.code || '')}</Typography>
                 {expense.id === selected && <Ionicons name="checkmark-circle" size={20} color="#465fff" />}
               </GlassCard>
             </TouchableOpacity>;

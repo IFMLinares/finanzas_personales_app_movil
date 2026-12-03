@@ -12,6 +12,7 @@ import { DatePickerBottomSheet } from '@/components/ui/DatePickerBottomSheet';
 import { financeService } from '@/services/financeService';
 import { transactionService } from '@/services/transactionService';
 import { appendMoneyDigit, deleteMoneyDigit } from '@/utils/moneyInput';
+import { formatCurrency } from '@/utils/formatters';
 import { ExpenseAccountCards, ExpenseAmountHero, ExpenseCategoryCard, ExpenseConfirmationButton } from '@/components/finance/ExpenseCreationSections';
 
 export default function CreateTransactionScreen() {
@@ -247,7 +248,7 @@ export default function CreateTransactionScreen() {
                 accounts={accounts.map(acc => ({
                   id: acc.id,
                   name: acc.name,
-                  detail: `${acc.currency_detail?.symbol} ${typeof acc.balance === 'number' ? acc.balance.toFixed(2) : parseFloat(acc.balance).toFixed(2)}`,
+                  detail: `${acc.currency_detail?.symbol} ${formatCurrency(acc.balance)}`,
                 }))}
                 selectedId={selectedAccountId}
                 onSelect={setSelectedAccountId}
