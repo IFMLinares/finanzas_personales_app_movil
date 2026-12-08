@@ -4,12 +4,14 @@ import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BinanceExistingRecordReview, movementLegViews, movementLegs,
   type BinanceReviewState } from '@/components/binance/BinanceExistingRecordReview';
+import { BinanceNewIncomeReview, emptyIncomeConfirmations, incomeConfirmationsComplete,
+  type BinanceIncomeReviewState, type IncomeConfirmation } from '@/components/binance/BinanceNewIncomeReview';
 import { BinancePendingSelectionReview,
   type BinanceSelectionReviewItem } from '@/components/binance/BinancePendingSelectionReview';
 import { Button } from '@/components/ui/Button';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { Typography } from '@/components/ui/Typography';
-import { binanceConfirmationUserId, binanceDisplayLegs, binanceService, getBinanceServerUrl,
+import { binanceConfirmationUserId, binanceDisplayLegs, binanceNewIncome, binanceService, getBinanceServerUrl,
   type BinancePreviewEvent } from '@/services/binanceService';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -90,9 +92,12 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
   const [error, setError] = useState('');
   const [pendingAccounts, setPendingAccounts] = useState<string[]>([]);
   const [review, setReview] = useState<ReviewState | null>(null);
+  const [incomeReview, setIncomeReview] = useState<BinanceIncomeReviewState | null>(null);
   const confirmInFlight = useRef(false);
   const confirmRequest = useRef<AbortController | null>(null);
   const reviewRequest = useRef<AbortController | null>(null);
+  const incomeRequest = useRef<AbortController | null>(null);
+  const incomeInFlight = useRef(false);
   const lifecycle = useRef(0);
 
   useEffect(() => {
@@ -106,6 +111,10 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
       if (lifecycle.current === token) lifecycle.current += 1;
       reviewRequest.current?.abort();
       reviewRequest.current = null;
+      incomeRequest.current?.abort();
+      incomeRequest.current = null;
+      incomeInFlight.current = false;
+      setIncomeReview(null);
       confirmRequest.current?.abort();
       confirmRequest.current = null;
     };
@@ -117,6 +126,10 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
       runner.stop();
       reviewRequest.current?.abort();
       reviewRequest.current = null;
+      incomeRequest.current?.abort();
+      incomeRequest.current = null;
+      incomeInFlight.current = false;
+      setIncomeReview(null);
       setReview(null);
       setReviewing(false);
     };
@@ -244,6 +257,86 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
     }
   };
 
+  const openIncomeReview = async (account: HistoryAccountView, event: BinancePreviewEvent) => {
+    const income = binanceNewIncome(event);
+    const scope = scopeFor(account.accountId);
+    if (!income || !scope || incomeRequest.current || incomeInFlight.current || confirmInFlight.current ||
+        review || incomeReview || event.status === 'consumed' || event.existing_record_status === 'linked' ||
+        event.existing_record_status === 'imported') return;
+    try {
+      await runner.authorizeAccount(account.accountId);
+    } catch {
+      setError('El permiso HTTP guardado para esta cuenta no está disponible. Actívalo desde la cuenta de Binance.');
+      return;
+    }
+    setError('');
+    setNotice('');
+    setIncomeReview({ accountId: account.accountId, event, income, confirmed: emptyIncomeConfirmations(), busy: false, message: '' });
+  };
+
+  const toggleIncomeConfirmation = (confirmation: IncomeConfirmation) => {
+    setIncomeReview(current => (current && !current.busy && !incomeInFlight.current
+      ? { ...current, confirmed: { ...current.confirmed, [confirmation]: !current.confirmed[confirmation] } } : current));
+  };
+
+  const closeIncomeReview = () => {
+    if (incomeInFlight.current) return;
+    incomeRequest.current?.abort();
+    incomeRequest.current = null;
+    setIncomeReview(null);
+  };
+
+  const submitIncome = async () => {
+    const current = incomeReview;
+    if (!current || current.busy || incomeInFlight.current || !incomeConfirmationsComplete(current.confirmed)) return;
+    const scope = scopeFor(current.accountId);
+    const income = binanceNewIncome(current.event);
+    if (!scope || !income || income.fingerprint !== current.income.fingerprint) {
+      setIncomeReview(null);
+      setError('El movimiento cambió. Actualiza la lista antes de registrar el ingreso.');
+      return;
+    }
+    let permission: Awaited<ReturnType<typeof runner.authorizeAccount>>;
+    // Claim before the first await so repeated taps cannot dispatch a second income.
+    incomeInFlight.current = true;
+    try {
+      permission = await runner.authorizeAccount(current.accountId);
+    } catch {
+      incomeInFlight.current = false;
+      setIncomeReview({ ...current, busy: false, message: 'El permiso HTTP guardado para esta cuenta no está disponible.' });
+      return;
+    }
+    const token = lifecycle.current;
+    const controller = new AbortController();
+    incomeRequest.current = controller;
+    setIncomeReview({ ...current, busy: true, message: '' });
+    try {
+      const result = await binanceService.registerNewIncome(scope, current.event, permission, controller.signal, HISTORY_PURPOSE);
+      if (lifecycle.current !== token || incomeRequest.current !== controller || controller.signal.aborted) return;
+      setIncomeReview(null);
+      if (result === 'created') {
+        setNotice('Ingreso registrado.');
+        onPosted?.();
+        await runner.refreshAccount(current.accountId);
+      } else if (result === 'already_consumed') {
+        setNotice('Ese pago ya estaba registrado. No se creó otro ingreso.');
+        await runner.refreshAccount(current.accountId);
+      } else if (result === 'stale') {
+        setError('Los datos cambiaron. Revisa los movimientos actualizados antes de registrar el ingreso.');
+        await runner.refreshAccount(current.accountId);
+      } else {
+        setError('No se pudo verificar el ingreso. Revisa la lista actualizada antes de intentarlo de nuevo.');
+        await runner.refreshAccount(current.accountId);
+      }
+    } catch {
+      if (lifecycle.current !== token || incomeRequest.current !== controller) return;
+      setIncomeReview({ ...current, busy: false, message: 'No se pudo verificar el ingreso. Revisa la lista antes de intentarlo de nuevo.' });
+    } finally {
+      incomeInFlight.current = false;
+      if (incomeRequest.current === controller) incomeRequest.current = null;
+    }
+  };
+
   const submitConfirmation = async (retry: boolean) => {
     if (!userId || !serverUrl || confirmInFlight.current) return;
     const accountId = retry ? pendingAccounts[0] : selection?.accountId;
@@ -367,9 +460,12 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
     }
     return <View key={entry.event.id} className="border border-white/15 rounded-xl p-3 mt-2">
       {body}
-      <View className="mt-2">
+      <View className="mt-2 gap-2">
+        {!!binanceNewIncome(entry.event) && <Button title="Registrar como ingreso"
+          accessibilityLabel={`Registrar como ingreso: ${label}`}
+          disabled={busy || Boolean(review) || Boolean(incomeReview)} onPress={() => openIncomeReview(account, entry.event)} />}
         <Button title="Buscar registro existente" accessibilityLabel={`Buscar registro existente: ${label}`}
-          disabled={busy || Boolean(review)} onPress={() => openReview(account, entry.event)} />
+          disabled={busy || Boolean(review) || Boolean(incomeReview)} onPress={() => openReview(account, entry.event)} />
       </View>
     </View>;
   };
@@ -431,6 +527,8 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
       }}
       onSelect={candidate => setReview(current => (current ? { ...current, selected: candidate } : current))}
       onConfirm={submitAssociation} />}
+    {incomeReview && <BinanceNewIncomeReview review={incomeReview} onToggle={toggleIncomeConfirmation}
+      onConfirm={submitIncome} onClose={closeIncomeReview} />}
   </GlassCard>;
 }
 

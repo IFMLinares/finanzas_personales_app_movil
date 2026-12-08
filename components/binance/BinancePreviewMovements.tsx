@@ -85,15 +85,18 @@ type RowActions = {
   selectionDisabled: boolean;
   showReview: boolean;
   reviewDisabled: boolean;
+  showIncome: boolean;
+  incomeDisabled: boolean;
 };
 
-export function BinancePreviewMovements({ preview, selectedEvents, expandedEvents, describe, onSelect, onReview, onToggleDetails }: {
+export function BinancePreviewMovements({ preview, selectedEvents, expandedEvents, describe, onSelect, onReview, onIncome, onToggleDetails }: {
   preview: BinanceMovementPreview;
   selectedEvents: ReadonlySet<string>;
   expandedEvents: ReadonlySet<string>;
   describe: (event: BinancePreviewEvent) => RowActions;
   onSelect: (event: BinancePreviewEvent) => void;
   onReview: (event: BinancePreviewEvent) => void;
+  onIncome: (event: BinancePreviewEvent) => void;
   onToggleDetails: (id: string) => void;
 }) {
   return <>
@@ -101,7 +104,7 @@ export function BinancePreviewMovements({ preview, selectedEvents, expandedEvent
     {!preview.events.length && <Typography className="text-ink-secondary mb-3">No se encontraron movimientos en la consulta.</Typography>}
     {preview.events.map(event => {
       const label = movementLabel(event);
-      const { status, isLinked, selectable, selectionDisabled, showReview, reviewDisabled } = describe(event);
+      const { status, isLinked, selectable, selectionDisabled, showReview, reviewDisabled, showIncome, incomeDisabled } = describe(event);
       const checked = selectable && selectedEvents.has(event.id);
       const disabled = !selectable || selectionDisabled;
       const expanded = expandedEvents.has(event.id);
@@ -133,6 +136,8 @@ export function BinancePreviewMovements({ preview, selectedEvents, expandedEvent
           </View>
         </TouchableOpacity>
         <View className="flex-row flex-wrap gap-x-4 mt-2">
+          {showIncome && <Button title="Registrar como ingreso" accessibilityLabel={`Registrar como ingreso: ${event.title || label}`}
+            disabled={incomeDisabled} onPress={() => onIncome(event)} />}
           {showReview && <Button title="Revisar" accessibilityLabel={`Revisar ${event.title || label}`}
             disabled={reviewDisabled} onPress={() => onReview(event)} />}
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Detalles del movimiento: ${label}`}
