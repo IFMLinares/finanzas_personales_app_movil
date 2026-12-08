@@ -14,6 +14,7 @@ import { Typography } from '@/components/ui/Typography';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { BackgroundAura } from '@/components/ui/BackgroundAura';
 import { transactionService } from '@/services/transactionService';
+import { visibleBinanceTransactionNotes } from '@/utils/binanceTransactionNotes';
 
 export default function TransactionDetailScreen() {
   const { id } = useLocalSearchParams();
@@ -104,6 +105,7 @@ export default function TransactionDetailScreen() {
   }
 
   const config = getTransactionLabel(tx.type);
+  const visibleNotes = visibleBinanceTransactionNotes(tx.notes);
 
   return (
     <SafeAreaView className="flex-1 bg-gray-950">
@@ -213,7 +215,7 @@ export default function TransactionDetailScreen() {
               <View className="mb-8">
                 <Typography variant="caption" className="text-gray-400 mb-1">NOTAS</Typography>
                 <Typography className="text-gray-700 leading-5">
-                  {tx.notes || 'Ninguna descripción adjunta a este movimiento.'}
+                  {visibleNotes || 'Ninguna descripción adjunta a este movimiento.'}
                 </Typography>
               </View>
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl } from 'react-native';
 import { formatCurrency, formatCurrencyWithSymbol } from '@/utils/formatters';
 import { useRouter } from 'expo-router';
@@ -10,6 +10,12 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { transactionService } from '@/services/transactionService';
 import { BackgroundAura } from '@/components/ui/BackgroundAura';
 import { DateFilterBottomSheet } from '@/components/ui/DateFilterBottomSheet';
+import { visibleBinanceTransactionNotes } from '@/utils/binanceTransactionNotes';
+
+const transactionDateFormatter = new Intl.DateTimeFormat('es-ES', {
+  day: 'numeric',
+  month: 'long',
+});
 
 export default function HistoryScreen() {
   const getStartOfMonth = () => {
@@ -23,6 +29,7 @@ export default function HistoryScreen() {
   };
 
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [type, setType] = useState<'IN' | 'EX' | 'TR' | undefined>(undefined);
   const [startDate, setStartDate] = useState(getStartOfMonth());
   const [endDate, setEndDate] = useState(getEndOfMonth());
@@ -30,7 +37,40 @@ export default function HistoryScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [pendingSection, setPendingSection] = useState<React.ComponentType | null>(null);
   const router = useRouter();
+
+  // Loaded on demand so opening Historial in unrelated flows never pulls the Binance module graph.
+  // Historial only renders a neutral pending count and a navigation action; the flows live on
+  // the dedicated /binance/pending screen.
+  useEffect(() => {
+    let cancelled = false;
+    import('@/components/binance/BinanceHistoryPendingSummary')
+      .then(module => {
+        if (!cancelled) setPendingSection(() => module.BinanceHistoryPendingSummary);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (search === debouncedSearch) return;
+    const timeout = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timeout);
+  }, [search, debouncedSearch]);
+
+  const onSearchChange = (text: string) => {
+    setSearch(text);
+    if (text === '') {
+      setDebouncedSearch('');
+      setPage(1);
+    }
+  };
 
   const getAuraColor = () => {
     switch (type) {
@@ -42,9 +82,9 @@ export default function HistoryScreen() {
   };
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ['transactions', { search, type, startDate, endDate, page, pageSize }],
+    queryKey: ['transactions', { search: debouncedSearch, type, startDate, endDate, page, pageSize }],
     queryFn: () => transactionService.getTransactions({
-      search,
+      search: debouncedSearch,
       type,
       date_from: startDate,
       date_to: endDate,
@@ -100,11 +140,11 @@ export default function HistoryScreen() {
             placeholderTextColor="#4b5563"
             className="flex-1 ml-3 text-white font-medium"
             value={search}
-            onChangeText={(text) => { setSearch(text); setPage(1); }}
+            onChangeText={onSearchChange}
             style={{ fontFamily: 'Outfit_500Medium' }}
           />
           {search.length > 0 && (
-            <TouchableOpacity onPress={() => { setSearch(''); setPage(1); }}>
+            <TouchableOpacity onPress={() => onSearchChange('')}>
               <Ionicons name="close-circle" size={18} color="#4b5563" />
             </TouchableOpacity>
           )}
@@ -205,12 +245,14 @@ export default function HistoryScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#465fff" />
         }
       >
+        {pendingSection && React.createElement(pendingSection, { key: 'binance-pending-summary' })}
         {isLoading ? (
           <ActivityIndicator size="large" color="#465fff" style={{ marginTop: 40 }} />
         ) : transactions.length > 0 ? (
           <>
             {transactions.map((tx, index) => {
               const iconConfig = getTransactionIcon(tx.type);
+              const notePreview = visibleBinanceTransactionNotes(tx.notes);
               return (
                 <TouchableOpacity
                   key={tx.id}
@@ -231,7 +273,7 @@ export default function HistoryScreen() {
                     <View className="flex-1">
                       <Typography weight="bold" className="text-white">{tx.title || tx.category_detail?.name || 'Varios'}</Typography>
                       <Typography variant="caption" className="text-gray-500" numberOfLines={1}>
-                        {tx.notes || (tx.type === 'TR' ? `Transferencia ${tx.account_detail?.name}` : tx.account_detail?.name)}
+                        {notePreview || (tx.type === 'TR' ? `Transferencia ${tx.account_detail?.name}` : tx.account_detail?.name)}
                       </Typography>
                     </View>
 
@@ -241,10 +283,7 @@ export default function HistoryScreen() {
                         {formatCurrencyWithSymbol(tx.amount, tx.account_detail?.currency_detail?.symbol)}
                       </Typography>
                       <Typography variant="caption" className="text-gray-600">
-                        {new Intl.DateTimeFormat('es-ES', {
-                          day: 'numeric',
-                          month: 'long'
-                        }).format(new Date(tx.date))}
+                        {transactionDateFormatter.format(new Date(tx.date))}
                       </Typography>
                     </View>
                   </GlassCard>
@@ -275,4 +314,3 @@ export default function HistoryScreen() {
     </SafeAreaView>
   );
 }
-
