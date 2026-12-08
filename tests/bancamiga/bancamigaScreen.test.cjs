@@ -34,14 +34,16 @@ const result = ({ rows = [row(0)], issues = [], file = {}, account = {} } = {}) 
   issues,
 });
 
-function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoading = false, origin = 'https://offline.invalid/api' } = {}) {
+function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoading = false, origin = 'https://offline.invalid/api', syntheticOrigin = null } = {}) {
   const state = {
     origin,
+    syntheticOrigin,
     auth: { user, isLoading },
     pickerResult: { canceled: true, assets: null },
     pickerCalls: [],
     validationError: null,
     serviceCalls: [],
+    syntheticCalls: [],
     deferreds: [],
   };
   class FakePreviewError extends Error {
@@ -73,12 +75,19 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
       BANCAMIGA_PREVIEW_MAX_BYTES: 2 * 1024 * 1024,
       BANCAMIGA_PREVIEW_MAX_ROWS: 5000,
       getBancamigaPreviewOrigin: () => state.origin,
+      getBancamigaSyntheticPreviewOrigin: () => state.syntheticOrigin,
       toBancamigaPickedFile: asset => asset ? { ...asset, browserFile: asset.browserFile ?? null } : null,
       validateBancamigaPickedFile: () => state.validationError,
       fetchBancamigaPreview: (scope, file, options) => {
         state.serviceCalls.push({ scope, file, options });
         const request = state.deferreds.shift();
         if (!request) throw new Error('unexpected preview call');
+        return request.promise;
+      },
+      fetchBancamigaSyntheticPreview: (scope, options) => {
+        state.syntheticCalls.push({ scope, options });
+        const request = state.deferreds.shift();
+        if (!request) throw new Error('unexpected synthetic preview call');
         return request.promise;
       },
       BancamigaPreviewError: FakePreviewError,
@@ -343,4 +352,106 @@ test('the preview screen has no logging, storage, telemetry or ledger path', () 
   const source = fs.readFileSync(path.join(root, 'app/accounts/bancamiga/preview/[id].tsx'), 'utf8');
   assert.equal(/console\.|AsyncStorage|SecureStore|localStorage|sessionStorage|telemetry/.test(source), false);
   assert.equal(/transactionService|ENDPOINTS\.TRANSACTIONS|\/transactions|classification|dedup/i.test(source), false);
+});
+
+const SYNTHETIC_ORIGIN = 'http://100.64.5.7:8000/api';
+
+test('synthetic-only development mode exposes the explicit demo action and never opens the picker', async () => {
+  const ctx = setup({ origin: null, syntheticOrigin: SYNTHETIC_ORIGIN });
+  let tree = render(ctx);
+  assert.match(screenText(tree), /prueba sintética/i);
+  assert.equal(button(tree, 'Seleccionar archivo CSV'), undefined);
+  assert.equal(alertNodes(tree).length, 0);
+
+  const synthetic = button(tree, 'Probar con CSV sintético');
+  assert.ok(synthetic, 'the synthetic demo action is explicit');
+  assert.equal(synthetic.props.disabled, false);
+
+  const request = deferred();
+  ctx.state.deferreds.push(request);
+  const pending = synthetic.props.onPress();
+  tree = render(ctx);
+  assert.match(screenText(tree), /Leyendo/);
+  assert.ok(button(tree, 'Cancelar vista previa'));
+
+  assert.equal(ctx.state.syntheticCalls.length, 1);
+  assert.equal(ctx.state.serviceCalls.length, 0);
+  assert.equal(ctx.state.pickerCalls.length, 0);
+  assert.equal(ctx.state.syntheticCalls[0].scope.accountId, '42');
+  assert.equal(ctx.state.syntheticCalls[0].scope.userId, '7');
+  assert.equal(ctx.state.syntheticCalls[0].scope.serverUrl, SYNTHETIC_ORIGIN);
+  assert.equal(ctx.state.syntheticCalls[0].options.signal.aborted, false);
+
+  request.resolve(result());
+  await pending;
+  await tick();
+  tree = render(ctx);
+  assert.match(screenText(tree), /Filas aceptadas/);
+  assert.equal(flatList(tree).props.data.length, 1);
+});
+
+test('synthetic-only mode clears stale selections and previews on account, origin and session changes', async () => {
+  const regular = setup();
+  let tree = await pickValidFile(regular);
+  assert.match(screenText(tree), /Archivo seleccionado/);
+
+  regular.state.origin = null;
+  regular.state.syntheticOrigin = SYNTHETIC_ORIGIN;
+  tree = render(regular);
+  tree = render(regular);
+  assert.equal(button(tree, 'Seleccionar archivo CSV'), undefined);
+  assert.equal(/Archivo seleccionado/.test(screenText(tree)), false);
+  assert.ok(button(tree, 'Probar con CSV sintético'));
+  assert.equal(regular.state.serviceCalls.length, 0);
+
+  const ctx = setup({ origin: null, syntheticOrigin: SYNTHETIC_ORIGIN });
+  let request = deferred();
+  ctx.state.deferreds.push(request);
+  tree = render(ctx);
+  let pending = button(tree, 'Probar con CSV sintético').props.onPress();
+  request.resolve(result());
+  await pending;
+  await tick();
+  tree = render(ctx);
+  assert.match(screenText(tree), /Filas aceptadas/);
+
+  ctx.state.auth = { user: { id: 8, authenticated: true }, isLoading: false };
+  tree = render(ctx);
+  tree = render(ctx);
+  assert.equal(/Filas aceptadas/.test(screenText(tree)), false);
+
+  ctx.state.auth = { user: { id: 8, authenticated: true }, isLoading: false };
+  request = deferred();
+  ctx.state.deferreds.push(request);
+  tree = render(ctx);
+  pending = button(tree, 'Probar con CSV sintético').props.onPress();
+  request.resolve(result());
+  await pending;
+  await tick();
+  tree = render(ctx);
+  assert.match(screenText(tree), /Filas aceptadas/);
+
+  ctx.state.syntheticOrigin = 'http://100.64.5.9:8000/api';
+  tree = render(ctx);
+  tree = render(ctx);
+  assert.equal(/Filas aceptadas/.test(screenText(tree)), false);
+  assert.equal(ctx.state.pickerCalls.length, 0);
+
+  const noSession = setup({ origin: null, syntheticOrigin: SYNTHETIC_ORIGIN, user: null });
+  tree = render(noSession);
+  assert.match(screenText(tree), /Inicia sesión/);
+  assert.equal(button(tree, 'Probar con CSV sintético').props.disabled, true);
+});
+
+test('an HTTPS or loopback origin keeps the original picker screen without the synthetic action', async () => {
+  const ctx = setup({ syntheticOrigin: SYNTHETIC_ORIGIN });
+  let tree = render(ctx);
+  assert.ok(button(tree, 'Seleccionar archivo CSV'));
+  assert.equal(button(tree, 'Probar con CSV sintético'), undefined);
+  assert.match(screenText(tree), /No hay ningún archivo seleccionado/);
+
+  await pickValidFile(ctx);
+  tree = render(ctx);
+  assert.equal(button(tree, 'Probar con CSV sintético'), undefined);
+  assert.equal(button(tree, 'Leer vista previa').props.disabled, false);
 });

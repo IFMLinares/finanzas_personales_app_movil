@@ -8,6 +8,15 @@ export const BANCAMIGA_PREVIEW_MAX_ISSUES = 200;
 
 const REQUEST_TIMEOUT_MS = 20_000;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '10.0.2.2']);
+const SYNTHETIC_FILE_NAME = 'extracto-sintetico.csv';
+// ASCII-only synthetic statement: one metadata row, the Bancamiga headings and two valid movements.
+const SYNTHETIC_STATEMENT = [
+  '"Cuenta sintetica de prueba";;;',
+  'Referencia;Fecha;Hora;Descripcion;Debito;Credito;Saldo',
+  'SINT-0001;31/01/25;14:05:06;Compra de prueba;10,00;0;1.000,00',
+  'SINT-0002;01/02/25;09:00:00;Abono de prueba;0;25,50;1.025,50',
+  '"Saldo Final:0,00"|"Debito Total:0,00"|"Creditos Total:0,00"',
+].join('\r\n') + '\r\n';
 const SESSION_TOKEN = /^[A-Za-z0-9_.-]+$/;
 const POSITIVE_ID = /^[1-9]\d*$/;
 const DECIMAL = /^\d+(?:\.\d+)?$/;
@@ -138,6 +147,70 @@ export function getBancamigaPreviewOrigin(): string | null {
   return resolveBancamigaPreviewOrigin(configured, isDev);
 }
 
+const CANONICAL_IPV4_OCTET = /^(?:0|[1-9]\d{0,2})$/;
+
+function canonicalIpv4(hostname: string): number[] | null {
+  const parts = hostname.split('.');
+  if (parts.length !== 4) return null;
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!CANONICAL_IPV4_OCTET.test(part)) return null;
+    const value = Number(part);
+    if (value > 255) return null;
+    octets.push(value);
+  }
+  return octets;
+}
+
+function isSyntheticHost(hostname: string): boolean {
+  const octets = canonicalIpv4(hostname);
+  if (!octets) return false;
+  return octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127;
+}
+
+function rawHostname(value: string): string | null {
+  const match = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(value);
+  if (!match) return null;
+  const authority = match[1];
+  if (authority.includes('@')) return null;
+  const withoutPort = authority.startsWith('[') ? match[1] : authority.split(':')[0];
+  return withoutPort || null;
+}
+
+export function resolveBancamigaSyntheticPreviewOrigin(
+  configured: unknown,
+  explicit: unknown,
+  isDev: boolean,
+): string | null {
+  if (!isDev) return null;
+  if (typeof explicit !== 'string' || !explicit) return null;
+  if (typeof configured !== 'string' || !configured) return null;
+  try {
+    const url = new URL(explicit);
+    const active = new URL(configured);
+    if (url.protocol !== 'http:') return null;
+    if (url.username || url.password || url.search || url.hash) return null;
+    if (active.username || active.password || active.search || active.hash) return null;
+    if (!isSyntheticHost(url.hostname)) return null;
+    if (rawHostname(explicit) !== url.hostname) return null;
+    const normalized = url.href.replace(/\/+$/, '');
+    if (active.href.replace(/\/+$/, '') !== normalized) return null;
+    return normalized;
+  } catch {
+    return null;
+  }
+}
+
+export function getBancamigaSyntheticPreviewOrigin(): string | null {
+  const configured = apiClient.defaults?.baseURL ?? API_BASE_URL;
+  const isDev = (globalThis as { __DEV__?: unknown }).__DEV__ === true;
+  return resolveBancamigaSyntheticPreviewOrigin(
+    configured,
+    process.env.EXPO_PUBLIC_BANCAMIGA_SYNTHETIC_HTTP_ORIGIN,
+    isDev,
+  );
+}
+
 export function safeBancamigaFileName(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const base = value.split(/[\\/]/).pop()?.replace(FILE_NAME, '').trim() ?? '';
@@ -186,6 +259,22 @@ function checkScope(scope: BancamigaPreviewScope, isDev: boolean): string {
   const current = resolveBancamigaPreviewOrigin(configured, isDev);
   if (!current || current !== scope.serverUrl) {
     fail('invalid_origin', 'La dirección del servidor no es segura. Se requiere HTTPS.');
+  }
+  return current;
+}
+
+function checkSyntheticScope(scope: BancamigaPreviewScope, isDev: boolean): string {
+  if (!scope || !POSITIVE_ID.test(scope.accountId) || !POSITIVE_ID.test(scope.userId)) {
+    fail('invalid_scope', 'El alcance de la cuenta no es válido.');
+  }
+  const configured = apiClient.defaults?.baseURL ?? API_BASE_URL;
+  const current = resolveBancamigaSyntheticPreviewOrigin(
+    configured,
+    process.env.EXPO_PUBLIC_BANCAMIGA_SYNTHETIC_HTTP_ORIGIN,
+    isDev,
+  );
+  if (!current || current !== scope.serverUrl) {
+    fail('invalid_origin', 'El origen sintético de desarrollo no está habilitado.');
   }
   return current;
 }
@@ -307,16 +396,22 @@ async function parsePreviewResponse(response: { json: () => Promise<unknown> }, 
   return parsePreview(payload, accountId);
 }
 
-export async function fetchBancamigaPreview(
+interface PreviewPart {
+  name: string;
+  value: unknown;
+  filename?: string;
+}
+
+async function sendBancamigaPreview(
   scope: BancamigaPreviewScope,
-  pick: BancamigaPickedFile,
-  options: { signal?: AbortSignal } = {},
+  origin: string,
+  options: { signal?: AbortSignal },
+  prepare: () => Promise<PreviewPart> | PreviewPart,
+  recheck: () => void,
 ): Promise<BancamigaPreviewResult> {
-  const isDev = (globalThis as { __DEV__?: unknown }).__DEV__ === true;
-  const origin = checkScope(scope, isDev);
   if (options.signal?.aborted) fail('cancelled', 'Vista previa cancelada.');
   const token = await readSessionToken();
-  const prepared = await prepareFile(pick);
+  const part = await prepare();
   const controller = new AbortController();
   const abort = () => controller.abort();
   options.signal?.addEventListener('abort', abort, { once: true });
@@ -325,7 +420,11 @@ export async function fetchBancamigaPreview(
     if (options.signal?.aborted || controller.signal.aborted) fail('cancelled', 'Vista previa cancelada.');
     const { fetch } = await import('expo/fetch');
     const form = new FormData();
-    form.append('file', prepared.entry, prepared.name);
+    if (part.filename === undefined) {
+      form.append(part.name, part.value as Blob);
+    } else {
+      form.append(part.name, part.value as Blob, part.filename);
+    }
     const url = `${origin}${ENDPOINTS.BANK_IMPORT.BANCAMIGA_PREVIEW(scope.accountId)}`;
     const response = await fetch(url, {
       method: 'POST',
@@ -337,7 +436,7 @@ export async function fetchBancamigaPreview(
     if (response.url !== url) fail('invalid_response', 'El servidor devolvió una vista previa no válida.');
     const currentToken = await readSessionToken();
     if (currentToken !== token) fail('session_changed', 'La sesión cambió. Vuelve a leer la vista previa.');
-    checkScope(scope, isDev);
+    recheck();
 
     if (response.status === 200) return await parsePreviewResponse(response, scope.accountId);
     if (response.status === 400) {
@@ -359,4 +458,65 @@ export async function fetchBancamigaPreview(
     clearTimeout(timeout);
     options.signal?.removeEventListener('abort', abort);
   }
+}
+
+function syntheticBytes(): Uint8Array {
+  const bytes = new Uint8Array(SYNTHETIC_STATEMENT.length);
+  for (let index = 0; index < SYNTHETIC_STATEMENT.length; index += 1) {
+    bytes[index] = SYNTHETIC_STATEMENT.charCodeAt(index);
+  }
+  return bytes;
+}
+
+async function prepareSyntheticPart(): Promise<PreviewPart> {
+  const { Platform } = await import('react-native');
+  if (Platform.OS === 'web') {
+    return {
+      name: 'file',
+      value: new Blob([SYNTHETIC_STATEMENT], { type: 'text/csv' }),
+      filename: SYNTHETIC_FILE_NAME,
+    };
+  }
+  return {
+    name: 'file',
+    value: {
+      name: SYNTHETIC_FILE_NAME,
+      type: 'text/csv',
+      bytes: async () => syntheticBytes(),
+    },
+  };
+}
+
+export async function fetchBancamigaSyntheticPreview(
+  scope: BancamigaPreviewScope,
+  options: { signal?: AbortSignal } = {},
+): Promise<BancamigaPreviewResult> {
+  const isDev = (globalThis as { __DEV__?: unknown }).__DEV__ === true;
+  const origin = checkSyntheticScope(scope, isDev);
+  return sendBancamigaPreview(
+    scope,
+    origin,
+    options,
+    prepareSyntheticPart,
+    () => { checkSyntheticScope(scope, isDev); },
+  );
+}
+
+export async function fetchBancamigaPreview(
+  scope: BancamigaPreviewScope,
+  pick: BancamigaPickedFile,
+  options: { signal?: AbortSignal } = {},
+): Promise<BancamigaPreviewResult> {
+  const isDev = (globalThis as { __DEV__?: unknown }).__DEV__ === true;
+  const origin = checkScope(scope, isDev);
+  return sendBancamigaPreview(
+    scope,
+    origin,
+    options,
+    async () => {
+      const prepared = await prepareFile(pick);
+      return { name: 'file', value: prepared.entry, filename: prepared.name };
+    },
+    () => { checkScope(scope, isDev); },
+  );
 }

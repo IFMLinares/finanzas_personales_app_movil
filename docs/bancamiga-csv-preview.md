@@ -28,6 +28,17 @@ Los importes `debit`, `credit` y `balance` se conservan exactamente como cadenas
 
 El backend acepta archivos de hasta 2 MiB, 5000 filas de datos, 512 caracteres por campo y 200 avisos por respuesta. Los errores de archivo (`missing_file`, `empty_file`, `file_too_large`, `unsupported_encoding`, `invalid_header`, `malformed_csv`) se traducen a mensajes seguros. La app no infiere el banco por el nombre de la cuenta: el usuario abre la cuenta correcta desde su detalle.
 
+## Synthetic development preview (opt-in)
+
+The mobile app can optionally send a small embedded sample statement instead of a user file. This mode exists only to exercise the preview screen over development HTTP against the local backend; it never uses a real statement and never relaxes the normal transport rules.
+
+- It requires `__DEV__` and the exact inline Expo variable `EXPO_PUBLIC_BANCAMIGA_SYNTHETIC_HTTP_ORIGIN`. The variable must equal the active API base URL (`apiClient.defaults.baseURL` or `EXPO_PUBLIC_API_URL`), including port and path, so it can never point somewhere the app is not already configured to use.
+- The explicit origin must be canonical HTTP IPv4 inside `100.64.0.0/10`, with no userinfo, query, fragment, wildcard or non-canonical forms. A private address by itself grants nothing, and production (`__DEV__` false) always rejects the mode.
+- `fetchBancamigaSyntheticPreview(scope, { signal })` accepts only the account/session scope and an abort signal. It builds the sample CSV internally (one metadata row, the Bancamiga headings, two valid movements) and never accepts a picker asset, URI or caller-supplied bytes. The native multipart part is an in-memory object with `bytes()`, `name` and `type`; web uses a `Blob` with the same content.
+- The regular preview path is unchanged: HTTPS, or the existing `__DEV__` loopback/emulator exception. An opted-in synthetic origin never makes `fetchBancamigaPreview` accept a real file over HTTP.
+- The screen shows **Probar con CSV sintético** only when the synthetic origin is the only allowed origin; in that mode the file picker is hidden. HTTPS or loopback keeps the original picker and preview actions. Account, origin and session changes still clear the previous selection and preview.
+- Session validation, the exact-origin recheck before and after the request, cancellation, `redirect: 'error'`, no retries, safe error messages and the no-logging/no-storage rules apply equally to the synthetic request.
+
 ## Verificación
 
 Las pruebas de `tests/bancamiga/` cubren la validación de origen, el alcance de cuenta y sesión, el `FormData` nativo y web, el tamaño y tipo de archivo, la ausencia de reintentos, la sanitización de avisos, los decimales exactos, los estados de la pantalla, las solicitudes obsoletas y la limpieza al salir. Se usan archivos sintéticos y transportes simulados; no se probó un dispositivo real ni un backend en vivo.
