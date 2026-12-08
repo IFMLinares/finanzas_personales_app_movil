@@ -348,13 +348,13 @@ export async function fetchBancamigaPreview(
     }
     if (response.status === 401 || response.status === 403) fail('auth', 'Tu sesión expiró. Inicia sesión nuevamente.');
     if (response.status === 404) fail('not_found', 'No se encontró la cuenta o no tienes acceso.');
-    fail('http', 'No se pudo obtener la vista previa. Intenta nuevamente.');
+    return fail('http', 'No se pudo obtener la vista previa. Intenta nuevamente.');
   } catch (error) {
     if (error instanceof BancamigaPreviewError) throw error;
     if (controller.signal.aborted) {
       fail('cancelled', options.signal?.aborted ? 'Vista previa cancelada.' : 'La vista previa tardó demasiado. Intenta nuevamente.');
     }
-    fail('network', 'No se pudo contactar al servidor.');
+    return fail('network', 'No se pudo contactar al servidor.');
   } finally {
     clearTimeout(timeout);
     options.signal?.removeEventListener('abort', abort);

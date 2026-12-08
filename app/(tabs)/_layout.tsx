@@ -33,7 +33,7 @@ export default function TabLayout() {
           title: 'Patrimonio',
           tabBarIcon: ({ color, focused }) => (
             <View className="items-center justify-center">
-              <Ionicons name={focused ? 'pie-chart' : 'pie-chart-outline'} size={24} color={color} />
+              <Ionicons name={focused ? 'pie-chart' : 'pie-chart-outline'} size={24} color={typeof color === 'string' ? color : undefined} />
             </View>
           ),
         }}
@@ -45,7 +45,7 @@ export default function TabLayout() {
           title: 'Historial',
           tabBarIcon: ({ color, focused }) => (
             <View className="items-center justify-center">
-              <Ionicons name={focused ? 'receipt' : 'receipt-outline'} size={24} color={color} />
+              <Ionicons name={focused ? 'receipt' : 'receipt-outline'} size={24} color={typeof color === 'string' ? color : undefined} />
             </View>
           ),
         }}
@@ -79,7 +79,7 @@ export default function TabLayout() {
           title: 'Más',
           tabBarIcon: ({ color, focused }) => (
             <View className="items-center justify-center">
-              <Ionicons name={focused ? 'grid' : 'grid-outline'} size={24} color={color} />
+              <Ionicons name={focused ? 'grid' : 'grid-outline'} size={24} color={typeof color === 'string' ? color : undefined} />
             </View>
           ),
         }}

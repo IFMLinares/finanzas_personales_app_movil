@@ -216,7 +216,7 @@ export function SelectModal({
             onContentSizeChange={(_, height) => setContentHeight(height)}
             onEndReached={onEndReached}
             onEndReachedThreshold={0.5}
-            ListFooterComponent={paginationFooter()}
+            ListFooterComponent={paginationFooter() ?? undefined}
           />
         ) : (
           <ScrollView

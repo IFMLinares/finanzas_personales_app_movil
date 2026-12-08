@@ -8,7 +8,6 @@
     "scheme": "finanzasmobile",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#07090e",
-    "newArchEnabled": true,
     "ios": {
       "supportsTablet": true
     },
@@ -21,8 +20,6 @@
       },
       "package": "com.ifmlinares.finanzas",
       "googleServicesFile": "./google-services.json",
-      "usesCleartextTraffic": true,
-      "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false
     },
     "web": {
@@ -40,6 +37,14 @@
           "backgroundColor": "#07090e",
           "dark": {
             "backgroundColor": "#000000"
+          }
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
           }
         }
       ]
