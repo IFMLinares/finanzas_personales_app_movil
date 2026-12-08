@@ -18,6 +18,7 @@ import { appendMoneyDigit, deleteMoneyDigit, normalizeMoneyDisplay } from '@/uti
 import { useAuth } from '@/contexts/AuthContext';
 import { parseVehicleId } from '@/utils/vehicleProfiles';
 import { completeVehicleExpenseReturn, discardVehicleExpenseReturn, getVehicleExpenseReturnScope } from '@/utils/vehicleExpenseReturn';
+import { joinBinanceTransactionNotes, splitBinanceTransactionNotes } from '@/utils/binanceTransactionNotes';
 
 export default function NewTransactionScreen() {
   const router = useRouter();
@@ -131,7 +132,7 @@ export default function NewTransactionScreen() {
       setType(editingTx.type);
       setAmount(normalizeMoneyDisplay(editingTx.amount));
       setTitle(editingTx.title || '');
-      setNotes(editingTx.notes || '');
+      setNotes(splitBinanceTransactionNotes(editingTx.notes).handwritten);
       setDate(new Date(editingTx.date));
       
       if (editingTx.account_detail) {
@@ -286,7 +287,10 @@ export default function NewTransactionScreen() {
 
     // Campos opcionales/condicionales (solo se añaden si existen/aplican)
     if (title) payload.title = title;
-    if (notes) payload.notes = notes;
+    const notesPayload = isEditing
+      ? joinBinanceTransactionNotes(editingTx?.notes, notes)
+      : notes;
+    if (notesPayload) payload.notes = notesPayload;
     if (!isTransfer && selectedCategory) payload.category = selectedCategory.id;
 
     if (isTransfer) {

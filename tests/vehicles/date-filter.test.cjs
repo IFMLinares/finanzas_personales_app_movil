@@ -82,6 +82,8 @@ test('ordinary finance history forwards selected local dates to unchanged transa
       if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
       return [slots[index], value => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
     },
+    // This probe does not edit search; debounce effects are covered by home/performance.test.cjs.
+    useEffect() {},
   };
   const boundaries = {
     react,
@@ -95,6 +97,7 @@ test('ordinary finance history forwards selected local dates to unchanged transa
     '@/services/transactionService': { transactionService: { getTransactions: async params => { requests.push(params); return { count: 0, results: [] }; } } },
     '@/components/ui/BackgroundAura': { BackgroundAura: 'BackgroundAura' },
     '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' },
+    '@/utils/binanceTransactionNotes': transpile('utils/binanceTransactionNotes.ts'),
   };
   const Screen = transpile('app/(tabs)/history.tsx', boundaries, react).default;
   const render = () => { cursor = 0; return Screen(); };

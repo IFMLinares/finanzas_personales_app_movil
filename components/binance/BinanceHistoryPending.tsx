@@ -1,0 +1,437 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, TouchableOpacity, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { BinanceExistingRecordReview, movementLegViews, movementLegs,
+  type BinanceReviewState } from '@/components/binance/BinanceExistingRecordReview';
+import { BinancePendingSelectionReview,
+  type BinanceSelectionReviewItem } from '@/components/binance/BinancePendingSelectionReview';
+import { Button } from '@/components/ui/Button';
+import { GlassCard } from '@/components/ui/GlassCard';
+import { Typography } from '@/components/ui/Typography';
+import { binanceConfirmationUserId, binanceDisplayLegs, binanceService, getBinanceServerUrl,
+  type BinancePreviewEvent } from '@/services/binanceService';
+import { useAuth } from '@/contexts/AuthContext';
+import {
+  BinanceHistoryPendingRunner, HISTORY_PURPOSE, historyConfirmBody, historyEventLabel,
+  type HistoryAccountView, type HistoryPendingEntry, type HistoryPendingView,
+} from '@/services/binanceHistoryPending';
+
+interface Props {
+  // Optional explicit scope for tests; Historial resolves the session and backend itself.
+  userId?: string | null;
+  serverUrl?: string | null;
+  onPosted?: () => void;
+}
+
+type ReviewState = BinanceReviewState & { accountId: string };
+
+// Historial is a tab, so the section follows focus. Environments that provide a reduced
+// router stub still mount once through the same effect shape.
+function useMountEffect(callback: () => void | (() => void)) {
+  useEffect(() => callback(), [callback]);
+}
+const useSectionFocus: typeof useFocusEffect = typeof useFocusEffect === 'function' ? useFocusEffect : useMountEffect;
+
+// The exact legs are shown inline, mirroring the preview wording, so Historial does not
+// pull the whole preview list module (and its formatters) into the history feed. Incoming
+// verified Pay and trusted BUY rows only display the backend-provided read-only legs.
+function postedLegs(event: BinancePreviewEvent, currency: string) {
+  return movementLegViews(movementLegs(event, currency));
+}
+
+// A single backend-trusted credit leg identifies a verified incoming Pay movement.
+function incomingPay(event: BinancePreviewEvent): boolean {
+  if (event.source !== 'pay' || event.kind !== 'review') return false;
+  const legs = binanceDisplayLegs(event) ?? [];
+  return legs.length === 1 && legs[0].direction === 'credit';
+}
+
+function entryLabel(event: BinancePreviewEvent): string {
+  return incomingPay(event) ? 'Abono por Binance Pay' : historyEventLabel(event);
+}
+
+function sortableTimestamp(value: string | null): number {
+  const timestamp = value ? Date.parse(value) : NaN;
+  return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY;
+}
+
+const pendingDateFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', year: 'numeric',
+});
+
+function pendingDateLabel(value: string | null): string {
+  const instant = value ? new Date(value) : null;
+  return instant && Number.isFinite(instant.getTime()) ? pendingDateFormatter.format(instant) : 'Sin fecha informada';
+}
+
+// Foreground-only Binance proposals inside Historial. Read-only until the user selects
+// eligible movements and confirms; there is no scheduler, background polling or auto-posting.
+export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: explicitServerUrl, onPosted }: Props) {
+  const { user, isLoading: authLoading } = useAuth();
+  const userId = explicitUserId !== undefined ? explicitUserId
+    : (!authLoading && user?.authenticated === true ? binanceConfirmationUserId(user.id) : null);
+  const serverUrl = explicitServerUrl !== undefined ? explicitServerUrl : getBinanceServerUrl();
+  const scopeKey = JSON.stringify([userId, serverUrl]);
+  const runnerRef = useRef<{ key: string; runner: BinanceHistoryPendingRunner } | null>(null);
+  if (!runnerRef.current || runnerRef.current.key !== scopeKey) {
+    runnerRef.current = {
+      key: scopeKey,
+      runner: new BinanceHistoryPendingRunner({ userId, serverUrl: () => serverUrl }),
+    };
+  }
+  const runner = runnerRef.current.runner;
+  const [view, setView] = useState<HistoryPendingView>(() => runner.snapshot());
+  const [selection, setSelection] = useState<{ accountId: string; ids: string[] } | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [pendingAccounts, setPendingAccounts] = useState<string[]>([]);
+  const [review, setReview] = useState<ReviewState | null>(null);
+  const confirmInFlight = useRef(false);
+  const confirmRequest = useRef<AbortController | null>(null);
+  const reviewRequest = useRef<AbortController | null>(null);
+  const lifecycle = useRef(0);
+
+  useEffect(() => {
+    setView(runner.snapshot());
+    return runner.subscribe(setView);
+  }, [runner]);
+
+  useEffect(() => {
+    const token = lifecycle.current;
+    return () => {
+      if (lifecycle.current === token) lifecycle.current += 1;
+      reviewRequest.current?.abort();
+      reviewRequest.current = null;
+      confirmRequest.current?.abort();
+      confirmRequest.current = null;
+    };
+  }, []);
+
+  useSectionFocus(useCallback(() => {
+    runner.focus().catch(() => {});
+    return () => {
+      runner.stop();
+      reviewRequest.current?.abort();
+      reviewRequest.current = null;
+      setReview(null);
+      setReviewing(false);
+    };
+  }, [runner]));
+
+  // Historial never offers an HTTP account chooser, permission switch or server details.
+  // Repeat renders must not trigger a permission callback or any account/preview request.
+  const accountSignature = view.accounts.map(account => account.accountId).join(',');
+  useEffect(() => {
+    if (!userId || !serverUrl || accountSignature === '') return;
+    let cancelled = false;
+    (async () => {
+      const found: string[] = [];
+      for (const accountId of accountSignature.split(',')) {
+        try {
+          if (await binanceService.hasPendingConfirmation({ accountId, serverUrl, userId })) found.push(accountId);
+        } catch {
+          // Durable state unavailable: keep the rest of the section usable, never retry blindly.
+        }
+      }
+      if (!cancelled) setPendingAccounts(found);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accountSignature, userId, serverUrl]);
+
+  const scopeFor = (accountId: string) => (userId && serverUrl ? { accountId, serverUrl, userId } : null);
+
+  const toggleSelect = (accountId: string, eventId: string) => {
+    setSelection(current => {
+      const base = current && current.accountId === accountId ? current.ids : [];
+      const ids = base.includes(eventId) ? base.filter(id => id !== eventId) : [...base, eventId];
+      return ids.length ? { accountId, ids } : null;
+    });
+    setNotice('');
+    setError('');
+  };
+
+  const selectedAccount: HistoryAccountView | null = selection
+    ? view.accounts.find(account => account.accountId === selection.accountId) ?? null
+    : null;
+  const selectedEntries: HistoryPendingEntry[] = selectedAccount?.proposals
+    ? selectedAccount.proposals.entries.filter(entry => selection?.ids.includes(entry.event.id) && entry.selectable)
+    : [];
+  const selectedCurrency = selectedAccount?.preview?.settings.ledger_currency ?? 'USD';
+  const reviewItems: BinanceSelectionReviewItem[] = selectedAccount
+    ? selectedEntries.map(entry => ({
+      id: entry.event.id,
+      title: entry.event.title ?? entryLabel(entry.event),
+      dateLabel: pendingDateLabel(entry.event.timestamp),
+      sourceAccount: selectedAccount.accountName,
+      destinationAccount: entry.event.destination_account?.name ?? null,
+      legs: postedLegs(entry.event, selectedCurrency),
+    }))
+    : [];
+
+  const openReview = async (account: HistoryAccountView, event: BinancePreviewEvent) => {
+    const scope = scopeFor(account.accountId);
+    if (!scope || reviewRequest.current || confirmInFlight.current || review) return;
+    let permission: Awaited<ReturnType<typeof runner.authorizeAccount>>;
+    try {
+      permission = await runner.authorizeAccount(account.accountId);
+    } catch {
+      setError('El permiso HTTP guardado para esta cuenta no está disponible. Actívalo desde la cuenta de Binance.');
+      return;
+    }
+    const controller = new AbortController();
+    reviewRequest.current = controller;
+    setError('');
+    setNotice('');
+    setReview({ accountId: account.accountId, event, candidates: [], selected: null, busy: true, message: 'Buscando registros compatibles…' });
+    try {
+      const result = await binanceService.getExistingRecords(scope, event.id, permission, controller.signal, HISTORY_PURPOSE);
+      if (reviewRequest.current !== controller || controller.signal.aborted) return;
+      if (!result || result.fingerprint !== event.fingerprint) {
+        setReview({ accountId: account.accountId, event, candidates: [], selected: null, busy: false,
+          message: 'El movimiento cambió. Cierra la revisión y actualiza la lista antes de vincular.' });
+        return;
+      }
+      setReview({ accountId: account.accountId, event, candidates: result.candidates, selected: null, busy: false,
+        message: result.candidates.length ? '' : 'No hay registros compatibles. El movimiento queda para revisión.' });
+    } catch {
+      if (reviewRequest.current !== controller) return;
+      setReview({ accountId: account.accountId, event, candidates: [], selected: null, busy: false,
+        message: 'No se pudieron verificar los registros existentes.' });
+    } finally {
+      if (reviewRequest.current === controller) reviewRequest.current = null;
+    }
+  };
+
+  const submitAssociation = async () => {
+    if (!review || !review.selected || review.busy || confirmInFlight.current) return;
+    const scope = scopeFor(review.accountId);
+    if (!scope) return;
+    let permission: Awaited<ReturnType<typeof runner.authorizeAccount>>;
+    try {
+      permission = await runner.authorizeAccount(review.accountId);
+    } catch {
+      setReview({ ...review, busy: false, message: 'El permiso HTTP guardado para esta cuenta no está disponible.' });
+      return;
+    }
+    const controller = new AbortController();
+    reviewRequest.current = controller;
+    setReview({ ...review, busy: true, message: 'Verificando el vínculo…' });
+    try {
+      const result = await binanceService.associateExistingRecord(scope, review.event, review.selected,
+        permission, controller.signal, HISTORY_PURPOSE);
+      if (reviewRequest.current !== controller || controller.signal.aborted) return;
+      setReview(null);
+      if (result === 'linked') {
+        runner.markLinked(review.accountId, review.event.id);
+        setNotice('Vinculado a un registro existente. No se creó ningún registro nuevo.');
+      } else if (result === 'stale') {
+        await runner.refreshAccount(review.accountId);
+        setNotice('Los datos cambiaron. Revisa los movimientos actualizados antes de vincular.');
+      } else {
+        setError('No se pudo verificar el vínculo. La lista se actualizará y puedes intentarlo de nuevo.');
+      }
+    } catch {
+      if (reviewRequest.current !== controller) return;
+      setReview({ ...review, candidates: [], selected: null, busy: false, message: 'No se pudo verificar el vínculo.' });
+    } finally {
+      if (reviewRequest.current === controller) reviewRequest.current = null;
+    }
+  };
+
+  const submitConfirmation = async (retry: boolean) => {
+    if (!userId || !serverUrl || confirmInFlight.current) return;
+    const accountId = retry ? pendingAccounts[0] : selection?.accountId;
+    if (!accountId) return;
+    const scope = scopeFor(accountId);
+    const preview = view.accounts.find(account => account.accountId === accountId)?.preview ?? null;
+    if (!scope || (!retry && (!reviewing || !preview || selectedEntries.length === 0))) {
+      if (!retry) {
+        setError('La selección no es válida. Vuelve a elegir los movimientos.');
+        setReviewing(false);
+      }
+      return;
+    }
+    let body: ReturnType<typeof historyConfirmBody> | null = null;
+    if (!retry) {
+      if (!preview) return;
+      try {
+        body = historyConfirmBody(selectedEntries, preview.settings.revision);
+      } catch {
+        setError('La selección no es válida. Vuelve a elegir los movimientos.');
+        setReviewing(false);
+        return;
+      }
+    }
+    const token = lifecycle.current;
+    // Claim the confirmation before any await so a second tap or an Android back cannot
+    // dispatch another POST while the exact saved request is still in flight.
+    confirmInFlight.current = true;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    const controller = new AbortController();
+    confirmRequest.current = controller;
+    try {
+      let permission: Awaited<ReturnType<typeof runner.authorizeAccount>>;
+      try {
+        permission = await runner.authorizeAccount(accountId);
+      } catch {
+        if (lifecycle.current === token) {
+          setError('El permiso HTTP guardado para esta cuenta no está disponible. Actívalo desde la cuenta de Binance.');
+        }
+        return;
+      }
+      const result = await binanceService.confirmMovements(scope, body, permission, controller.signal, HISTORY_PURPOSE);
+      if (lifecycle.current !== token) return;
+      if (result === 'confirmed' || result === 'rejected') {
+        setPendingAccounts(current => current.filter(id => id !== accountId));
+        setSelection(null);
+        setReviewing(false);
+        await runner.refreshAccount(accountId);
+        if (lifecycle.current !== token) return;
+        if (result === 'confirmed') {
+          setNotice('Registro confirmado.');
+          onPosted?.();
+        } else {
+          setError('El servidor rechazó el registro. Revisa los movimientos actualizados y confirma una nueva selección.');
+        }
+      } else if (result === 'conflict') {
+        setError('El servidor informó un conflicto de confirmación. No se generará una clave nueva.');
+      } else {
+        setPendingAccounts(current => (current.includes(accountId) ? current : [...current, accountId]));
+        setReviewing(false);
+        setNotice('No se pudo verificar el resultado. Reintenta únicamente la confirmación guardada.');
+      }
+    } catch {
+      if (lifecycle.current !== token) return;
+      const durable = scope ? await binanceService.hasPendingConfirmation(scope).catch(() => false) : false;
+      if (lifecycle.current !== token) return;
+      if (durable) setPendingAccounts(current => (current.includes(accountId) ? current : [...current, accountId]));
+      setError('No se pudo confirmar con una sesión y un almacenamiento seguros.');
+    } finally {
+      confirmInFlight.current = false;
+      if (confirmRequest.current === controller) confirmRequest.current = null;
+      if (lifecycle.current === token) setBusy(false);
+    }
+  };
+
+  if (!userId || !serverUrl) return null;
+
+  const http = serverUrl.startsWith('http://');
+  if (http && view.phase === 'http_consent') return <GlassCard intensity="low" className="p-5 mb-5">
+    <Typography accessibilityRole="header" weight="semibold" className="text-white">Movimientos de Binance pendientes</Typography>
+    <Typography accessibilityLiveRegion="polite" variant="caption" className="text-ink-secondary mt-2">
+      {view.message || 'Los movimientos de Binance requieren HTTPS o el permiso HTTP guardado desde la cuenta de Binance.'}
+    </Typography>
+  </GlassCard>;
+
+  const renderEntry = (account: HistoryAccountView, entry: HistoryPendingEntry) => {
+    const label = entryLabel(entry.event);
+    const movementDate = pendingDateLabel(entry.event.timestamp);
+    const currency = account.preview?.settings.ledger_currency ?? 'USD';
+    const body = <View className="flex-row items-start">
+      <Ionicons name={entry.selectable ? (selection?.accountId === account.accountId && selection.ids.includes(entry.event.id)
+        ? 'checkbox' : 'square-outline') : 'alert-circle-outline'}
+        size={20} color={entry.selectable ? '#a5b4fc' : '#fbbf24'} />
+      <View className="flex-1 ml-3">
+        <Typography weight="semibold" className="text-white">{label}</Typography>
+        <Typography variant="caption" className="text-ink-secondary">{`Fecha: ${movementDate}`}</Typography>
+        {!!entry.event.title && entry.event.title !== label &&
+          <Typography variant="caption" className="text-ink-secondary">{entry.event.title}</Typography>}
+        <Typography variant="caption" weight="semibold" className={entry.selectable ? 'text-indigo-300 mt-1' : 'text-amber-300 mt-1'}>
+          {entry.statusLabel}
+        </Typography>
+        {postedLegs(entry.event, currency)}
+        {!entry.selectable && <Typography variant="caption" className="text-ink-secondary mt-1">{entry.explanation}</Typography>}
+      </View>
+    </View>;
+    if (entry.selectable) {
+      const checked = Boolean(selection?.accountId === account.accountId && selection.ids.includes(entry.event.id));
+      return <TouchableOpacity key={entry.event.id} accessibilityRole="checkbox"
+        accessibilityLabel={`Seleccionar como nuevo: ${label}`}
+        accessibilityState={{ checked, disabled: busy }}
+        disabled={busy}
+        onPress={() => toggleSelect(account.accountId, entry.event.id)}
+        className="border border-white/15 rounded-xl p-3 mt-2">
+        {body}
+        <Typography variant="caption" weight="semibold" className="text-indigo-300 mt-2">
+          {checked ? 'Seleccionado para registrar como nuevo' : 'Seleccionar para registrar como nuevo'}
+        </Typography>
+      </TouchableOpacity>;
+    }
+    return <View key={entry.event.id} className="border border-white/15 rounded-xl p-3 mt-2">
+      {body}
+      <View className="mt-2">
+        <Button title="Buscar registro existente" accessibilityLabel={`Buscar registro existente: ${label}`}
+          disabled={busy || Boolean(review)} onPress={() => openReview(account, entry.event)} />
+      </View>
+    </View>;
+  };
+
+  return <GlassCard intensity="low" className="p-5 mb-5">
+    <View className="flex-row items-center">
+      <Typography accessibilityRole="header" weight="semibold" className="text-white flex-shrink">
+        Movimientos de Binance pendientes
+      </Typography>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Información sobre movimientos pendientes"
+        accessibilityState={{ expanded: showInfo }} hitSlop={8} onPress={() => setShowInfo(open => !open)} className="ml-2 p-2">
+        <Ionicons name="information-circle-outline" size={20} color="#a5b4fc" />
+      </TouchableOpacity>
+    </View>
+    {showInfo && <View className="mt-1 mb-2 p-3 rounded-xl bg-white/5 border border-white/10">
+      <Typography accessibilityLiveRegion="polite" variant="caption" className="text-ink-secondary">
+        Se consultan al abrir Historial las cuentas de Binance con conexión verificada y límite guardado (últimos 7 días).
+        Nada se registra sin tu selección y confirmación explícitas.
+      </Typography>
+    </View>}
+    {view.phase === 'discovering' && <View className="flex-row items-center mt-3">
+      <ActivityIndicator color="#a5b4fc" />
+      <Typography variant="caption" className="text-ink-secondary ml-3">{view.message}</Typography>
+    </View>}
+    {view.phase === 'error' && <Typography accessibilityLiveRegion="polite" className="text-amber-300 mt-3">{view.message}</Typography>}
+    {view.phase === 'ready' && !view.accounts.length &&
+      <Typography accessibilityLiveRegion="polite" className="text-ink-secondary mt-3">{view.message}</Typography>}
+    {view.accounts.map(account => <View key={account.accountId} className="mt-4 border-t border-white/10 pt-3">
+      <Typography weight="semibold" className="text-white">{account.accountName}</Typography>
+      {account.phase === 'loading' && <Typography variant="caption" className="text-ink-secondary mt-1">Consultando movimientos…</Typography>}
+      {account.phase === 'error' && <Typography accessibilityLiveRegion="polite" variant="caption" className="text-amber-300 mt-1">
+        {account.message}
+      </Typography>}
+      {account.phase === 'ready' && account.proposals && <>
+        <Typography variant="caption" className="text-ink-secondary mt-1">{account.proposals.message}</Typography>
+        {[...account.proposals.entries].sort((a, b) => (
+          sortableTimestamp(b.event.timestamp) - sortableTimestamp(a.event.timestamp)
+        ) || 0).map(entry => renderEntry(account, entry))}
+      </>}
+      {pendingAccounts.includes(account.accountId) && <View className="mt-3">
+        <Typography className="text-white">
+          Hay una confirmación guardada para esta cuenta. El reintento envía solo la solicitud original.
+        </Typography>
+        <Button title="Reintentar confirmación" className="mt-2" disabled={busy} onPress={() => submitConfirmation(true)} />
+      </View>}
+    </View>)}
+    {!reviewing && <Button title="Revisar selección" className="mt-4"
+      disabled={busy || selectedEntries.length === 0} onPress={() => setReviewing(true)} />}
+    {reviewing && <BinancePendingSelectionReview visible items={reviewItems} busy={busy} error={error}
+      onClose={() => setReviewing(false)} onConfirm={() => submitConfirmation(false)} />}
+    {error !== '' && <Typography accessibilityLiveRegion="polite" className="text-rose-300 mt-3">{error}</Typography>}
+    {notice !== '' && <Typography accessibilityLiveRegion="polite" className="text-white mt-3">{notice}</Typography>}
+    {review && <BinanceExistingRecordReview review={review}
+      currency={view.accounts.find(account => account.accountId === review.accountId)?.preview?.settings.ledger_currency ?? 'USD'}
+      onClose={() => {
+        reviewRequest.current?.abort();
+        reviewRequest.current = null;
+        setReview(null);
+      }}
+      onSelect={candidate => setReview(current => (current ? { ...current, selected: candidate } : current))}
+      onConfirm={submitAssociation} />}
+  </GlassCard>;
+}
+
+export default BinanceHistoryPending;

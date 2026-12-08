@@ -23,6 +23,16 @@ export const ENDPOINTS = {
   AUTOMATION: {
     RECURRING_EXPENSES: '/automation/recurring/',
   },
+  BINANCE: {
+    CONNECTION: (accountId: string | number) => `/binance/accounts/${accountId}/connection/`,
+    VERIFY: (accountId: string | number) => `/binance/accounts/${accountId}/connection/verify/`,
+    SYNC_ACCOUNTS: '/binance/sync/accounts/',
+    SYNC_SETTINGS: (accountId: string | number) => `/binance/accounts/${accountId}/sync/settings/`,
+    SYNC_PREVIEW: (accountId: string | number) => `/binance/accounts/${accountId}/sync/preview/`,
+    SYNC_CONFIRM: (accountId: string | number) => `/binance/accounts/${accountId}/sync/confirm/`,
+    SYNC_CANDIDATES: (accountId: string, eventId: string) => `/binance/accounts/${accountId}/sync/events/${eventId}/candidates/`,
+    SYNC_ASSOCIATION: (accountId: string, eventId: string) => `/binance/accounts/${accountId}/sync/events/${eventId}/association/`,
+  },
 };
 
 export default ENDPOINTS;

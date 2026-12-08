@@ -128,6 +128,11 @@ export default function AccountDetailScreen() {
             title="Nuevo Movimiento" 
             onPress={() => router.push(`/transaction/new?account_id=${id}`)}
           />
+           <Button
+            title="Vincular Binance"
+            variant="outline"
+            onPress={() => router.push(`/accounts/binance/${id}`)}
+          />
            <Button 
             title="Editar Cuenta" 
             variant="outline"

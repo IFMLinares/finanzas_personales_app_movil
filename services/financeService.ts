@@ -1,5 +1,6 @@
 import apiClient from '@/api/apiClient';
 import { ENDPOINTS } from '../constants/Endpoints';
+import { visibleBinanceTransactionNotes } from '@/utils/binanceTransactionNotes';
 
 export interface Transaction {
   id: string | number;
@@ -110,7 +111,7 @@ class FinanceService {
     const data = response.data?.results || [];
     return data.map(tx => ({
       ...tx,
-      display_title: tx.title || tx.notes || (tx.type === 'IN' ? 'Ingreso' : tx.type === 'EX' ? 'Gasto' : 'Transferencia'),
+      display_title: tx.title || visibleBinanceTransactionNotes(tx.notes) || (tx.type === 'IN' ? 'Ingreso' : tx.type === 'EX' ? 'Gasto' : 'Transferencia'),
       display_type: (tx.type === 'IN' ? 'income' : tx.type === 'EX' ? 'expense' : 'transfer') as 'income' | 'expense' | 'transfer',
       display_icon: tx.type === 'IN' ? 'cash-outline' : tx.type === 'EX' ? 'cart-outline' : 'swap-horizontal-outline',
     }));
