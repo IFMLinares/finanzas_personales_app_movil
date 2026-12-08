@@ -5,6 +5,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { BinanceHttpPermissionControl } from '@/components/binance/BinanceHttpPermissionControl';
 import { BinanceExistingRecordReview, type BinanceReviewState } from '@/components/binance/BinanceExistingRecordReview';
+import { BinanceNewIncomeReview, emptyIncomeConfirmations, incomeConfirmationsComplete,
+  type BinanceIncomeReviewState, type IncomeConfirmation } from '@/components/binance/BinanceNewIncomeReview';
 import { BinanceCurrentBalances, BinancePreviewMovements, postedAmounts } from '@/components/binance/BinancePreviewMovements';
 import { DatePickerBottomSheet } from '@/components/ui/DatePickerBottomSheet';
 import { Button } from '@/components/ui/Button';
@@ -12,7 +14,7 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { Typography } from '@/components/ui/Typography';
 import { useAuth } from '@/contexts/AuthContext';
 import {
-  authorizeBinanceRequest, binanceConfirmationUserId, binanceService, getBinanceServerUrl, previewDateRangeError,
+  authorizeBinanceRequest, binanceConfirmationUserId, binanceNewIncome, binanceService, getBinanceServerUrl, previewDateRangeError,
   type BinanceHttpPermission, type BinanceMovementPreview, type BinancePreviewFilter, type BinancePreviewAccount, type BinancePreviewEvent, type BinanceSyncSettings,
 } from '@/services/binanceService';
 
@@ -103,8 +105,11 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
   const [confirming, setConfirming] = useState(false);
   const confirmationInFlight = useRef(false);
   const [recordReview, setRecordReview] = useState<BinanceReviewState | null>(null);
+  const [incomeReview, setIncomeReview] = useState<BinanceIncomeReviewState | null>(null);
   const recordSession = useRef<{ request: AbortController; gen: number; state: BinanceReviewState; filter: BinancePreviewFilter } | null>(null);
   const associationInFlight = useRef(false);
+  const incomeRequest = useRef<AbortController | null>(null);
+  const incomeInFlight = useRef(false);
   const heldForReview = useRef(new Set<string>());
   const linkedHere = useRef(new Set<string>());
   const displayedFilter = useRef<BinancePreviewFilter | null>(null);
@@ -144,18 +149,25 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
     recordSession.current = null;
     setRecordReview(null);
   }, []);
+  const closeIncomeReview = useCallback(() => {
+    if (incomeInFlight.current) return;
+    incomeRequest.current?.abort();
+    incomeRequest.current = null;
+    setIncomeReview(null);
+  }, []);
   const clearPreview = useCallback(() => {
     previewEpoch.current += 1;
     previewRequest.current?.abort();
     previewRequest.current = null;
     displayedFilter.current = null;
     closeRecordReview();
+    closeIncomeReview();
     setRefreshing(false);
     setPreview(null);
     setSelectedEvents(new Set());
     setExpandedEvents(new Set());
     setReviewing(false);
-  }, [closeRecordReview]);
+  }, [closeRecordReview, closeIncomeReview]);
   const editFilter = () => {
     clearPreview();
     setError('');
@@ -163,6 +175,10 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
   };
   const updatePermission = useCallback((permission: BinanceHttpPermission | null) => {
     abortAll();
+    incomeRequest.current?.abort();
+    incomeRequest.current = null;
+    incomeInFlight.current = false;
+    setIncomeReview(null);
     clearPreview();
     setPickerField(null);
     setHttpPermission(permission);
@@ -188,6 +204,10 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
 
   useFocusEffect(useCallback(() => () => {
     abortAll();
+    incomeRequest.current?.abort();
+    incomeRequest.current = null;
+    incomeInFlight.current = false;
+    setIncomeReview(null);
     clearPreview();
     setPickerField(null);
     setHttpPermission(null);
@@ -270,7 +290,7 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
   const canReview = Boolean(userId && transportReady && preview && settings?.revision === preview.settings.revision &&
     pending === 'none' && !busy && !saving && !confirming && !recordReview && selected.length > 0 && selected.length <= 100);
   const scope = userId && serverUrl ? { accountId, serverUrl, userId } : null;
-  const canOpenRecordReview = Boolean(scope && transportReady && preview && !busy && !saving && !confirming && !reviewing && pending === 'none');
+  const canOpenRecordReview = Boolean(scope && transportReady && preview && !busy && !saving && !confirming && !reviewing && pending === 'none' && !incomeReview);
   type RecordSession = NonNullable<typeof recordSession.current>;
   const reviewActive = (session: RecordSession) => recordSession.current === session && active(session.gen) &&
     !session.request.signal.aborted && getBinanceServerUrl() === serverUrl;
@@ -355,6 +375,61 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
     } catch {
       updateReview(session, { candidates: [], selected: null, busy: false, message: 'No se pudo verificar el vínculo. Cierra la revisión y actualiza la vista previa.' });
     } finally { associationInFlight.current = false; }
+  };
+
+  const openIncomeReview = (event: BinancePreviewEvent) => {
+    const income = binanceNewIncome(event);
+    if (!income || !canOpenRecordReview || incomeReview || incomeInFlight.current || !currentPreview() ||
+        !reviewable(event) || linkedHere.current.has(event.id) || getBinanceServerUrl() !== serverUrl) return;
+    setError('');
+    setNotice('');
+    setIncomeReview({ accountId, event, income, confirmed: emptyIncomeConfirmations(), busy: false, message: '' });
+  };
+
+  const toggleIncomeConfirmation = (confirmation: IncomeConfirmation) => {
+    setIncomeReview(current => (current && !current.busy && !incomeInFlight.current
+      ? { ...current, confirmed: { ...current.confirmed, [confirmation]: !current.confirmed[confirmation] } } : current));
+  };
+
+  const submitIncome = async () => {
+    const current = incomeReview;
+    if (!scope || !current || current.busy || incomeInFlight.current || !transportReady || !preview || busy || saving ||
+        confirming || reviewing || pending !== 'none' || recordReview ||
+        !incomeConfirmationsComplete(current.confirmed) || !currentPreview()) return;
+    const income = binanceNewIncome(current.event);
+    if (!income || income.fingerprint !== current.income.fingerprint) {
+      setIncomeReview(null);
+      setError('El movimiento cambió. Actualiza la vista previa antes de registrar el ingreso.');
+      return;
+    }
+    incomeInFlight.current = true;
+    const { request, gen } = begin();
+    incomeRequest.current = request;
+    setIncomeReview({ ...current, busy: true, message: '' });
+    try {
+      const result = await binanceService.registerNewIncome(scope, current.event, httpPermission, request.signal);
+      if (!active(gen) || request.signal.aborted) return;
+      setIncomeReview(null);
+      if (result === 'created') {
+        setNotice('Ingreso registrado.');
+        await refreshPreview();
+      } else if (result === 'already_consumed') {
+        setNotice('Ese pago ya estaba registrado. No se creó otro ingreso.');
+        await refreshPreview();
+      } else if (result === 'stale') {
+        setError('Los datos cambiaron. Actualiza la vista previa antes de registrar el ingreso.');
+        clearPreview();
+      } else {
+        setError('No se pudo verificar el ingreso. Actualiza la vista previa y revisa el estado antes de intentarlo de nuevo.');
+        clearPreview();
+      }
+    } catch {
+      if (!active(gen) || request.signal.aborted) return;
+      setIncomeReview({ ...current, busy: false, message: 'No se pudo verificar el ingreso. Revisa el estado antes de intentarlo de nuevo.' });
+    } finally {
+      incomeInFlight.current = false;
+      if (incomeRequest.current === request) incomeRequest.current = null;
+    }
   };
 
   const submitConfirmation = async (retry: boolean) => {
@@ -493,19 +568,23 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
             const isLinked = linked(event) || linkedHere.current.has(event.id);
             const selectable = canPostEvent(event, preview.settings);
             const historical = event.status === 'history' || event.history_only;
+            const income = !isLinked && reviewable(event) && Boolean(binanceNewIncome(event));
             const status = isLinked ? 'Vinculado a un registro existente' :
               event.existing_record_status === 'imported' ? 'Ya importado' : event.status === 'consumed' ? 'Ya procesado' :
                 selectable ? 'Disponible para revisar como nuevo' : historical ?
                   'Solo historial · no se puede registrar como nuevo' : 'Requiere revisión';
             return { isLinked, selectable, status,
-              selectionDisabled: busy || saving || reviewing || pending !== 'none' || confirming || Boolean(recordReview),
+              selectionDisabled: busy || saving || reviewing || pending !== 'none' || confirming || Boolean(recordReview) || Boolean(incomeReview),
               showReview: !isLinked && reviewable(event),
-              reviewDisabled: !canOpenRecordReview || Boolean(recordReview) };
+              reviewDisabled: !canOpenRecordReview || Boolean(recordReview) || Boolean(incomeReview),
+              showIncome: income,
+              incomeDisabled: !canOpenRecordReview || Boolean(recordReview) || Boolean(incomeReview) };
           }}
           onSelect={event => {
             if (currentPreview() && !recordSession.current && !confirmationInFlight.current && canPostEvent(event, preview.settings)) toggleEvent(event.id);
           }}
           onReview={openRecordReview}
+          onIncome={openIncomeReview}
           onToggleDetails={id => setExpandedEvents(current => {
             const next = new Set(current);
             if (next.has(id)) next.delete(id); else next.add(id);
@@ -549,6 +628,8 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
             updateReview(session, { selected: candidate });
           }
         }} />}
+      {incomeReview && <BinanceNewIncomeReview review={incomeReview} onToggle={toggleIncomeConfirmation}
+        onConfirm={submitIncome} onClose={closeIncomeReview} />}
     </SafeAreaView>
   );
 }

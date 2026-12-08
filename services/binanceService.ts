@@ -68,6 +68,15 @@ export interface BinancePreviewEvent {
   existing_record_status: 'not_checked' | 'no_match' | 'imported' | 'linked' | 'possible_legacy_duplicate';
   // Additive, read-only presentation legs. Never used to derive posting eligibility or amounts.
   display_legs?: BinanceDisplayLeg[] | null;
+  // Only present when the backend offers the separate, explicit income flow for this event.
+  new_income?: BinanceNewIncome | null;
+}
+
+export interface BinanceNewIncome {
+  amount: string;
+  account: { id: number; name: string; currency: string };
+  fingerprint: string;
+  required_confirmations: ['paid_by_someone_else', 'not_previously_recorded'];
 }
 
 export interface BinancePreviewDateRange {
@@ -175,10 +184,37 @@ function existingRecord(value: unknown, accountId: string, isFingerprint: (value
     Array.isArray(row.reasons) && row.reasons.every(reason => typeof reason === 'string');
 }
 
+// The income endpoint is intentionally separate from preview, selection and batch confirmation.
+const binanceIncomePath = (accountId: string, eventId: string) =>
+  `/binance/accounts/${accountId}/sync/events/${eventId}/income/`;
+
+export type BinanceIncomeResult = 'created' | 'already_consumed' | 'stale' | 'unverified';
+
+const incomeAmount = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d+\.\d{4}$/.test(value) && /[1-9]/.test(value);
+
+// The backend owns posting eligibility. This validates the exact additive shape before the UI
+// offers anything, and never falls back to the event-level fingerprint or amount.
+export function binanceNewIncome(event: { new_income?: unknown } | null | undefined): BinanceNewIncome | null {
+  const value = event?.new_income;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  if (Reflect.ownKeys(row).length !== 4 || !Object.hasOwn(row, 'amount') || !Object.hasOwn(row, 'account') ||
+      !Object.hasOwn(row, 'fingerprint') || !Object.hasOwn(row, 'required_confirmations') ||
+      !incomeAmount(row.amount) || !recordAccount(row.account)) return null;
+  const confirmations = row.required_confirmations;
+  if (typeof row.fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(row.fingerprint) || !Array.isArray(confirmations) ||
+      confirmations.length !== 2 || confirmations[0] !== 'paid_by_someone_else' ||
+      confirmations[1] !== 'not_previously_recorded') return null;
+  return { amount: row.amount, account: row.account as BinanceNewIncome['account'],
+    fingerprint: row.fingerprint, required_confirmations: ['paid_by_someone_else', 'not_previously_recorded'] };
+}
+
 // Like confirmation, use the exact backend and verified session token, never the shared auto-refresh transport.
 async function associationRequest(scope: BinanceConfirmationScope, permission: BinanceHttpPermission | null,
   signal: AbortSignal, path: string, body?: object,
-  purpose: 'movement_preview' | 'history_preview' = 'movement_preview'): Promise<{ status: number; payload: unknown }> {
+  purpose: 'movement_preview' | 'history_preview' = 'movement_preview',
+  incomeResponse = false): Promise<{ status: number; payload: unknown }> {
   const check = () => {
     checkConfirmationScope(scope);
     if (signal.aborted || authorizeBinanceRequest(scope.accountId, permission, purpose) !== scope.serverUrl) {
@@ -213,7 +249,14 @@ async function associationRequest(scope: BinanceConfirmationScope, permission: B
     const response = await fetch(url, body ? { ...options, method: 'POST', body: JSON.stringify(body),
       headers: { ...headers, 'Content-Type': 'application/json' } } : options);
     if (response.url !== url) throw new Error('Review backend changed');
-    const payload = response.status === 200 ? await response.json() : null;
+    // Legacy candidates/association parsing stays byte-for-byte unchanged: a 200 body is
+    // required and propagates JSON errors, any other status keeps a null payload. Only the
+    // separate income flow opts in to reading its 201 receipt or 409 conflict reason.
+    let payload: unknown = null;
+    if (response.status === 200) payload = await response.json();
+    else if (incomeResponse && (response.status === 201 || response.status === 409)) {
+      payload = await response.json().catch(() => null);
+    }
     await checkSession();
     return { status: response.status, payload };
   } finally {
@@ -223,6 +266,7 @@ async function associationRequest(scope: BinanceConfirmationScope, permission: B
 }
 
 const associations = new Set<string>();
+const incomes = new Set<string>();
 
 export interface BinanceMovementPreview {
   settings: BinanceSyncSettings;
@@ -601,6 +645,37 @@ class BinanceService {
         ? 'linked' : 'unverified';
     } finally {
       associations.delete(key);
+    }
+  }
+
+  // One explicit verified Pay credit. Never part of selection or batch confirmation.
+  async registerNewIncome(scope: BinanceConfirmationScope, event: BinancePreviewEvent,
+    permission: BinanceHttpPermission | null, signal: AbortSignal,
+    purpose: 'movement_preview' | 'history_preview' = 'movement_preview'): Promise<BinanceIncomeResult> {
+    const { isConfirmationId, isPreviewFingerprint } = await import('./binancePendingConfirmation');
+    const income = binanceNewIncome(event);
+    if (!isConfirmationId(event.id) || !isPreviewFingerprint(event.fingerprint) || !income ||
+        !isPreviewFingerprint(income.fingerprint) || event.status === 'consumed' ||
+        event.existing_record_status === 'linked' || event.existing_record_status === 'imported') {
+      throw new Error('Invalid income intent');
+    }
+    const key = JSON.stringify([scope.userId, scope.serverUrl, scope.accountId, event.id]);
+    if (incomes.has(key)) throw new Error('Income already running');
+    incomes.add(key);
+    try {
+      const { status, payload } = await associationRequest(scope, permission, signal,
+        binanceIncomePath(scope.accountId, event.id),
+        { fingerprint: income.fingerprint, paid_by_someone_else: true, not_previously_recorded: true }, purpose, true);
+      if (status === 409) {
+        const detail = payload && typeof payload === 'object' ? (payload as { detail?: unknown }).detail : null;
+        return detail === 'already_consumed' ? 'already_consumed' : 'stale';
+      }
+      if (status !== 201) return 'unverified';
+      const result = payload as { event_id?: unknown; transaction_id?: unknown; status?: unknown } | null;
+      return result?.event_id === event.id && Number.isSafeInteger(result.transaction_id) && (result.transaction_id as number) > 0 &&
+        result.status === 'created' ? 'created' : 'unverified';
+    } finally {
+      incomes.delete(key);
     }
   }
 
