@@ -61,7 +61,7 @@ export default function BudgetsScreen() {
 
             <ScrollView 
                 className="flex-1 px-6"
-                refreshControl={<RefreshControl refreshing={isLoading} onRefresh={refetch} tintColor="#8b5cf6" />}
+                refreshControl={<RefreshControl refreshing={isLoading} onRefresh={async () => { await refetch(); }} tintColor="#8b5cf6" />}
             >
                 {isLoading && !budgets && (
                     <View className="items-center py-20">

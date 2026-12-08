@@ -61,7 +61,7 @@ export default function DebtsScreen() {
 
             <ScrollView 
                 className="flex-1 px-6"
-                refreshControl={<RefreshControl refreshing={isLoading} onRefresh={refetch} tintColor="#f43f5e" />}
+                refreshControl={<RefreshControl refreshing={isLoading} onRefresh={async () => { await refetch(); }} tintColor="#f43f5e" />}
             >
                 {Array.isArray(debts) && debts.map((debt: Debt) => {
                     const paidPercentage = (debt.installments_paid / debt.installments_total) * 100;

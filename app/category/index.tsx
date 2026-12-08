@@ -149,7 +149,7 @@ export default function CategoryListScreen() {
         className="flex-1 px-6"
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={isLoading} onRefresh={refetch} tintColor="#465fff" />
+          <RefreshControl refreshing={isLoading} onRefresh={async () => { await refetch(); }} tintColor="#465fff" />
         }
       >
         {isLoading ? (
