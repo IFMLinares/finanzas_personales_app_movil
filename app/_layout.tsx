@@ -1,4 +1,4 @@
-import { DarkTheme, ThemeProvider } from '@react-navigation/native';
+import { DarkTheme, ThemeProvider } from 'expo-router/react-navigation';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -9,8 +9,7 @@ import '../global.css';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as SystemUI from 'expo-system-ui';
 import { systemService } from '../services/systemService';
-import * as Application from 'expo-application';
-import * as Device from 'expo-device';
+import { isRunningInExpoGo } from 'expo';
 import Constants from 'expo-constants';
 import { Platform, KeyboardAvoidingView } from 'react-native';
 import { ForceUpdateScreen } from '../components/ForceUpdateScreen';
@@ -43,9 +42,9 @@ export default function RootLayout() {
   const [appStatus, setAppStatus] = useState<'loading' | 'valid' | 'must_update'>('loading');
   const [storeUrl, setStoreUrl] = useState<string | undefined>(undefined);
 
-  // Configurar notificaciones solo si NO estamos en Expo Go
+  // Push registration belongs to usePushNotifications; this effect handles presentation and links.
   useEffect(() => {
-    if (Constants.appOwnership === 'expo') return;
+    if (Platform.OS === 'web' || isRunningInExpoGo()) return;
 
     let isMounted = true;
     let notificationListener: { remove: () => void } | undefined;
@@ -66,9 +65,6 @@ export default function RootLayout() {
         }),
       });
 
-      // Registrar token de notificación
-      registerForPushNotificationsAsync(Notifications);
-
       // Listener para cuando se recibe una notificación mientras la app está abierta
       notificationListener = Notifications.addNotificationReceivedListener(notification => {
         console.log('[NOTIF] Received:', notification);
@@ -78,12 +74,12 @@ export default function RootLayout() {
       responseListener = Notifications.addNotificationResponseReceivedListener(response => {
         const data = response.notification.request.content.data;
         console.log('[NOTIF] Response:', data);
-        
+
         // Si recibimos una URL, intentamos abrirla en el navegador
         if (data && typeof data === 'object' && 'url' in data) {
           const url = data.url as string;
-          import('expo-linking').then(Linking => {
-            Linking.openURL(url);
+          void import('expo-linking').then(Linking => Linking.openURL(url)).catch(error => {
+            console.error('[NOTIF] Error opening notification link:', error);
           });
         }
       });
@@ -99,29 +95,6 @@ export default function RootLayout() {
       responseListener?.remove();
     };
   }, []);
-
-  const registerForPushNotificationsAsync = async (Notifications: typeof import('expo-notifications')) => {
-    if (!Device.isDevice) return;
-
-    try {
-      const { status: existingStatus } = await Notifications.getPermissionsAsync();
-      let finalStatus = existingStatus;
-      if (existingStatus !== 'granted') {
-        const { status } = await Notifications.requestPermissionsAsync();
-        finalStatus = status;
-      }
-      if (finalStatus !== 'granted') return;
-
-      const token = (await Notifications.getDevicePushTokenAsync()).data;
-      console.log('[NOTIF] Device Token:', token);
-      
-      // Enviamos el token al servidor
-      const platform = Platform.OS === 'ios' ? 'ios' : 'android';
-      await systemService.registerDeviceToken(token, platform);
-    } catch (e) {
-      console.error('[NOTIF] Error registering token:', e);
-    }
-  };
 
   const [loaded, error] = useFonts({
     Outfit_400Regular,
