@@ -9,6 +9,9 @@ export const BANCAMIGA_PREVIEW_MAX_ISSUES = 200;
 const REQUEST_TIMEOUT_MS = 20_000;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '10.0.2.2']);
 const SYNTHETIC_FILE_NAME = 'extracto-sintetico.csv';
+// Fixed development sandbox route: it never carries a real account or user id.
+const SYNTHETIC_PREVIEW_PATH = '/dev/bancamiga/synthetic-preview/';
+const SYNTHETIC_ACCOUNT_ID = '1';
 // ASCII-only synthetic statement: one metadata row, the Bancamiga headings and two valid movements.
 const SYNTHETIC_STATEMENT = [
   '"Cuenta sintetica de prueba";;;',
@@ -402,15 +405,20 @@ interface PreviewPart {
   filename?: string;
 }
 
+// The synthetic branch is the only one allowed to skip the real session and account id.
+type PreviewAuth = { mode: 'account' } | { mode: 'synthetic' };
+
 async function sendBancamigaPreview(
   scope: BancamigaPreviewScope,
   origin: string,
+  auth: PreviewAuth,
   options: { signal?: AbortSignal },
   prepare: () => Promise<PreviewPart> | PreviewPart,
   recheck: () => void,
 ): Promise<BancamigaPreviewResult> {
   if (options.signal?.aborted) fail('cancelled', 'Vista previa cancelada.');
-  const token = await readSessionToken();
+  const synthetic = auth.mode === 'synthetic';
+  const token = synthetic ? null : await readSessionToken();
   const part = await prepare();
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -425,20 +433,29 @@ async function sendBancamigaPreview(
     } else {
       form.append(part.name, part.value as Blob, part.filename);
     }
-    const url = `${origin}${ENDPOINTS.BANK_IMPORT.BANCAMIGA_PREVIEW(scope.accountId)}`;
+    const url = synthetic
+      ? `${origin}${SYNTHETIC_PREVIEW_PATH}`
+      : `${origin}${ENDPOINTS.BANK_IMPORT.BANCAMIGA_PREVIEW(scope.accountId)}`;
     const response = await fetch(url, {
       method: 'POST',
       body: form,
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      headers: token === null
+        ? { Accept: 'application/json' }
+        : { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      ...(synthetic ? { credentials: 'omit' as const } : {}),
       redirect: 'error',
       signal: controller.signal,
     });
     if (response.url !== url) fail('invalid_response', 'El servidor devolvió una vista previa no válida.');
-    const currentToken = await readSessionToken();
-    if (currentToken !== token) fail('session_changed', 'La sesión cambió. Vuelve a leer la vista previa.');
+    if (token !== null) {
+      const currentToken = await readSessionToken();
+      if (currentToken !== token) fail('session_changed', 'La sesión cambió. Vuelve a leer la vista previa.');
+    }
     recheck();
 
-    if (response.status === 200) return await parsePreviewResponse(response, scope.accountId);
+    if (response.status === 200) {
+      return await parsePreviewResponse(response, synthetic ? SYNTHETIC_ACCOUNT_ID : scope.accountId);
+    }
     if (response.status === 400) {
       let payload: unknown = null;
       try { payload = await response.json(); } catch { payload = null; }
@@ -496,6 +513,7 @@ export async function fetchBancamigaSyntheticPreview(
   return sendBancamigaPreview(
     scope,
     origin,
+    { mode: 'synthetic' },
     options,
     prepareSyntheticPart,
     () => { checkSyntheticScope(scope, isDev); },
@@ -512,6 +530,7 @@ export async function fetchBancamigaPreview(
   return sendBancamigaPreview(
     scope,
     origin,
+    { mode: 'account' },
     options,
     async () => {
       const prepared = await prepareFile(pick);

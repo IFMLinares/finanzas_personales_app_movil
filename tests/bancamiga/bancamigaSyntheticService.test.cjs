@@ -21,7 +21,7 @@ class TestFormData {
 }
 
 const payload = (overrides = {}) => ({
-  account: { id: 42, name: 'Bancamiga VES', currency: 'VES' },
+  account: { id: 1, name: 'Bancamiga sintética', currency: 'VES' },
   file: { name: 'extracto-sintetico.csv', size: 296, encoding: 'utf-8', data_rows: 2, accepted_rows: 2, rejected_rows: 0, truncated: false },
   rows: [
     { line: 3, reference: 'SINT-0001', occurred_at: '2025-01-31T14:05:06', description: 'Compra de prueba', debit: '10.00', credit: null, balance: '1000.00' },
@@ -159,16 +159,20 @@ test('the real-file preview refuses an opted-in synthetic HTTP origin before any
   assert.deepEqual(h.storageGets, []);
 });
 
-test('the synthetic preview uploads exactly the embedded statement and nothing from the caller', async () => {
+test('the synthetic preview posts to the fixed dev route without credentials or caller identifiers', async () => {
   const h = harness({ isDev: true, envOrigin: SYNTHETIC_ORIGIN });
   const result = await h.service.fetchBancamigaSyntheticPreview({ accountId: '42', userId: '7', serverUrl: SYNTHETIC_ORIGIN });
 
   assert.equal(h.fetchCalls.length, 1);
   const { url, init } = h.fetchCalls[0];
-  assert.equal(url, `${SYNTHETIC_ORIGIN}/bank-import/accounts/42/bancamiga/preview/`);
+  assert.equal(url, `${SYNTHETIC_ORIGIN}/dev/bancamiga/synthetic-preview/`);
+  assert.equal(url.includes('/accounts/'), false, 'the synthetic route never carries a real account id');
+  assert.equal(new URL(url).pathname, '/api/dev/bancamiga/synthetic-preview/');
   assert.equal(init.method, 'POST');
   assert.equal(init.redirect, 'error');
-  assert.equal(init.headers.Authorization, 'Bearer token-a');
+  assert.equal(init.credentials, 'omit');
+  assert.equal(init.headers.Authorization, undefined, 'the synthetic request never sends a bearer token');
+  assert.equal(init.headers.Cookie, undefined);
   assert.equal(init.headers.Accept, 'application/json');
   assert.equal(init.headers['Content-Type'], undefined);
   assert.equal(init.body.parts.length, 1);
@@ -183,8 +187,9 @@ test('the synthetic preview uploads exactly the embedded statement and nothing f
   assert.deepEqual(Buffer.from(await part.value.bytes()), Buffer.from(SYNTHETIC_CSV, 'utf8'));
 
   assert.deepEqual(h.fileConstructions, []);
-  assert.deepEqual(h.storageGets, ['accessToken', 'accessToken']);
+  assert.deepEqual(h.storageGets, [], 'the synthetic path never reads the real session');
   assert.deepEqual(h.storageSets, []);
+  assert.equal(result.account.id, '1', 'the backend reports the synthetic account id');
   assert.equal(result.rows[0].debit, '10.00');
 });
 
@@ -200,24 +205,22 @@ test('the synthetic preview on web uses a browser Blob with the same embedded st
   assert.deepEqual(h.fileConstructions, []);
 });
 
-test('the synthetic preview keeps cancellation, session, origin and no-retry invariants', async () => {
+test('the synthetic preview keeps cancellation, origin and no-retry invariants', async () => {
   const notDev = harness({ isDev: false, envOrigin: SYNTHETIC_ORIGIN });
   await assert.rejects(() => notDev.service.fetchBancamigaSyntheticPreview(scope()), error => error.code === 'invalid_origin');
   assert.equal(notDev.fetchCalls.length, 0);
 
   const noSession = harness({ isDev: true, envOrigin: SYNTHETIC_ORIGIN, tokens: [null] });
-  await assert.rejects(() => noSession.service.fetchBancamigaSyntheticPreview(scope()), error => error.code === 'session');
-  assert.equal(noSession.fetchCalls.length, 0);
+  const result = await noSession.service.fetchBancamigaSyntheticPreview(scope());
+  assert.equal(result.account.id, '1', 'the synthetic demo does not require a real session');
+  assert.equal(noSession.fetchCalls.length, 1);
+  assert.deepEqual(noSession.storageGets, []);
 
   const aborted = harness({ isDev: true, envOrigin: SYNTHETIC_ORIGIN });
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(() => aborted.service.fetchBancamigaSyntheticPreview(scope(), { signal: controller.signal }), error => error.code === 'cancelled');
   assert.equal(aborted.fetchCalls.length, 0);
-
-  const changedSession = harness({ isDev: true, envOrigin: SYNTHETIC_ORIGIN, tokens: ['token-a', 'token-b'] });
-  await assert.rejects(() => changedSession.service.fetchBancamigaSyntheticPreview(scope()), error => error.code === 'session_changed');
-  assert.equal(changedSession.fetchCalls.length, 1);
 
   const originChanged = harness({
     isDev: true,
@@ -236,6 +239,31 @@ test('the synthetic preview keeps cancellation, session, origin and no-retry inv
   const failed = harness({ isDev: true, envOrigin: SYNTHETIC_ORIGIN, responses: [{ status: 500, payload: { detail: 'raw backend failure' } }] });
   await assert.rejects(() => failed.service.fetchBancamigaSyntheticPreview(scope()), error => error.code === 'http');
   assert.equal(failed.fetchCalls.length, 1, 'a failed synthetic request is never retried');
+});
+
+test('the real-file preview keeps the authenticated account upload unchanged', async () => {
+  const normalOrigin = 'https://api.example.test/api';
+  const h = harness({
+    baseUrl: normalOrigin,
+    responses: [{ status: 200, payload: payload({ account: { id: 42, name: 'Bancamiga VES', currency: 'VES' } }) }],
+  });
+  const result = await h.service.fetchBancamigaPreview(
+    { accountId: '42', userId: '7', serverUrl: normalOrigin },
+    nativePick(),
+  );
+
+  assert.equal(h.fetchCalls.length, 1);
+  const { url, init } = h.fetchCalls[0];
+  assert.equal(url, `${normalOrigin}/bank-import/accounts/42/bancamiga/preview/`);
+  assert.equal(init.method, 'POST');
+  assert.equal(init.redirect, 'error');
+  assert.equal(init.headers.Authorization, 'Bearer token-a');
+  assert.equal(init.headers.Accept, 'application/json');
+  assert.equal('credentials' in init, false, 'the normal upload keeps its default cookie behavior');
+  assert.deepEqual(h.storageGets, ['accessToken', 'accessToken']);
+  assert.deepEqual(h.fileConstructions, [nativePick().uri]);
+  assert.equal(init.body.parts[0].value.uri, nativePick().uri);
+  assert.equal(result.account.id, '42');
 });
 
 test('the synthetic path never logs, stores or reads caller files', () => {
