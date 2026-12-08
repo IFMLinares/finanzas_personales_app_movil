@@ -1,0 +1,362 @@
+import apiClient from '@/api/apiClient';
+import { API_BASE_URL } from '@/api/apiBaseUrl';
+import { ENDPOINTS } from '@/constants/Endpoints';
+
+export const BANCAMIGA_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
+export const BANCAMIGA_PREVIEW_MAX_ROWS = 5000;
+export const BANCAMIGA_PREVIEW_MAX_ISSUES = 200;
+
+const REQUEST_TIMEOUT_MS = 20_000;
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '10.0.2.2']);
+const SESSION_TOKEN = /^[A-Za-z0-9_.-]+$/;
+const POSITIVE_ID = /^[1-9]\d*$/;
+const DECIMAL = /^\d+(?:\.\d+)?$/;
+const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
+const FILE_NAME = /[\u0000-\u001f\u007f]/g;
+
+export type BancamigaPreviewErrorCode =
+  | 'invalid_scope'
+  | 'invalid_origin'
+  | 'session'
+  | 'session_changed'
+  | 'file_invalid_name'
+  | 'file_empty'
+  | 'file_too_large'
+  | 'file_unreadable'
+  | 'cancelled'
+  | 'network'
+  | 'file_error'
+  | 'auth'
+  | 'not_found'
+  | 'http'
+  | 'invalid_response';
+
+export class BancamigaPreviewError extends Error {
+  code: BancamigaPreviewErrorCode;
+
+  constructor(code: BancamigaPreviewErrorCode, message: string) {
+    super(message);
+    this.name = 'BancamigaPreviewError';
+    this.code = code;
+  }
+}
+
+function fail(code: BancamigaPreviewErrorCode, message: string): never {
+  throw new BancamigaPreviewError(code, message);
+}
+
+export interface BancamigaPreviewScope {
+  accountId: string;
+  userId: string;
+  serverUrl: string;
+}
+
+export interface BancamigaPickedFile {
+  name: string;
+  size: number;
+  uri: string;
+  browserFile: Blob | null;
+}
+
+export interface BancamigaPreviewRow {
+  line: number;
+  reference: string;
+  occurred_at: string;
+  description: string;
+  debit: string | null;
+  credit: string | null;
+  balance: string;
+}
+
+export interface BancamigaPreviewIssue {
+  line: number;
+  code: string;
+  message: string;
+}
+
+export interface BancamigaPreviewResult {
+  account: { id: string; name: string; currency: string };
+  file: {
+    name: string;
+    size: number;
+    encoding: 'utf-8' | 'windows-1252';
+    data_rows: number;
+    accepted_rows: number;
+    rejected_rows: number;
+    truncated: boolean;
+  };
+  rows: BancamigaPreviewRow[];
+  issues: BancamigaPreviewIssue[];
+}
+
+const ISSUE_MESSAGES: Record<string, string> = {
+  invalid_column_count: 'La fila no tiene exactamente siete columnas.',
+  field_too_long: 'Un campo supera los 512 caracteres.',
+  invalid_date: 'La fecha no es válida (dd/mm/aa).',
+  invalid_time: 'La hora no es válida (HH:MM:SS).',
+  invalid_debit: 'El débito no es un importe decimal válido.',
+  invalid_credit: 'El crédito no es un importe decimal válido.',
+  invalid_balance: 'El saldo no es un importe decimal válido.',
+  missing_amount: 'El débito y el crédito están vacíos o en cero.',
+  ambiguous_amount: 'El débito y el crédito son distintos de cero.',
+  row_limit_reached: 'Se alcanzó el límite de 5000 filas.',
+  issues_truncated: 'Hay más de 200 filas con errores; se muestran solo las primeras 200.',
+};
+
+const FILE_ERRORS: Record<string, string> = {
+  missing_file: 'El archivo no se recibió. Vuelve a seleccionarlo.',
+  empty_file: 'El archivo está vacío.',
+  file_too_large: 'El archivo supera el límite de 2 MiB.',
+  unsupported_encoding: 'El archivo no está codificado en UTF-8 ni Windows-1252.',
+  invalid_header: 'La segunda fila no contiene los encabezados esperados de Bancamiga.',
+  malformed_csv: 'No se pudo leer el CSV.',
+};
+
+const FILE_TOO_LARGE = 'El archivo supera el límite de 2 MiB.';
+const FILE_EMPTY = 'El archivo está vacío.';
+const FILE_NAME_ERROR = 'Selecciona un archivo con extensión .csv.';
+const FILE_UNREADABLE = 'No se pudo leer el archivo seleccionado.';
+
+export function resolveBancamigaPreviewOrigin(configured: unknown, isDev: boolean): string | null {
+  if (typeof configured !== 'string' || !configured) return null;
+  try {
+    const url = new URL(configured);
+    if (url.username || url.password || url.search || url.hash) return null;
+    if (url.protocol === 'https:') return url.href.replace(/\/+$/, '');
+    if (url.protocol === 'http:' && isDev && LOOPBACK_HOSTS.has(url.hostname)) {
+      return url.href.replace(/\/+$/, '');
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function getBancamigaPreviewOrigin(): string | null {
+  const configured = apiClient.defaults?.baseURL ?? API_BASE_URL;
+  const isDev = (globalThis as { __DEV__?: unknown }).__DEV__ === true;
+  return resolveBancamigaPreviewOrigin(configured, isDev);
+}
+
+export function safeBancamigaFileName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const base = value.split(/[\\/]/).pop()?.replace(FILE_NAME, '').trim() ?? '';
+  if (!base || base.length > 255 || !base.toLowerCase().endsWith('.csv')) return null;
+  return base;
+}
+
+export function toBancamigaPickedFile(asset: unknown): BancamigaPickedFile | null {
+  if (!asset || typeof asset !== 'object') return null;
+  const value = asset as { name?: unknown; size?: unknown; uri?: unknown; file?: unknown };
+  const name = safeBancamigaFileName(value.name);
+  if (!name) return null;
+  const browserFile = value.file && typeof value.file === 'object' ? value.file as Blob : null;
+  const browserSize = browserFile && Number.isSafeInteger(browserFile.size) ? browserFile.size : -1;
+  const pickerSize = Number.isSafeInteger(value.size) && (value.size as number) >= 0 ? value.size as number : -1;
+  const size = pickerSize >= 0 ? pickerSize : browserSize;
+  return { name, size, uri: typeof value.uri === 'string' ? value.uri : '', browserFile };
+}
+
+export function validateBancamigaPickedFile(file: BancamigaPickedFile | null): string | null {
+  const name = file ? safeBancamigaFileName(file.name) : null;
+  if (!file || !name) return FILE_NAME_ERROR;
+  if (file.size !== -1 && (!Number.isSafeInteger(file.size) || file.size < 0)) return FILE_UNREADABLE;
+  if (file.size === 0) return FILE_EMPTY;
+  if (file.size > BANCAMIGA_PREVIEW_MAX_BYTES) return FILE_TOO_LARGE;
+  return null;
+}
+
+async function readSessionToken(): Promise<string> {
+  try {
+    const SecureStore = await import('expo-secure-store');
+    const token = await SecureStore.getItemAsync('accessToken');
+    if (!token || !SESSION_TOKEN.test(token)) fail('session', 'Tu sesión no está disponible. Inicia sesión nuevamente.');
+    return token;
+  } catch (error) {
+    if (error instanceof BancamigaPreviewError) throw error;
+    fail('session', 'Tu sesión no está disponible. Inicia sesión nuevamente.');
+  }
+}
+
+function checkScope(scope: BancamigaPreviewScope, isDev: boolean): string {
+  if (!scope || !POSITIVE_ID.test(scope.accountId) || !POSITIVE_ID.test(scope.userId)) {
+    fail('invalid_scope', 'El alcance de la cuenta no es válido.');
+  }
+  const configured = apiClient.defaults?.baseURL ?? API_BASE_URL;
+  const current = resolveBancamigaPreviewOrigin(configured, isDev);
+  if (!current || current !== scope.serverUrl) {
+    fail('invalid_origin', 'La dirección del servidor no es segura. Se requiere HTTPS.');
+  }
+  return current;
+}
+
+function checkFileSize(size: number) {
+  if (!Number.isSafeInteger(size) || size < 0) fail('file_unreadable', FILE_UNREADABLE);
+  if (size === 0) fail('file_empty', FILE_EMPTY);
+  if (size > BANCAMIGA_PREVIEW_MAX_BYTES) fail('file_too_large', FILE_TOO_LARGE);
+}
+
+async function prepareFile(pick: BancamigaPickedFile): Promise<{ name: string; entry: Blob }> {
+  const name = safeBancamigaFileName(pick?.name);
+  if (!name) fail('file_invalid_name', FILE_NAME_ERROR);
+  const { Platform } = await import('react-native');
+  if (pick.size !== -1) checkFileSize(pick.size);
+  if (Platform.OS === 'web') {
+    if (!pick.browserFile || typeof pick.browserFile !== 'object') fail('file_unreadable', FILE_UNREADABLE);
+    checkFileSize(pick.browserFile.size);
+    return { name, entry: pick.browserFile };
+  }
+  if (typeof pick.uri !== 'string' || !/^(?:file|content):\/\//.test(pick.uri)) {
+    fail('file_unreadable', FILE_UNREADABLE);
+  }
+  try {
+    const { File } = await import('expo-file-system');
+    const entry = new File(pick.uri);
+    if (!entry.exists) fail('file_unreadable', FILE_UNREADABLE);
+    checkFileSize(entry.size);
+    return { name, entry: entry as unknown as Blob };
+  } catch (error) {
+    if (error instanceof BancamigaPreviewError) throw error;
+    fail('file_unreadable', FILE_UNREADABLE);
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+const safeInteger = (value: unknown, min = 0): number | null =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= min ? value : null;
+
+function text(value: unknown, max: number): string | null {
+  return typeof value === 'string' && value.length <= max ? value : null;
+}
+
+function decimal(value: unknown): string | null {
+  return typeof value === 'string' && value.length <= 64 && DECIMAL.test(value) ? value : null;
+}
+
+function parseRow(value: unknown): BancamigaPreviewRow | null {
+  if (!isRecord(value)) return null;
+  const line = safeInteger(value.line, 1);
+  const reference = text(value.reference, 512);
+  const occurredAt = typeof value.occurred_at === 'string' && LOCAL_DATE_TIME.test(value.occurred_at) ? value.occurred_at : null;
+  const description = text(value.description, 512);
+  const debit = value.debit === null ? null : decimal(value.debit);
+  const credit = value.credit === null ? null : decimal(value.credit);
+  const balance = decimal(value.balance);
+  if (line === null || reference === null || occurredAt === null || description === null || balance === null) return null;
+  if (value.debit !== null && debit === null) return null;
+  if (value.credit !== null && credit === null) return null;
+  return { line, reference, occurred_at: occurredAt, description, debit, credit, balance };
+}
+
+function parseIssue(value: unknown): BancamigaPreviewIssue {
+  const row = isRecord(value) ? value : {};
+  const line = safeInteger(row.line, 1) ?? 0;
+  const code = typeof row.code === 'string' && Object.hasOwn(ISSUE_MESSAGES, row.code) ? row.code : 'unknown';
+  return { line, code, message: ISSUE_MESSAGES[code] ?? 'La fila se rechazó por un motivo no especificado.' };
+}
+
+function parsePreview(value: unknown, requestedAccountId: string): BancamigaPreviewResult {
+  if (!isRecord(value) || !isRecord(value.account) || !isRecord(value.file) ||
+      !Array.isArray(value.rows) || !Array.isArray(value.issues)) {
+    fail('invalid_response', 'El servidor devolvió una vista previa no válida.');
+  }
+  const accountRaw = value.account;
+  const fileRaw = value.file;
+  const accountId = String(accountRaw.id ?? '');
+  const accountName = text(accountRaw.name, 255);
+  const currency = text(accountRaw.currency, 16);
+  const fileName = text(fileRaw.name, 255);
+  const fileSize = safeInteger(fileRaw.size);
+  const encoding = fileRaw.encoding === 'utf-8' || fileRaw.encoding === 'windows-1252' ? fileRaw.encoding : null;
+  const dataRows = safeInteger(fileRaw.data_rows);
+  const acceptedRows = safeInteger(fileRaw.accepted_rows);
+  const rejectedRows = safeInteger(fileRaw.rejected_rows);
+  const truncated = typeof fileRaw.truncated === 'boolean' ? fileRaw.truncated : null;
+  if (accountId !== requestedAccountId || accountName === null || currency === null || fileName === null ||
+      fileSize === null || fileSize > BANCAMIGA_PREVIEW_MAX_BYTES || encoding === null ||
+      dataRows === null || acceptedRows === null || rejectedRows === null || truncated === null) {
+    fail('invalid_response', 'El servidor devolvió una vista previa no válida.');
+  }
+  if (value.rows.length > BANCAMIGA_PREVIEW_MAX_ROWS || acceptedRows !== value.rows.length ||
+      value.issues.length > BANCAMIGA_PREVIEW_MAX_ISSUES) {
+    fail('invalid_response', 'El servidor devolvió una vista previa no válida.');
+  }
+  const rows: BancamigaPreviewRow[] = [];
+  for (const raw of value.rows) {
+    const parsed = parseRow(raw);
+    if (!parsed) fail('invalid_response', 'El servidor devolvió una vista previa no válida.');
+    rows.push(parsed);
+  }
+  return {
+    account: { id: requestedAccountId, name: accountName, currency },
+    file: { name: fileName, size: fileSize, encoding, data_rows: dataRows, accepted_rows: acceptedRows, rejected_rows: rejectedRows, truncated },
+    rows,
+    issues: value.issues.map(parseIssue),
+  };
+}
+
+async function parsePreviewResponse(response: { json: () => Promise<unknown> }, accountId: string) {
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    fail('invalid_response', 'El servidor devolvió una vista previa no válida.');
+  }
+  return parsePreview(payload, accountId);
+}
+
+export async function fetchBancamigaPreview(
+  scope: BancamigaPreviewScope,
+  pick: BancamigaPickedFile,
+  options: { signal?: AbortSignal } = {},
+): Promise<BancamigaPreviewResult> {
+  const isDev = (globalThis as { __DEV__?: unknown }).__DEV__ === true;
+  const origin = checkScope(scope, isDev);
+  if (options.signal?.aborted) fail('cancelled', 'Vista previa cancelada.');
+  const token = await readSessionToken();
+  const prepared = await prepareFile(pick);
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  options.signal?.addEventListener('abort', abort, { once: true });
+  const timeout = setTimeout(abort, REQUEST_TIMEOUT_MS);
+  try {
+    if (options.signal?.aborted || controller.signal.aborted) fail('cancelled', 'Vista previa cancelada.');
+    const { fetch } = await import('expo/fetch');
+    const form = new FormData();
+    form.append('file', prepared.entry, prepared.name);
+    const url = `${origin}${ENDPOINTS.BANK_IMPORT.BANCAMIGA_PREVIEW(scope.accountId)}`;
+    const response = await fetch(url, {
+      method: 'POST',
+      body: form,
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    if (response.url !== url) fail('invalid_response', 'El servidor devolvió una vista previa no válida.');
+    const currentToken = await readSessionToken();
+    if (currentToken !== token) fail('session_changed', 'La sesión cambió. Vuelve a leer la vista previa.');
+    checkScope(scope, isDev);
+
+    if (response.status === 200) return await parsePreviewResponse(response, scope.accountId);
+    if (response.status === 400) {
+      let payload: unknown = null;
+      try { payload = await response.json(); } catch { payload = null; }
+      const code = isRecord(payload) && typeof payload.code === 'string' ? payload.code : '';
+      fail('file_error', FILE_ERRORS[code] ?? 'El archivo no se pudo leer.');
+    }
+    if (response.status === 401 || response.status === 403) fail('auth', 'Tu sesión expiró. Inicia sesión nuevamente.');
+    if (response.status === 404) fail('not_found', 'No se encontró la cuenta o no tienes acceso.');
+    fail('http', 'No se pudo obtener la vista previa. Intenta nuevamente.');
+  } catch (error) {
+    if (error instanceof BancamigaPreviewError) throw error;
+    if (controller.signal.aborted) {
+      fail('cancelled', options.signal?.aborted ? 'Vista previa cancelada.' : 'La vista previa tardó demasiado. Intenta nuevamente.');
+    }
+    fail('network', 'No se pudo contactar al servidor.');
+  } finally {
+    clearTimeout(timeout);
+    options.signal?.removeEventListener('abort', abort);
+  }
+}

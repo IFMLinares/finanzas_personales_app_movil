@@ -129,6 +129,11 @@ export default function AccountDetailScreen() {
             onPress={() => router.push(`/transaction/new?account_id=${id}`)}
           />
            <Button
+            title="Vista previa CSV Bancamiga"
+            variant="outline"
+            onPress={() => router.push(`/accounts/bancamiga/preview/${id}`)}
+          />
+           <Button
             title="Vincular Binance"
             variant="outline"
             onPress={() => router.push(`/accounts/binance/${id}`)}
