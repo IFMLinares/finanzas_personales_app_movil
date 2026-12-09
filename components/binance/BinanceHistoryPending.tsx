@@ -6,6 +6,8 @@ import { BinanceExistingRecordReview, movementLegViews, movementLegs,
   type BinanceReviewState } from '@/components/binance/BinanceExistingRecordReview';
 import { BinanceNewIncomeReview, emptyIncomeConfirmations, incomeConfirmationsComplete,
   type BinanceIncomeReviewState, type IncomeConfirmation } from '@/components/binance/BinanceNewIncomeReview';
+import { BinanceBankReconciliationReview,
+  type BinanceBankReconciliationReviewState } from '@/components/binance/BinanceBankReconciliationReview';
 import { BinancePendingSelectionReview,
   type BinanceSelectionReviewItem } from '@/components/binance/BinancePendingSelectionReview';
 import { Button } from '@/components/ui/Button';
@@ -13,6 +15,8 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { Typography } from '@/components/ui/Typography';
 import { binanceConfirmationUserId, binanceDisplayLegs, binanceNewIncome, binanceService, getBinanceServerUrl,
   type BinancePreviewEvent } from '@/services/binanceService';
+import { convertBankReconciliation, loadBankReconciliation } from '@/services/binanceBankReconciliationService';
+import { binanceBankImportConflict } from '@/utils/binanceBankReconciliation';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   BinanceHistoryPendingRunner, HISTORY_PURPOSE, historyConfirmBody, historyEventLabel,
@@ -93,11 +97,14 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
   const [pendingAccounts, setPendingAccounts] = useState<string[]>([]);
   const [review, setReview] = useState<ReviewState | null>(null);
   const [incomeReview, setIncomeReview] = useState<BinanceIncomeReviewState | null>(null);
+  const [bankReview, setBankReview] = useState<BinanceBankReconciliationReviewState | null>(null);
   const confirmInFlight = useRef(false);
   const confirmRequest = useRef<AbortController | null>(null);
   const reviewRequest = useRef<AbortController | null>(null);
   const incomeRequest = useRef<AbortController | null>(null);
   const incomeInFlight = useRef(false);
+  const bankRequest = useRef<AbortController | null>(null);
+  const bankInFlight = useRef(false);
   const lifecycle = useRef(0);
 
   useEffect(() => {
@@ -115,6 +122,10 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
       incomeRequest.current = null;
       incomeInFlight.current = false;
       setIncomeReview(null);
+      bankRequest.current?.abort();
+      bankRequest.current = null;
+      bankInFlight.current = false;
+      setBankReview(null);
       confirmRequest.current?.abort();
       confirmRequest.current = null;
     };
@@ -130,6 +141,10 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
       incomeRequest.current = null;
       incomeInFlight.current = false;
       setIncomeReview(null);
+      bankRequest.current?.abort();
+      bankRequest.current = null;
+      bankInFlight.current = false;
+      setBankReview(null);
       setReview(null);
       setReviewing(false);
     };
@@ -160,6 +175,10 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
   const scopeFor = (accountId: string) => (userId && serverUrl ? { accountId, serverUrl, userId } : null);
 
   const toggleSelect = (accountId: string, eventId: string) => {
+    const entry = view.accounts.find(account => account.accountId === accountId)?.proposals?.entries
+      .find(row => row.event.id === eventId);
+    // A bank-first conflict never joins the ordinary batch, even if a stale proposal said so.
+    if (!entry?.selectable || binanceBankImportConflict(entry.event)) return;
     setSelection(current => {
       const base = current && current.accountId === accountId ? current.ids : [];
       const ids = base.includes(eventId) ? base.filter(id => id !== eventId) : [...base, eventId];
@@ -173,7 +192,8 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
     ? view.accounts.find(account => account.accountId === selection.accountId) ?? null
     : null;
   const selectedEntries: HistoryPendingEntry[] = selectedAccount?.proposals
-    ? selectedAccount.proposals.entries.filter(entry => selection?.ids.includes(entry.event.id) && entry.selectable)
+    ? selectedAccount.proposals.entries.filter(entry => selection?.ids.includes(entry.event.id) && entry.selectable &&
+      !binanceBankImportConflict(entry.event))
     : [];
   const selectedCurrency = selectedAccount?.preview?.settings.ledger_currency ?? 'USD';
   const reviewItems: BinanceSelectionReviewItem[] = selectedAccount
@@ -337,8 +357,106 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
     }
   };
 
+  const openBankReview = async (account: HistoryAccountView, event: BinancePreviewEvent) => {
+    const conflict = binanceBankImportConflict(event);
+    const scope = scopeFor(account.accountId);
+    if (!conflict || !scope || bankRequest.current || bankInFlight.current || confirmInFlight.current ||
+        review || incomeReview || bankReview || event.status === 'consumed' ||
+        event.existing_record_status === 'linked' || event.existing_record_status === 'imported') return;
+    let permission: Awaited<ReturnType<typeof runner.authorizeAccount>>;
+    try {
+      permission = await runner.authorizeAccount(account.accountId);
+    } catch {
+      setError('El permiso HTTP guardado para esta cuenta no está disponible. Actívalo desde la cuenta de Binance.');
+      return;
+    }
+    const token = lifecycle.current;
+    const controller = new AbortController();
+    bankRequest.current = controller;
+    setError('');
+    setNotice('');
+    setBankReview({ accountId: account.accountId, event, plan: null, selected: null, busy: true,
+      message: 'Consultando la conciliación bancaria…' });
+    try {
+      const result = await loadBankReconciliation(scope, event, permission, controller.signal, HISTORY_PURPOSE);
+      if (lifecycle.current !== token || bankRequest.current !== controller || controller.signal.aborted) return;
+      setBankReview(current => current && current.event.id === event.id ? {
+        ...current,
+        plan: result.status === 'ready' ? result.plan : null,
+        busy: false,
+        message: result.status === 'ready' ? ''
+          : result.status === 'malformed' ? 'La conciliación bancaria no tiene un formato válido. No se puede convertir.'
+            : 'No se pudo consultar la conciliación bancaria. Actualiza la lista.',
+      } : current);
+    } catch {
+      if (lifecycle.current !== token || bankRequest.current !== controller) return;
+      setBankReview(current => current && current.event.id === event.id ? {
+        ...current, plan: null, busy: false,
+        message: 'No se pudo consultar la conciliación bancaria. Actualiza la lista.',
+      } : current);
+    } finally {
+      if (bankRequest.current === controller) bankRequest.current = null;
+    }
+  };
+
+  const closeBankReview = () => {
+    if (bankInFlight.current) return;
+    bankRequest.current?.abort();
+    bankRequest.current = null;
+    setBankReview(null);
+  };
+
+  const submitBankConversion = async () => {
+    const current = bankReview;
+    if (!current || !current.plan || !current.selected || current.busy || bankInFlight.current ||
+        confirmInFlight.current || !userId || !serverUrl) return;
+    const scope = scopeFor(current.accountId);
+    if (!scope || current.plan.fingerprint !== current.event.fingerprint) {
+      setBankReview(null);
+      setError('El movimiento cambió. Actualiza la lista antes de convertir.');
+      return;
+    }
+    let permission: Awaited<ReturnType<typeof runner.authorizeAccount>>;
+    // Claim before the first await so a double tap cannot dispatch a second conversion.
+    bankInFlight.current = true;
+    try {
+      permission = await runner.authorizeAccount(current.accountId);
+    } catch {
+      bankInFlight.current = false;
+      setBankReview({ ...current, busy: false, message: 'El permiso HTTP guardado para esta cuenta no está disponible.' });
+      return;
+    }
+    const token = lifecycle.current;
+    const controller = new AbortController();
+    bankRequest.current = controller;
+    setBankReview({ ...current, busy: true, message: '' });
+    try {
+      const result = await convertBankReconciliation(scope, current.event, current.plan, current.selected,
+        permission, controller.signal, HISTORY_PURPOSE);
+      if (lifecycle.current !== token || bankRequest.current !== controller || controller.signal.aborted) return;
+      setBankReview(null);
+      if (result === 'converted') {
+        setNotice('Coincidencia convertida. No se creó otro registro.');
+        onPosted?.();
+        await runner.refreshAccount(current.accountId);
+      } else if (result === 'stale') {
+        setError('Los datos cambiaron. Revisa los movimientos actualizados antes de convertir.');
+        await runner.refreshAccount(current.accountId);
+      } else {
+        setError('No se pudo verificar la conversión. Revisa la lista actualizada antes de intentarlo de nuevo.');
+        await runner.refreshAccount(current.accountId);
+      }
+    } catch {
+      if (lifecycle.current !== token || bankRequest.current !== controller) return;
+      setBankReview({ ...current, busy: false, message: 'No se pudo verificar la conversión. Revisa la lista antes de intentarlo de nuevo.' });
+    } finally {
+      bankInFlight.current = false;
+      if (bankRequest.current === controller) bankRequest.current = null;
+    }
+  };
+
   const submitConfirmation = async (retry: boolean) => {
-    if (!userId || !serverUrl || confirmInFlight.current) return;
+    if (!userId || !serverUrl || confirmInFlight.current || bankReview) return;
     const accountId = retry ? pendingAccounts[0] : selection?.accountId;
     if (!accountId) return;
     const scope = scopeFor(accountId);
@@ -428,23 +546,28 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
     const label = entryLabel(entry.event);
     const movementDate = pendingDateLabel(entry.event.timestamp);
     const currency = account.preview?.settings.ledger_currency ?? 'USD';
+    const conflict = binanceBankImportConflict(entry.event);
+    // The backend hint removes the row from ordinary selection and confirmation entirely.
+    const selectable = entry.selectable && !conflict;
     const body = <View className="flex-row items-start">
-      <Ionicons name={entry.selectable ? (selection?.accountId === account.accountId && selection.ids.includes(entry.event.id)
+      <Ionicons name={selectable ? (selection?.accountId === account.accountId && selection.ids.includes(entry.event.id)
         ? 'checkbox' : 'square-outline') : 'alert-circle-outline'}
-        size={20} color={entry.selectable ? '#a5b4fc' : '#fbbf24'} />
+        size={20} color={selectable ? '#a5b4fc' : '#fbbf24'} />
       <View className="flex-1 ml-3">
         <Typography weight="semibold" className="text-white">{label}</Typography>
         <Typography variant="caption" className="text-ink-secondary">{`Fecha: ${movementDate}`}</Typography>
         {!!entry.event.title && entry.event.title !== label &&
           <Typography variant="caption" className="text-ink-secondary">{entry.event.title}</Typography>}
-        <Typography variant="caption" weight="semibold" className={entry.selectable ? 'text-indigo-300 mt-1' : 'text-amber-300 mt-1'}>
-          {entry.statusLabel}
+        <Typography variant="caption" weight="semibold" className={selectable ? 'text-indigo-300 mt-1' : 'text-amber-300 mt-1'}>
+          {conflict ? 'Coincide con un ingreso de Bancamiga · no se registra como nuevo' : entry.statusLabel}
         </Typography>
         {postedLegs(entry.event, currency)}
-        {!entry.selectable && <Typography variant="caption" className="text-ink-secondary mt-1">{entry.explanation}</Typography>}
+        {(!selectable || conflict) && <Typography variant="caption" className="text-ink-secondary mt-1">
+          {conflict ? 'Revisa la conciliación bancaria para reemplazar el ingreso ya acreditado.' : entry.explanation}
+        </Typography>}
       </View>
     </View>;
-    if (entry.selectable) {
+    if (selectable) {
       const checked = Boolean(selection?.accountId === account.accountId && selection.ids.includes(entry.event.id));
       return <TouchableOpacity key={entry.event.id} accessibilityRole="checkbox"
         accessibilityLabel={`Seleccionar como nuevo: ${label}`}
@@ -461,11 +584,15 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
     return <View key={entry.event.id} className="border border-white/15 rounded-xl p-3 mt-2">
       {body}
       <View className="mt-2 gap-2">
-        {!!binanceNewIncome(entry.event) && <Button title="Registrar como ingreso"
+        {!!conflict && <Button title="Revisar coincidencia bancaria"
+          accessibilityLabel={`Revisar coincidencia bancaria: ${label}`}
+          disabled={busy || Boolean(review) || Boolean(incomeReview) || Boolean(bankReview)}
+          onPress={() => openBankReview(account, entry.event)} />}
+        {!conflict && !!binanceNewIncome(entry.event) && <Button title="Registrar como ingreso"
           accessibilityLabel={`Registrar como ingreso: ${label}`}
-          disabled={busy || Boolean(review) || Boolean(incomeReview)} onPress={() => openIncomeReview(account, entry.event)} />}
-        <Button title="Buscar registro existente" accessibilityLabel={`Buscar registro existente: ${label}`}
-          disabled={busy || Boolean(review) || Boolean(incomeReview)} onPress={() => openReview(account, entry.event)} />
+          disabled={busy || Boolean(review) || Boolean(incomeReview) || Boolean(bankReview)} onPress={() => openIncomeReview(account, entry.event)} />}
+        {!conflict && <Button title="Buscar registro existente" accessibilityLabel={`Buscar registro existente: ${label}`}
+          disabled={busy || Boolean(review) || Boolean(incomeReview) || Boolean(bankReview)} onPress={() => openReview(account, entry.event)} />}
       </View>
     </View>;
   };
@@ -529,6 +656,11 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
       onConfirm={submitAssociation} />}
     {incomeReview && <BinanceNewIncomeReview review={incomeReview} onToggle={toggleIncomeConfirmation}
       onConfirm={submitIncome} onClose={closeIncomeReview} />}
+    {bankReview && <BinanceBankReconciliationReview review={bankReview}
+      onClose={closeBankReview}
+      onSelect={candidate => setBankReview(current => (current && !current.busy && !bankInFlight.current
+        ? { ...current, selected: candidate } : current))}
+      onConfirm={submitBankConversion} />}
   </GlassCard>;
 }
 
