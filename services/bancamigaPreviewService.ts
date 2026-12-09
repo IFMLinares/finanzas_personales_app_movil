@@ -5,6 +5,7 @@ import { ENDPOINTS } from '@/constants/Endpoints';
 export const BANCAMIGA_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
 export const BANCAMIGA_PREVIEW_MAX_ROWS = 5000;
 export const BANCAMIGA_PREVIEW_MAX_ISSUES = 200;
+export const BANCAMIGA_RECONCILIATION_MAX_CANDIDATES = 5;
 
 const REQUEST_TIMEOUT_MS = 20_000;
 const SYNTHETIC_FILE_NAME = 'extracto-sintetico.csv';
@@ -23,6 +24,8 @@ const SESSION_TOKEN = /^[A-Za-z0-9_.-]+$/;
 const POSITIVE_ID = /^[1-9]\d*$/;
 const DECIMAL = /^\d+(?:\.\d+)?$/;
 const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
+const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+const CANDIDATE_KINDS = new Set(['binance_p2p', 'transfer', 'income', 'expense']);
 const FILE_NAME = /[\u0000-\u001f\u007f]/g;
 
 export type BancamigaPreviewErrorCode =
@@ -85,6 +88,27 @@ export interface BancamigaPreviewIssue {
   message: string;
 }
 
+export type BancamigaCandidateKind = 'binance_p2p' | 'transfer' | 'income' | 'expense';
+
+export interface BancamigaReconciliationCandidate {
+  id: string;
+  kind: BancamigaCandidateKind;
+  occurred_at: string;
+  amount: string;
+  currency: string;
+}
+
+export interface BancamigaReconciliationRow {
+  line: number;
+  candidates: BancamigaReconciliationCandidate[];
+  candidate_count: number;
+}
+
+export interface BancamigaReconciliation {
+  complete: boolean;
+  rows: BancamigaReconciliationRow[];
+}
+
 export interface BancamigaPreviewResult {
   account: { id: string; name: string; currency: string };
   file: {
@@ -98,6 +122,8 @@ export interface BancamigaPreviewResult {
   };
   rows: BancamigaPreviewRow[];
   issues: BancamigaPreviewIssue[];
+  // null means the server did not report a comparison at all; it is never "no matches".
+  reconciliation: BancamigaReconciliation | null;
 }
 
 const ISSUE_MESSAGES: Record<string, string> = {
@@ -337,6 +363,57 @@ function parseRow(value: unknown): BancamigaPreviewRow | null {
   return { line, reference, occurred_at: occurredAt, description, debit, credit, balance };
 }
 
+function parseCandidate(value: unknown): BancamigaReconciliationCandidate | null {
+  if (!isRecord(value)) return null;
+  const id = safeInteger(value.id, 1);
+  const kind = typeof value.kind === 'string' && CANDIDATE_KINDS.has(value.kind) ? value.kind as BancamigaCandidateKind : null;
+  const occurredAt = typeof value.occurred_at === 'string' && ISO_DATE_TIME.test(value.occurred_at) &&
+    Number.isFinite(new Date(value.occurred_at).getTime()) ? value.occurred_at : null;
+  const amount = decimal(value.amount);
+  const currency = text(value.currency, 16);
+  if (id === null || kind === null || occurredAt === null || amount === null || currency === null) return null;
+  return { id: String(id), kind, occurred_at: occurredAt, amount, currency };
+}
+
+function parseReconciliation(
+  value: unknown,
+  acceptedRows: BancamigaPreviewRow[],
+): BancamigaReconciliation | null {
+  if (value === undefined || value === null) return null;
+  // The comparison is additive: any malformed projection degrades to unavailable
+  // without invalidating the bank preview itself.
+  if (!isRecord(value) || typeof value.complete !== 'boolean') return null;
+  // An incomplete comparison carries no usable suggestion set: never render it as no matches.
+  if (!value.complete) return { complete: false, rows: [] };
+  if (!Array.isArray(value.rows) || value.rows.length !== acceptedRows.length ||
+      value.rows.length > BANCAMIGA_PREVIEW_MAX_ROWS) return null;
+  const acceptedLines = new Set(acceptedRows.map(row => row.line));
+  const seenLines = new Set<number>();
+  const rows: BancamigaReconciliationRow[] = [];
+  for (const raw of value.rows) {
+    if (!isRecord(raw)) return null;
+    const line = safeInteger(raw.line, 1);
+    const candidateCount = safeInteger(raw.candidate_count, 0);
+    if (line === null || candidateCount === null || candidateCount > BANCAMIGA_PREVIEW_MAX_ROWS ||
+        !acceptedLines.has(line) || seenLines.has(line) || !Array.isArray(raw.candidates) ||
+        raw.candidates.length !== Math.min(candidateCount, BANCAMIGA_RECONCILIATION_MAX_CANDIDATES)) {
+      return null;
+    }
+    seenLines.add(line);
+    const candidates: BancamigaReconciliationCandidate[] = [];
+    const seenIds = new Set<string>();
+    for (const rawCandidate of raw.candidates) {
+      const parsed = parseCandidate(rawCandidate);
+      if (!parsed || seenIds.has(parsed.id)) return null;
+      seenIds.add(parsed.id);
+      candidates.push(parsed);
+    }
+    rows.push({ line, candidates, candidate_count: candidateCount });
+  }
+  // Equal lengths plus unique membership means every accepted line is covered exactly once.
+  return { complete: true, rows };
+}
+
 function parseIssue(value: unknown): BancamigaPreviewIssue {
   const row = isRecord(value) ? value : {};
   const line = safeInteger(row.line, 1) ?? 0;
@@ -381,6 +458,7 @@ function parsePreview(value: unknown, requestedAccountId: string): BancamigaPrev
     file: { name: fileName, size: fileSize, encoding, data_rows: dataRows, accepted_rows: acceptedRows, rejected_rows: rejectedRows, truncated },
     rows,
     issues: value.issues.map(parseIssue),
+    reconciliation: parseReconciliation(value.reconciliation, rows),
   };
 }
 
@@ -458,7 +536,9 @@ async function sendBancamigaPreview(
       fail('file_error', FILE_ERRORS[code] ?? 'El archivo no se pudo leer.');
     }
     if (response.status === 401 || response.status === 403) fail('auth', 'Tu sesión expiró. Inicia sesión nuevamente.');
-    if (response.status === 404) fail('not_found', 'No se encontró la cuenta o no tienes acceso.');
+    if (response.status === 404) {
+      fail('not_found', 'El servidor respondió HTTP 404 para la vista previa. Puede faltar la ruta en el servidor configurado o la cuenta no existe.');
+    }
     return fail('http', 'No se pudo obtener la vista previa. Intenta nuevamente.');
   } catch (error) {
     if (error instanceof BancamigaPreviewError) throw error;

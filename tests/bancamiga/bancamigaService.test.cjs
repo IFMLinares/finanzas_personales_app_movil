@@ -252,6 +252,8 @@ test('file errors map to safe Spanish messages without echoing raw payload', asy
   await assert.rejects(() => notFound.service.fetchBancamigaPreview(scope(), nativePick()), error => {
     assert.equal(error.code, 'not_found');
     assert.equal(error.message.includes('other user'), false);
+    assert.match(error.message, /HTTP 404/, 'the ordinary preview 404 reports the actual status');
+    assert.match(error.message, /ruta|servidor/i, 'a 404 also covers a missing route or a different configured server');
     return true;
   });
   assert.equal(notFound.fetchCalls.length, 1);

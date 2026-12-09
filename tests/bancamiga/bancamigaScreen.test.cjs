@@ -24,7 +24,16 @@ const row = (index, overrides = {}) => ({
   ...overrides,
 });
 
-const result = ({ rows = [row(0)], issues = [], file = {}, account = {} } = {}) => ({
+const candidate = (overrides = {}) => ({
+  id: '91',
+  kind: 'income',
+  occurred_at: '2025-01-31T14:05:06+00:00',
+  amount: '1234.5600',
+  currency: 'VES',
+  ...overrides,
+});
+
+const result = ({ rows = [row(0)], issues = [], file = {}, account = {}, reconciliation } = {}) => ({
   account: { id: '42', name: 'Bancamiga VES', currency: 'VES', ...account },
   file: {
     name: 'statement.csv', size: 184, encoding: 'utf-8', data_rows: rows.length,
@@ -32,9 +41,10 @@ const result = ({ rows = [row(0)], issues = [], file = {}, account = {} } = {}) 
   },
   rows,
   issues,
+  ...(reconciliation === undefined ? {} : { reconciliation }),
 });
 
-function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoading = false, origin = 'https://offline.invalid/api', syntheticOrigin = null } = {}) {
+function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoading = false, origin = 'https://offline.invalid/api', syntheticOrigin = null, isDev = false } = {}) {
   const state = {
     origin,
     syntheticOrigin,
@@ -93,7 +103,11 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
       BancamigaPreviewError: FakePreviewError,
     },
   };
-  const harness = uiHarness({ accountId, expand: ['AcceptedRow'], confirmation: { boundaries } });
+  const harness = uiHarness({
+    accountId,
+    expand: ['AcceptedRow', 'RowReconciliation', 'HistoryPagination'],
+    confirmation: { boundaries, globals: { __DEV__: isDev === true } },
+  });
   const Component = harness.load('app/accounts/bancamiga/preview/[id].tsx').default;
   return { harness, Component, state };
 }
@@ -105,19 +119,34 @@ function render(ctx) {
 }
 
 const flatList = tree => elements(tree).find(node => node.type === 'FlatList');
+const footerOf = tree => {
+  const list = flatList(tree);
+  return list && list.props ? list.props.ListFooterComponent : null;
+};
+const headerOf = tree => {
+  const list = flatList(tree);
+  return list && list.props ? list.props.ListHeaderComponent : null;
+};
 const screenElements = tree => {
-  const list = flatList(tree);
-  const header = list && list.props ? list.props.ListHeaderComponent : null;
-  return header ? [...elements(tree), ...elements(header)] : elements(tree);
+  const header = headerOf(tree);
+  const footer = footerOf(tree);
+  return [...elements(tree), ...(header ? elements(header) : []), ...(footer ? elements(footer) : [])];
 };
-const screenText = tree => {
-  const list = flatList(tree);
-  const header = list && list.props ? list.props.ListHeaderComponent : null;
-  return text(header ? [tree, header] : tree);
-};
+const screenText = tree => text([tree, headerOf(tree), footerOf(tree)].filter(Boolean));
 const byType = (tree, type) => screenElements(tree).filter(node => node.type === type);
+const byLabel = (tree, label) => screenElements(tree).find(node => node.props && node.props.accessibilityLabel === label);
 const button = (tree, title) => byType(tree, 'Button').find(node => node.props.title === title);
 const alertNodes = tree => screenElements(tree).filter(node => node.props && node.props.accessibilityRole === 'alert');
+const pageRows = tree => flatList(tree).props.data;
+const renderedRow = (tree, index) => flatList(tree).props.renderItem({ item: pageRows(tree)[index], index });
+const candidateToggle = (tree, index) => elements(renderedRow(tree, index))
+  .find(node => typeof node.props?.accessibilityLabel === 'string' && /^(Ver|Ocultar) coincidencias/.test(node.props.accessibilityLabel));
+const toggleCandidates = (ctx, tree, index) => {
+  const toggle = candidateToggle(tree, index);
+  assert.ok(toggle, `row ${index} exposes a candidate toggle`);
+  toggle.props.onPress();
+  return render(ctx);
+};
 
 async function pickValidFile(ctx) {
   ctx.state.pickerResult = { canceled: false, assets: [{ name: 'statement.csv', size: 184, uri: 'content://com.android.providers.downloads/document/1' }] };
@@ -128,6 +157,17 @@ async function pickValidFile(ctx) {
   assert.ok(button(tree, 'Leer vista previa'));
   assert.equal(button(tree, 'Leer vista previa').props.disabled, false);
   return tree;
+}
+
+async function loadPreview(ctx, payload) {
+  const request = deferred();
+  ctx.state.deferreds.push(request);
+  let tree = render(ctx);
+  const pending = button(tree, 'Leer vista previa').props.onPress();
+  request.resolve(payload);
+  await pending;
+  await tick();
+  return render(ctx);
 }
 
 test('account screen shows the pinned account and requires an explicit pick and preview', async () => {
@@ -173,7 +213,7 @@ test('canceling the picker and invalid files stay in safe empty states', async (
   assert.equal(ctx.state.serviceCalls.length, 0);
 });
 
-test('loading, success, partial issues, truncation and 5000 virtualized rows', async () => {
+test('loading and a compact summary keep the counts, issues and truncation readable', async () => {
   const ctx = setup();
   await pickValidFile(ctx);
   const request = deferred();
@@ -199,17 +239,268 @@ test('loading, success, partial issues, truncation and 5000 virtualized rows', a
   await pending;
   await tick();
   tree = render(ctx);
-  assert.match(screenText(tree), /Filas de datos: 5002 · Aceptadas: 5000 · Rechazadas: 2/);
-  assert.match(screenText(tree), /Filas que necesitan revisión/);
-  assert.match(screenText(tree), /Vista previa parcial/);
-  assert.match(screenText(tree), /El crédito no es un importe decimal válido/);
-  assert.match(screenText(tree), /Hay más de 200 filas con errores/);
-  assert.match(screenText(tree), /límite de 5000 filas/);
-  assert.equal(flatList(tree).props.data.length, 5000);
-  assert.ok(flatList(tree).props.initialNumToRender < 5000);
-  assert.match(text(flatList(tree).props.renderItem({ item: rows[0], index: 0 })), /Línea 3/);
-  assert.match(text(flatList(tree).props.renderItem({ item: rows[0], index: 0 })), /1234\.5600/);
-  assert.equal(/Guardar|Registrar|Confirmar|Nuevo Movimiento/.test(screenText(tree)), false);
+  const summary = screenText(tree);
+  assert.match(summary, /Resumen de la lectura/);
+  assert.match(summary, /Filas de datos/);
+  assert.match(summary, /Aceptadas/);
+  assert.match(summary, /Rechazadas/);
+  assert.match(summary, /5002/);
+  assert.match(summary, /5000/);
+  assert.match(summary, /Filas que necesitan revisión/);
+  assert.match(summary, /Vista previa parcial/);
+  assert.match(summary, /Línea 5002/);
+  assert.match(summary, /El crédito no es un importe decimal válido/);
+  assert.match(summary, /Hay más de 200 filas con errores/);
+  assert.match(summary, /límite de 5000 filas/);
+  assert.equal(/Guardar|Registrar|Confirmar|Nuevo Movimiento|Vincular/.test(summary), false);
+});
+
+test('accepted rows use the Binance/History card structure with exact amounts and accessible labels', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [
+    row(0),
+    row(1, { debit: null, credit: '25.50', balance: '1025.50' }),
+  ];
+  const tree = await loadPreview(ctx, result({ rows, file: { data_rows: 2, accepted_rows: 2, rejected_rows: 0 } }));
+
+  assert.equal(pageRows(tree).length, 2);
+  const debitRow = renderedRow(tree, 0);
+  assert.match(text(debitRow), /Pago 0/);
+  assert.match(text(debitRow), /Línea 3 · REF-0/);
+  assert.match(text(debitRow), /31\/01\/2025 14:05:06/);
+  assert.match(text(debitRow), /-1234\.5600 VES/);
+  assert.match(text(debitRow), /Saldo: 10000\.00 VES/);
+  const debitAmount = elements(debitRow).find(node => text(node) === '-1234.5600 VES');
+  assert.ok(debitAmount, 'the debit amount stays exactly as the backend reported it');
+  assert.match(debitAmount.props.className, /text-rose-400/);
+
+  const creditRow = renderedRow(tree, 1);
+  assert.match(text(creditRow), /\+25\.50 VES/);
+  assert.match(text(creditRow), /Saldo: 1025\.50 VES/);
+  const creditAmount = elements(creditRow).find(node => text(node) === '+25.50 VES');
+  assert.match(creditAmount.props.className, /text-emerald-400/);
+
+  const label = elements(debitRow).find(node => typeof node.props.accessibilityLabel === 'string' && /Línea 3/.test(node.props.accessibilityLabel));
+  assert.ok(label, 'the row exposes an accessible text description');
+  assert.match(label.props.accessibilityLabel, /débito 1234\.5600 VES/);
+  assert.match(label.props.accessibilityLabel, /saldo 10000\.00 VES/);
+});
+
+test('a complete scan shows a compact P2P badge and reveals facts only after one tap', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [row(0, { description: 'Pago móvil', debit: '1234.5600', credit: null })];
+  let tree = await loadPreview(ctx, result({ rows, reconciliation: {
+    complete: true,
+    rows: [{ line: 3, candidate_count: 1, candidates: [candidate({ kind: 'binance_p2p' })] }],
+  } }));
+
+  let rowText = text(renderedRow(tree, 0));
+  assert.match(rowText, /Posible P2P de Binance/);
+  assert.match(rowText, /Ver coincidencias/);
+  assert.doesNotMatch(rowText, /31\/01\/2025 10:05|Sugerencia de solo lectura/);
+  assert.doesNotMatch(rowText, /Sin coincidencia/);
+
+  tree = toggleCandidates(ctx, tree, 0);
+  rowText = text(renderedRow(tree, 0));
+  assert.match(rowText, /P2P de Binance/);
+  assert.match(rowText, /31\/01\/2025 10:05/);
+  assert.match(rowText, /1234\.5600 VES/);
+  assert.match(rowText, /Ocultar coincidencias/);
+  const screen = `${screenText(tree)} ${rowText}`;
+  assert.doesNotMatch(screen, /Vincular|Registrar|ya está registrado|asociación automática|misma operación|novedad/i);
+  assert.equal(/Guardar|Confirmar/.test(screen), false);
+
+  tree = toggleCandidates(ctx, tree, 0);
+  assert.doesNotMatch(text(renderedRow(tree, 0)), /31\/01\/2025 10:05/);
+});
+
+test('matched expense and income candidates stay compact and distinct from P2P suggestions', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [
+    row(0, { description: 'Pago móvil', debit: '100.00', credit: null }),
+    row(1, { description: 'Depósito', debit: null, credit: '200.00', balance: '10200.00' }),
+  ];
+  let tree = await loadPreview(ctx, result({ rows, reconciliation: {
+    complete: true,
+    rows: [
+      { line: 3, candidate_count: 1, candidates: [candidate({ kind: 'expense', amount: '100.00' })] },
+      { line: 4, candidate_count: 1, candidates: [candidate({ id: '92', kind: 'income', amount: '200.00' })] },
+    ],
+  } }));
+
+  let collapsed = `${text(renderedRow(tree, 0))} ${text(renderedRow(tree, 1))}`;
+  assert.equal((collapsed.match(/Posible coincidencia/g) ?? []).length, 2);
+  assert.equal((collapsed.match(/Ver coincidencias/g) ?? []).length, 2);
+  assert.doesNotMatch(collapsed, /Gasto|Ingreso|Sin coincidencia/);
+
+  tree = toggleCandidates(ctx, tree, 0);
+  tree = toggleCandidates(ctx, tree, 1);
+  const expanded = `${text(renderedRow(tree, 0))} ${text(renderedRow(tree, 1))}`;
+  assert.match(expanded, /Gasto/);
+  assert.match(expanded, /Ingreso/);
+  assert.doesNotMatch(expanded, /P2P/);
+  assert.doesNotMatch(expanded, /Sin coincidencia/);
+});
+
+test('a complete scan without candidates shows the movement direction as Sin coincidencia', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [
+    row(0, { description: 'Pago móvil', debit: '100.00', credit: null }),
+    row(1, { description: 'Depósito', debit: null, credit: '200.00', balance: '10200.00' }),
+  ];
+  const tree = await loadPreview(ctx, result({ rows, reconciliation: {
+    complete: true,
+    rows: [
+      { line: 3, candidate_count: 0, candidates: [] },
+      { line: 4, candidate_count: 0, candidates: [] },
+    ],
+  } }));
+
+  const screen = `${text(renderedRow(tree, 0))} ${text(renderedRow(tree, 1))}`;
+  assert.match(screen, /Sin coincidencia · Salida/);
+  assert.match(screen, /Sin coincidencia · Entrada/);
+  assert.doesNotMatch(screen, /Posible coincidencia|P2P de Binance|Ver coincidencias/);
+  assert.doesNotMatch(screen, /Vincular|Registrar|ya está registrado/i);
+});
+
+test('several candidates show the exact count collapsed and every read-only fact after one tap', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [row(0, { description: 'Pago móvil', debit: '1234.5600', credit: null })];
+  const candidates = [
+    candidate({ id: '91', kind: 'income', occurred_at: '2025-01-31T14:05:06+00:00', amount: '1234.5600' }),
+    candidate({ id: '92', kind: 'expense', occurred_at: '2025-01-31T14:05:06+00:00', amount: '1234.5600' }),
+    candidate({ id: '93', kind: 'transfer', occurred_at: '2025-02-01T03:00:00+00:00', amount: '1234.5600' }),
+    candidate({ id: '94', kind: 'binance_p2p', occurred_at: '2025-01-31T03:00:00+00:00', amount: '1234.5600' }),
+    candidate({ id: '95', kind: 'income', occurred_at: '2025-02-01T14:05:06+00:00', amount: '1234.5600' }),
+  ];
+  let tree = await loadPreview(ctx, result({ rows, reconciliation: {
+    complete: true,
+    rows: [{ line: 3, candidate_count: 9, candidates }],
+  } }));
+
+  let rowText = text(renderedRow(tree, 0));
+  assert.match(rowText, /Varias coincidencias · 9/);
+  assert.match(rowText, /Ver coincidencias/);
+  assert.doesNotMatch(rowText, /Se muestran|31\/01\/2025 10:05/);
+
+  tree = toggleCandidates(ctx, tree, 0);
+  rowText = text(renderedRow(tree, 0));
+  assert.match(rowText, /Varias coincidencias · 9/);
+  assert.match(rowText, /Se muestran 5 de 9/);
+  assert.match(rowText, /Ingreso/);
+  assert.match(rowText, /Gasto/);
+  assert.match(rowText, /Transferencia/);
+  assert.match(rowText, /P2P de Binance/);
+  assert.match(rowText, /31\/01\/2025 10:05/);
+  assert.match(rowText, /30\/01\/2025 23:00/);
+  assert.doesNotMatch(rowText, /Sin coincidencia/);
+});
+
+test('absent or incomplete reconciliation stays unavailable and never becomes no matches', async () => {
+  const absent = setup();
+  await pickValidFile(absent);
+  let tree = await loadPreview(absent, result({ rows: [row(0)] }));
+  assert.match(screenText(tree), /Comparación no disponible/);
+  assert.doesNotMatch(screenText(tree), /Sin coincidencia|Posible coincidencia|P2P de Binance/);
+  assert.equal(candidateToggle(tree, 0), undefined);
+
+  const incomplete = setup();
+  await pickValidFile(incomplete);
+  tree = await loadPreview(incomplete, result({ rows: [row(0)], reconciliation: {
+    complete: false,
+    rows: [{ line: 3, candidate_count: 1, candidates: [candidate({ kind: 'binance_p2p' })] }],
+  } }));
+  assert.match(screenText(tree), /Comparación no disponible/);
+  assert.doesNotMatch(screenText(tree), /Sin coincidencia|Posible coincidencia|P2P de Binance/);
+  assert.equal(candidateToggle(tree, 0), undefined);
+});
+
+test('candidate summaries keep the existing 20-row pagination without refetching', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = Array.from({ length: 45 }, (_, index) => row(index));
+  const reconciliation = {
+    complete: true,
+    rows: rows.map((entry, index) => ({
+      line: entry.line,
+      candidate_count: index === 0 ? 2 : 1,
+      candidates: index === 0
+        ? [candidate({ id: '91', kind: 'income' }), candidate({ id: '92', kind: 'expense' })]
+        : [candidate({ id: String(100 + index), kind: index % 2 ? 'expense' : 'income' })],
+    })),
+  };
+  let tree = await loadPreview(ctx, result({ rows, reconciliation }));
+
+  assert.equal(ctx.state.serviceCalls.length, 1, 'candidate rendering never refetches');
+  assert.equal(pageRows(tree).length, 20);
+  assert.match(screenText(tree), /Mostrando 1–20 de 45 filas aceptadas/);
+  assert.match(text(renderedRow(tree, 0)), /Varias coincidencias · 2/);
+  assert.match(text(renderedRow(tree, 0)), /Ver coincidencias/);
+  assert.match(text(renderedRow(tree, 1)), /Posible coincidencia/);
+  assert.doesNotMatch(text(renderedRow(tree, 0)), /31\/01\/2025 10:05/);
+
+  byLabel(tree, 'Página siguiente').props.onPress();
+  tree = render(ctx);
+  assert.equal(pageRows(tree).length, 20);
+  assert.match(screenText(tree), /Mostrando 21–40 de 45 filas aceptadas/);
+  assert.match(text(renderedRow(tree, 0)), /REF-20/);
+  assert.match(text(renderedRow(tree, 19)), /REF-39/);
+  assert.equal(ctx.state.serviceCalls.length, 1);
+});
+
+test('candidate expansion starts collapsed and resets on page change, new preview and session', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = Array.from({ length: 25 }, (_, index) => row(index));
+  const reconciliation = {
+    complete: true,
+    rows: rows.map((entry, index) => ({
+      line: entry.line,
+      candidate_count: 1,
+      candidates: [candidate({ id: String(100 + index), kind: 'income' })],
+    })),
+  };
+  let tree = await loadPreview(ctx, result({ rows, reconciliation }));
+  assert.doesNotMatch(text(renderedRow(tree, 0)), /31\/01\/2025 10:05/);
+
+  tree = toggleCandidates(ctx, tree, 0);
+  assert.match(text(renderedRow(tree, 0)), /31\/01\/2025 10:05/);
+
+  byLabel(tree, 'Página siguiente').props.onPress();
+  tree = render(ctx);
+  assert.equal(pageRows(tree)[0].line, 23);
+  assert.doesNotMatch(text(renderedRow(tree, 0)), /31\/01\/2025 10:05/);
+
+  byLabel(tree, 'Página anterior').props.onPress();
+  tree = render(ctx);
+  assert.equal(pageRows(tree)[0].line, 3);
+  assert.doesNotMatch(text(renderedRow(tree, 0)), /31\/01\/2025 10:05/);
+
+  tree = toggleCandidates(ctx, tree, 0);
+  assert.match(text(renderedRow(tree, 0)), /31\/01\/2025 10:05/);
+  const request = deferred();
+  ctx.state.deferreds.push(request);
+  const pending = button(tree, 'Leer vista previa').props.onPress();
+  request.resolve(result({ rows, reconciliation }));
+  await pending;
+  await tick();
+  tree = render(ctx);
+  assert.doesNotMatch(text(renderedRow(tree, 0)), /31\/01\/2025 10:05/);
+
+  tree = toggleCandidates(ctx, tree, 0);
+  assert.match(text(renderedRow(tree, 0)), /31\/01\/2025 10:05/);
+  ctx.state.auth = { user: { id: 8, authenticated: true }, isLoading: false };
+  tree = render(ctx);
+  tree = render(ctx);
+  assert.equal(flatList(tree).props.data.length, 0);
+  await pickValidFile(ctx);
+  const restored = await loadPreview(ctx, result({ rows, reconciliation }));
+  assert.doesNotMatch(text(renderedRow(restored, 0)), /31\/01\/2025 10:05/);
 });
 
 test('an empty preview and a request error are explicit accessible states', async () => {
@@ -224,7 +515,8 @@ test('an empty preview and a request error are explicit accessible states', asyn
   await tick();
   tree = render(ctx);
   assert.match(screenText(tree), /No se encontraron filas aceptadas/);
-  assert.equal(flatList(tree).props.data.length, 0);
+  assert.equal(pageRows(tree).length, 0);
+  assert.equal(byLabel(tree, 'Página siguiente'), undefined, 'an empty preview has no pagination controls');
 
   const failedRequest = deferred();
   ctx.state.deferreds.push(failedRequest);
@@ -269,59 +561,121 @@ test('canceling aborts the request and a stale response never replaces the new p
   await tick();
   tree = render(ctx);
   assert.match(screenText(tree), /Filas aceptadas/);
-  assert.equal(flatList(tree).props.data.length, 1);
-  assert.match(text(flatList(tree).props.renderItem({ item: flatList(tree).props.data[0], index: 0 })), /Segunda vista/);
+  assert.equal(pageRows(tree).length, 1);
+  assert.match(text(renderedRow(tree, 0)), /Segunda vista/);
 });
 
-test('account, origin and session changes clear the previous preview', async () => {
-  const accountCtx = setup();
-  await pickValidFile(accountCtx);
-  let request = deferred();
-  accountCtx.state.deferreds.push(request);
-  let tree = render(accountCtx);
-  let pending = button(tree, 'Leer vista previa').props.onPress();
-  request.resolve(result({ rows: [row(0)] }));
+test('accepted rows are paginated in stable 20-row pages without losing data', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = Array.from({ length: 45 }, (_, index) => row(index));
+  let tree = await loadPreview(ctx, result({ rows, file: { data_rows: 45, accepted_rows: 45, rejected_rows: 0 } }));
+
+  assert.equal(ctx.state.serviceCalls.length, 1, 'pagination never refetches');
+  assert.equal(pageRows(tree).length, 20);
+  assert.match(screenText(tree), /Página\s+1\s+\/\s+3/);
+  assert.match(screenText(tree), /Mostrando 1–20 de 45 filas aceptadas/);
+  assert.match(text(renderedRow(tree, 0)), /REF-0/);
+  assert.match(text(renderedRow(tree, 19)), /REF-19/);
+  assert.equal(byLabel(tree, 'Página anterior').props.disabled, true);
+  assert.equal(byLabel(tree, 'Página siguiente').props.disabled, false);
+
+  byLabel(tree, 'Página siguiente').props.onPress();
+  tree = render(ctx);
+  assert.equal(pageRows(tree).length, 20);
+  assert.match(screenText(tree), /Página\s+2\s+\/\s+3/);
+  assert.match(screenText(tree), /Mostrando 21–40 de 45 filas aceptadas/);
+  assert.match(text(renderedRow(tree, 0)), /REF-20/);
+  assert.match(text(renderedRow(tree, 19)), /REF-39/);
+  assert.equal(byLabel(tree, 'Página anterior').props.disabled, false);
+  assert.equal(byLabel(tree, 'Página siguiente').props.disabled, false);
+
+  byLabel(tree, 'Página siguiente').props.onPress();
+  tree = render(ctx);
+  assert.equal(pageRows(tree).length, 5);
+  assert.match(screenText(tree), /Página\s+3\s+\/\s+3/);
+  assert.match(screenText(tree), /Mostrando 41–45 de 45 filas aceptadas/);
+  assert.match(text(renderedRow(tree, 0)), /REF-40/);
+  assert.match(text(renderedRow(tree, 4)), /REF-44/);
+  assert.equal(byLabel(tree, 'Página siguiente').props.disabled, true);
+
+  byLabel(tree, 'Página anterior').props.onPress();
+  tree = render(ctx);
+  assert.match(screenText(tree), /Página\s+2\s+\/\s+3/);
+  assert.match(text(renderedRow(tree, 0)), /REF-20/);
+
+  byLabel(tree, 'Página anterior').props.onPress();
+  tree = render(ctx);
+  assert.match(screenText(tree), /Página\s+1\s+\/\s+3/);
+  assert.match(text(renderedRow(tree, 0)), /REF-0/);
+  assert.equal(pageRows(tree).length, 20);
+  assert.equal(ctx.state.serviceCalls.length, 1);
+});
+
+test('a new preview, a new upload and a scope change reset pagination to the first page', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const firstRows = Array.from({ length: 45 }, (_, index) => row(index));
+  let tree = await loadPreview(ctx, result({ rows: firstRows, file: { data_rows: 45, accepted_rows: 45, rejected_rows: 0 } }));
+  byLabel(tree, 'Página siguiente').props.onPress();
+  tree = render(ctx);
+  assert.match(screenText(tree), /Página\s+2\s+\/\s+3/);
+
+  tree = await pickValidFile(ctx);
+  assert.equal(footerOf(tree), undefined, 'a new file selection drops the previous preview');
+  tree = await loadPreview(ctx, result({ rows: firstRows.slice(0, 30) }));
+  assert.match(screenText(tree), /Página\s+1\s+\/\s+2/);
+  assert.match(text(renderedRow(tree, 0)), /REF-0/);
+
+  byLabel(tree, 'Página siguiente').props.onPress();
+  tree = render(ctx);
+  assert.match(screenText(tree), /Página\s+2\s+\/\s+2/);
+
+  const second = deferred();
+  ctx.state.deferreds.push(second);
+  const pending = button(tree, 'Leer vista previa').props.onPress();
+  second.resolve(result({ rows: firstRows.slice(0, 25) }));
   await pending;
   await tick();
-  tree = render(accountCtx);
-  assert.match(screenText(tree), /Filas aceptadas/);
-  accountCtx.harness.setId('43');
-  tree = render(accountCtx);
-  tree = render(accountCtx);
+  tree = render(ctx);
+  assert.match(screenText(tree), /Página\s+1\s+\/\s+2/);
+  assert.match(text(renderedRow(tree, 0)), /REF-0/);
+
+  byLabel(tree, 'Página siguiente').props.onPress();
+  tree = render(ctx);
+  assert.match(screenText(tree), /Página\s+2\s+\/\s+2/);
+
+  ctx.harness.setId('43');
+  tree = render(ctx);
+  tree = render(ctx);
   assert.match(screenText(tree), /Cuenta #43/);
   assert.equal(/Filas aceptadas/.test(screenText(tree)), false);
+  assert.equal(footerOf(tree), undefined);
+
+  await pickValidFile(ctx);
+  const restored = await loadPreview(ctx, result({ rows: firstRows.slice(0, 25) }));
+  assert.match(screenText(restored), /Página\s+1\s+\/\s+2/);
+  byLabel(restored, 'Página siguiente').props.onPress();
+  const paged = render(ctx);
+  assert.match(screenText(paged), /Página\s+2\s+\/\s+2/);
+  ctx.state.auth = { user: { id: 8, authenticated: true }, isLoading: false };
+  render(ctx);
+  const sessionTree = render(ctx);
+  assert.equal(/Filas aceptadas/.test(screenText(sessionTree)), false);
+  assert.equal(footerOf(sessionTree), undefined);
 
   const originCtx = setup();
   await pickValidFile(originCtx);
-  request = deferred();
-  originCtx.state.deferreds.push(request);
-  tree = render(originCtx);
-  pending = button(tree, 'Leer vista previa').props.onPress();
-  request.resolve(result({ rows: [row(0)] }));
-  await pending;
-  await tick();
-  tree = render(originCtx);
-  assert.match(screenText(tree), /Filas aceptadas/);
+  const originRows = Array.from({ length: 25 }, (_, index) => row(index));
+  let originTree = await loadPreview(originCtx, result({ rows: originRows }));
+  byLabel(originTree, 'Página siguiente').props.onPress();
+  originTree = render(originCtx);
+  assert.match(screenText(originTree), /Página\s+2\s+\/\s+2/);
   originCtx.state.origin = 'https://other.invalid/api';
-  tree = render(originCtx);
-  tree = render(originCtx);
-  assert.equal(/Filas aceptadas/.test(screenText(tree)), false);
-
-  const sessionCtx = setup();
-  await pickValidFile(sessionCtx);
-  request = deferred();
-  sessionCtx.state.deferreds.push(request);
-  tree = render(sessionCtx);
-  pending = button(tree, 'Leer vista previa').props.onPress();
-  request.resolve(result({ rows: [row(0)] }));
-  await pending;
-  await tick();
-  tree = render(sessionCtx);
-  assert.match(screenText(tree), /Filas aceptadas/);
-  sessionCtx.state.auth = { user: { id: 8, authenticated: true }, isLoading: false };
-  tree = render(sessionCtx);
-  tree = render(sessionCtx);
-  assert.equal(/Filas aceptadas/.test(screenText(tree)), false);
+  render(originCtx);
+  originTree = render(originCtx);
+  assert.equal(/Filas aceptadas/.test(screenText(originTree)), false);
+  assert.equal(footerOf(originTree), undefined);
 });
 
 test('leaving the screen aborts the in-flight request', async () => {
@@ -349,20 +703,34 @@ test('missing session blocks the picker and an invalid origin shows an actionabl
   assert.equal(button(tree, 'Seleccionar archivo CSV').props.disabled, true);
 });
 
-test('a plain-HTTP configured server keeps the picker and preview usable with a non-blocking warning', async () => {
+test('a plain-HTTP configured server keeps the picker and preview usable with no connection warning', async () => {
   const ctx = setup({ origin: 'http://192.168.1.5:8000/api' });
   let tree = render(ctx);
   assert.doesNotMatch(screenText(tree), /requiere HTTPS/i);
-  assert.match(screenText(tree), /HTTP/);
-  assert.match(screenText(tree), /sin cifrar/i);
-  assert.match(screenText(tree), /token/i);
-  assert.equal(alertNodes(tree).length, 0, 'the warning must not block or present as an error');
+  assert.doesNotMatch(screenText(tree), /sin cifrar|no está cifrada|Aviso:/i);
+  assert.equal(alertNodes(tree).length, 0);
   const picker = button(tree, 'Seleccionar archivo CSV');
   assert.ok(picker);
   assert.equal(picker.props.disabled, false);
 
   tree = await pickValidFile(ctx);
   assert.ok(alertNodes(tree).length === 0);
+  tree = await loadPreview(ctx, result({ rows: [row(0)], file: { data_rows: 1, accepted_rows: 1, rejected_rows: 0 } }));
+  assert.match(screenText(tree), /Filas aceptadas/);
+  assert.doesNotMatch(screenText(tree), /sin cifrar|no está cifrada/i);
+});
+
+test('no build shows a connection warning or connection diagnostics', async () => {
+  for (const origin of ['http://192.168.1.5:8000/api', SYNTHETIC_ORIGIN]) {
+    for (const isDev of [true, false]) {
+      const ctx = setup({ origin, syntheticOrigin: isDev ? origin : null, isDev });
+      const tree = render(ctx);
+      const screen = screenText(tree);
+      assert.doesNotMatch(screen, /Comprobar conexión|Diagnóstico de conexión|Servidor configurado|sin cifrar|no está cifrada/i, `no connection UI for ${origin} dev=${isDev}`);
+      for (const label of ['Comprobar conexión']) assert.equal(button(tree, label), undefined);
+      assert.equal(byLabel(tree, 'Comprobar si el servidor configurado recibe una petición sin sesión ni archivo'), undefined);
+    }
+  }
 });
 
 test('a demo HTTP config keeps the regular picker and exposes the synthetic action separately', async () => {
@@ -379,10 +747,11 @@ test('a demo HTTP config keeps the regular picker and exposes the synthetic acti
   assert.equal(alertNodes(tree).length, 0);
 });
 
-test('the preview screen has no logging, storage, telemetry or ledger path', () => {
+test('the preview screen has no logging, storage, telemetry, ledger or connection-diagnostic path', () => {
   const source = fs.readFileSync(path.join(root, 'app/accounts/bancamiga/preview/[id].tsx'), 'utf8');
   assert.equal(/console\.|AsyncStorage|SecureStore|localStorage|sessionStorage|telemetry/.test(source), false);
   assert.equal(/transactionService|ENDPOINTS\.TRANSACTIONS|\/transactions|classification|dedup/i.test(source), false);
+  assert.equal(/Probe|probe|insecureTransport|sin cifrar|Diagnóstico de conexión|Servidor configurado/.test(source), false);
 });
 
 const SYNTHETIC_ORIGIN = 'http://100.64.5.7:8000/api';
@@ -418,7 +787,8 @@ test('a demo HTTP origin exposes the explicit synthetic action without opening t
   await tick();
   tree = render(ctx);
   assert.match(screenText(tree), /Filas aceptadas/);
-  assert.equal(flatList(tree).props.data.length, 1);
+  assert.equal(pageRows(tree).length, 1);
+  assert.match(screenText(tree), /Página\s+1\s+\/\s+1/);
 });
 
 test('a demo config clears stale selections and previews on account, origin and session changes', async () => {
