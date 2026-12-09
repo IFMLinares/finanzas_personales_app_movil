@@ -327,3 +327,17 @@ test('the service never logs or persists the CSV, response or session', () => {
   assert.equal(/console\./.test(source), false);
   assert.equal(/setItemAsync|AsyncStorage|localStorage|sessionStorage/.test(source), false);
 });
+
+test('the additive statement digest is exposed exactly and older or malformed payloads stay null', async () => {
+  const digest = 'a'.repeat(64);
+  const present = harness({ responses: [{ status: 200, payload: payload({ statement_sha256: digest }) }] });
+  assert.equal((await present.service.fetchBancamigaPreview(scope(), nativePick())).statementSha256, digest);
+
+  const older = harness({ responses: [{ status: 200, payload: payload() }] });
+  assert.equal((await older.service.fetchBancamigaPreview(scope(), nativePick())).statementSha256, null);
+
+  for (const statement_sha256 of ['A'.repeat(64), 'a'.repeat(63), '', null, 42]) {
+    const malformed = harness({ responses: [{ status: 200, payload: payload({ statement_sha256 }) }] });
+    assert.equal((await malformed.service.fetchBancamigaPreview(scope(), nativePick())).statementSha256, null, String(statement_sha256));
+  }
+});

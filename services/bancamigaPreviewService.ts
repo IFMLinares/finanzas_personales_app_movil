@@ -26,6 +26,7 @@ const DECIMAL = /^\d+(?:\.\d+)?$/;
 const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const CANDIDATE_KINDS = new Set(['binance_p2p', 'transfer', 'income', 'expense']);
+const STATEMENT_SHA256 = /^[0-9a-f]{64}$/;
 const FILE_NAME = /[\u0000-\u001f\u007f]/g;
 
 export type BancamigaPreviewErrorCode =
@@ -110,6 +111,8 @@ export interface BancamigaReconciliation {
 }
 
 export interface BancamigaPreviewResult {
+  // Additive: older servers did not return a digest and those previews stay read-only.
+  statementSha256: string | null;
   account: { id: string; name: string; currency: string };
   file: {
     name: string;
@@ -453,7 +456,10 @@ function parsePreview(value: unknown, requestedAccountId: string): BancamigaPrev
     if (!parsed) fail('invalid_response', 'El servidor devolvió una vista previa no válida.');
     rows.push(parsed);
   }
+  const statementSha256 = typeof value.statement_sha256 === 'string' && STATEMENT_SHA256.test(value.statement_sha256)
+    ? value.statement_sha256 : null;
   return {
+    statementSha256,
     account: { id: requestedAccountId, name: accountName, currency },
     file: { name: fileName, size: fileSize, encoding, data_rows: dataRows, accepted_rows: acceptedRows, rejected_rows: rejectedRows, truncated },
     rows,
@@ -551,6 +557,12 @@ async function sendBancamigaPreview(
     options.signal?.removeEventListener('abort', abort);
   }
 }
+
+// Shared verbatim by the confirmation write path so both requests enforce the same origin,
+// session and file policy.
+export const readBancamigaSessionToken = readSessionToken;
+export const prepareBancamigaFile = prepareFile;
+export const checkBancamigaScope = checkScope;
 
 function syntheticBytes(): Uint8Array {
   const bytes = new Uint8Array(SYNTHETIC_STATEMENT.length);

@@ -10,7 +10,7 @@ Isolated Expo 58 worktree. Backend authoritative contract and both-order evidenc
 
 ## Tasks
 
-- T0 [S1–S4] — Preserve tested read-only Bancamiga local-main UI as an exact isolated baseline. Commit: pending.
+- T0 [S1–S4] — Preserve tested read-only local-main UI as isolated baseline (byte parity except one EOF blank line, 57 tests passed). Commit: `1d4e0d5`.
 - T1 [S1,S2,S4] — Mobile bank selection and explicit confirmed creation/link requests. Commit: pending.
 - T2 [S3,S4] — Mobile Binance review for explicit bank-first income conversion, using the authoritative zero-bank-delta plan. Commit: pending.
 
