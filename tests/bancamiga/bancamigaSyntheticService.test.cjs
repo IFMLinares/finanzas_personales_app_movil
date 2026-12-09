@@ -148,15 +148,32 @@ test('the synthetic getter reads the inline Expo variable and the active base', 
   assert.equal(otherBase.service.getBancamigaSyntheticPreviewOrigin(), null);
 });
 
-test('the real-file preview refuses an opted-in synthetic HTTP origin before any file or HTTP work', async () => {
-  const h = harness({ isDev: true, envOrigin: SYNTHETIC_ORIGIN });
+test('the real-file preview accepts the exact configured HTTP server even when it is the demo origin', async () => {
+  const h = harness({
+    isDev: true,
+    envOrigin: SYNTHETIC_ORIGIN,
+    responses: [{ status: 200, payload: payload({ account: { id: 42, name: 'Bancamiga VES', currency: 'VES' } }) }],
+  });
+  const result = await h.service.fetchBancamigaPreview(scope(), nativePick());
+
+  assert.equal(h.fetchCalls.length, 1);
+  const { url, init } = h.fetchCalls[0];
+  assert.equal(url, `${SYNTHETIC_ORIGIN}/bank-import/accounts/42/bancamiga/preview/`, 'the normal preview keeps its account route');
+  assert.equal(init.redirect, 'error');
+  assert.equal(init.headers.Authorization, 'Bearer token-a');
+  assert.equal('credentials' in init, false);
+  assert.equal(init.body.parts[0].name, 'file');
+  assert.equal(init.body.parts[0].value.uri, nativePick().uri);
+  assert.deepEqual(h.storageGets, ['accessToken', 'accessToken']);
+  assert.deepEqual(h.fileConstructions, [nativePick().uri]);
+  assert.equal(result.account.id, '42');
+
+  const otherScope = harness({ isDev: true, envOrigin: SYNTHETIC_ORIGIN });
   await assert.rejects(
-    () => h.service.fetchBancamigaPreview(scope(), nativePick()),
+    () => otherScope.service.fetchBancamigaPreview(scope({ serverUrl: 'http://100.64.5.8:8000/api' }), nativePick()),
     error => error.code === 'invalid_origin',
   );
-  assert.equal(h.fetchCalls.length, 0);
-  assert.deepEqual(h.fileConstructions, []);
-  assert.deepEqual(h.storageGets, []);
+  assert.equal(otherScope.fetchCalls.length, 0, 'a different origin is never accepted for the normal preview');
 });
 
 test('the synthetic preview posts to the fixed dev route without credentials or caller identifiers', async () => {

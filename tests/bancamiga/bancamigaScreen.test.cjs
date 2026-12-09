@@ -336,7 +336,7 @@ test('leaving the screen aborts the in-flight request', async () => {
   assert.equal(ctx.state.serviceCalls[0].options.signal.aborted, true);
 });
 
-test('missing session and insecure origin block the picker with accessible guidance', async () => {
+test('missing session blocks the picker and an invalid origin shows an actionable message without claiming HTTPS is required', async () => {
   const noSession = setup({ user: null });
   let tree = render(noSession);
   assert.match(screenText(tree), /Inicia sesión/);
@@ -344,8 +344,39 @@ test('missing session and insecure origin block the picker with accessible guida
 
   const insecure = setup({ origin: null });
   tree = render(insecure);
-  assert.match(screenText(tree), /HTTPS/);
+  assert.match(screenText(tree), /dirección del servidor/i);
+  assert.doesNotMatch(screenText(tree), /requiere HTTPS/i);
   assert.equal(button(tree, 'Seleccionar archivo CSV').props.disabled, true);
+});
+
+test('a plain-HTTP configured server keeps the picker and preview usable with a non-blocking warning', async () => {
+  const ctx = setup({ origin: 'http://192.168.1.5:8000/api' });
+  let tree = render(ctx);
+  assert.doesNotMatch(screenText(tree), /requiere HTTPS/i);
+  assert.match(screenText(tree), /HTTP/);
+  assert.match(screenText(tree), /sin cifrar/i);
+  assert.match(screenText(tree), /token/i);
+  assert.equal(alertNodes(tree).length, 0, 'the warning must not block or present as an error');
+  const picker = button(tree, 'Seleccionar archivo CSV');
+  assert.ok(picker);
+  assert.equal(picker.props.disabled, false);
+
+  tree = await pickValidFile(ctx);
+  assert.ok(alertNodes(tree).length === 0);
+});
+
+test('a demo HTTP config keeps the regular picker and exposes the synthetic action separately', async () => {
+  const ctx = setup({ origin: SYNTHETIC_ORIGIN, syntheticOrigin: SYNTHETIC_ORIGIN });
+  let tree = render(ctx);
+  const picker = button(tree, 'Seleccionar archivo CSV');
+  assert.ok(picker, 'the regular picker is still available with a demo config');
+  assert.equal(picker.props.disabled, false);
+  const synthetic = button(tree, 'Probar con CSV sintético');
+  assert.ok(synthetic, 'the credential-free synthetic action stays explicitly available');
+  assert.equal(synthetic.props.disabled, false);
+  assert.match(screenText(tree), /sin tu sesión|sin credenciales/i);
+  assert.doesNotMatch(screenText(tree), /requiere HTTPS/i);
+  assert.equal(alertNodes(tree).length, 0);
 });
 
 test('the preview screen has no logging, storage, telemetry or ledger path', () => {
@@ -356,11 +387,11 @@ test('the preview screen has no logging, storage, telemetry or ledger path', () 
 
 const SYNTHETIC_ORIGIN = 'http://100.64.5.7:8000/api';
 
-test('synthetic-only development mode exposes the explicit demo action and never opens the picker', async () => {
-  const ctx = setup({ origin: null, syntheticOrigin: SYNTHETIC_ORIGIN });
+test('a demo HTTP origin exposes the explicit synthetic action without opening the picker', async () => {
+  const ctx = setup({ origin: SYNTHETIC_ORIGIN, syntheticOrigin: SYNTHETIC_ORIGIN });
   let tree = render(ctx);
   assert.match(screenText(tree), /prueba sintética/i);
-  assert.equal(button(tree, 'Seleccionar archivo CSV'), undefined);
+  assert.ok(button(tree, 'Seleccionar archivo CSV'), 'the regular picker remains available');
   assert.equal(alertNodes(tree).length, 0);
 
   const synthetic = button(tree, 'Probar con CSV sintético');
@@ -390,21 +421,22 @@ test('synthetic-only development mode exposes the explicit demo action and never
   assert.equal(flatList(tree).props.data.length, 1);
 });
 
-test('synthetic-only mode clears stale selections and previews on account, origin and session changes', async () => {
-  const regular = setup();
+test('a demo config clears stale selections and previews on account, origin and session changes', async () => {
+  const regular = setup({ origin: SYNTHETIC_ORIGIN, syntheticOrigin: SYNTHETIC_ORIGIN });
   let tree = await pickValidFile(regular);
   assert.match(screenText(tree), /Archivo seleccionado/);
 
   regular.state.origin = null;
-  regular.state.syntheticOrigin = SYNTHETIC_ORIGIN;
+  regular.state.syntheticOrigin = null;
   tree = render(regular);
   tree = render(regular);
-  assert.equal(button(tree, 'Seleccionar archivo CSV'), undefined);
+  assert.match(screenText(tree), /dirección del servidor/i);
+  assert.equal(button(tree, 'Seleccionar archivo CSV').props.disabled, true);
   assert.equal(/Archivo seleccionado/.test(screenText(tree)), false);
-  assert.ok(button(tree, 'Probar con CSV sintético'));
+  assert.equal(button(tree, 'Probar con CSV sintético'), undefined);
   assert.equal(regular.state.serviceCalls.length, 0);
 
-  const ctx = setup({ origin: null, syntheticOrigin: SYNTHETIC_ORIGIN });
+  const ctx = setup({ origin: SYNTHETIC_ORIGIN, syntheticOrigin: SYNTHETIC_ORIGIN });
   let request = deferred();
   ctx.state.deferreds.push(request);
   tree = render(ctx);
@@ -420,7 +452,6 @@ test('synthetic-only mode clears stale selections and previews on account, origi
   tree = render(ctx);
   assert.equal(/Filas aceptadas/.test(screenText(tree)), false);
 
-  ctx.state.auth = { user: { id: 8, authenticated: true }, isLoading: false };
   request = deferred();
   ctx.state.deferreds.push(request);
   tree = render(ctx);
@@ -431,19 +462,22 @@ test('synthetic-only mode clears stale selections and previews on account, origi
   tree = render(ctx);
   assert.match(screenText(tree), /Filas aceptadas/);
 
-  ctx.state.syntheticOrigin = 'http://100.64.5.9:8000/api';
+  ctx.state.origin = 'https://other.invalid/api';
+  ctx.state.syntheticOrigin = null;
   tree = render(ctx);
   tree = render(ctx);
   assert.equal(/Filas aceptadas/.test(screenText(tree)), false);
+  assert.equal(button(tree, 'Probar con CSV sintético'), undefined);
   assert.equal(ctx.state.pickerCalls.length, 0);
 
-  const noSession = setup({ origin: null, syntheticOrigin: SYNTHETIC_ORIGIN, user: null });
+  const noSession = setup({ origin: SYNTHETIC_ORIGIN, syntheticOrigin: SYNTHETIC_ORIGIN, user: null });
   tree = render(noSession);
   assert.match(screenText(tree), /Inicia sesión/);
   assert.equal(button(tree, 'Probar con CSV sintético').props.disabled, true);
+  assert.equal(button(tree, 'Seleccionar archivo CSV').props.disabled, true);
 });
 
-test('an HTTPS or loopback origin keeps the original picker screen without the synthetic action', async () => {
+test('an HTTPS or loopback origin keeps the picker and hides the synthetic action unless it matches the same origin', async () => {
   const ctx = setup({ syntheticOrigin: SYNTHETIC_ORIGIN });
   let tree = render(ctx);
   assert.ok(button(tree, 'Seleccionar archivo CSV'));

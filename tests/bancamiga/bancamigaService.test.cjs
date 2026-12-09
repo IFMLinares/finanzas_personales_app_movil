@@ -83,20 +83,85 @@ function harness(options = {}) {
   return { service, fetchCalls, fileConstructions, storageGets, storageSets };
 }
 
-test('origin accepts HTTPS and only the explicit development loopback exception', () => {
+test('origin accepts HTTPS and HTTP only for the exact configured server and still rejects unsafe forms', () => {
   const { service } = harness();
-  assert.equal(service.resolveBancamigaPreviewOrigin('https://api.example.com/api', false), 'https://api.example.com/api');
-  assert.equal(service.resolveBancamigaPreviewOrigin('https://api.example.com', false), 'https://api.example.com');
-  assert.equal(service.resolveBancamigaPreviewOrigin('http://localhost:8000/api', false), null);
-  assert.equal(service.resolveBancamigaPreviewOrigin('http://localhost:8000/api', true), 'http://localhost:8000/api');
-  assert.equal(service.resolveBancamigaPreviewOrigin('http://127.0.0.1:8000/api', true), 'http://127.0.0.1:8000/api');
-  assert.equal(service.resolveBancamigaPreviewOrigin('http://10.0.2.2:8000/api', true), 'http://10.0.2.2:8000/api');
-  assert.equal(service.resolveBancamigaPreviewOrigin('http://192.168.1.5:8000/api', true), null);
-  assert.equal(service.resolveBancamigaPreviewOrigin('https://user:secret@api.example.com/api', false), null);
-  assert.equal(service.resolveBancamigaPreviewOrigin('https://api.example.com/api?target=other', false), null);
-  assert.equal(service.resolveBancamigaPreviewOrigin('https://api.example.com/api#fragment', false), null);
-  assert.equal(service.resolveBancamigaPreviewOrigin('ftp://api.example.com/api', false), null);
-  assert.equal(service.resolveBancamigaPreviewOrigin('not a url', false), null);
+  const resolve = service.resolveBancamigaPreviewOrigin;
+  assert.equal(resolve('https://api.example.com/api', false), 'https://api.example.com/api');
+  assert.equal(resolve('https://api.example.com', false), 'https://api.example.com');
+  assert.equal(resolve('http://192.168.1.5:8000/api', false), 'http://192.168.1.5:8000/api', 'a LAN server over HTTP is allowed outside development');
+  assert.equal(resolve('http://144.91.101.243:8000/api', false), 'http://144.91.101.243:8000/api', 'a configured server without a domain is allowed outside development');
+  assert.equal(resolve('http://localhost:8000/api', false), 'http://localhost:8000/api');
+  assert.equal(resolve('http://10.0.2.2:8000/api', true), 'http://10.0.2.2:8000/api');
+  assert.equal(resolve('http://192.168.1.5:8000/api/', false), 'http://192.168.1.5:8000/api', 'trailing slashes normalize');
+  assert.equal(resolve('https://user:secret@api.example.com/api', false), null);
+  assert.equal(resolve('http://user:secret@192.168.1.5:8000/api', false), null);
+  assert.equal(resolve('https://api.example.com/api?target=other', false), null);
+  assert.equal(resolve('http://192.168.1.5:8000/api?target=other', false), null);
+  assert.equal(resolve('https://api.example.com/api#fragment', false), null);
+  assert.equal(resolve('http://192.168.1.5:8000/api#fragment', false), null);
+  assert.equal(resolve('ftp://api.example.com/api', false), null);
+  assert.equal(resolve('file:///etc/passwd', false), null);
+  assert.equal(resolve('javascript:alert(1)', false), null);
+  assert.equal(resolve('not a url', false), null);
+  assert.equal(resolve('http://', false), null);
+  assert.equal(resolve('', false), null);
+  assert.equal(resolve(undefined, false), null);
+  assert.equal(resolve(42, false), null);
+});
+
+test('a configured non-loopback HTTP server outside development sends the normal authenticated preview', async () => {
+  const origin = 'http://192.168.1.5:8000/api';
+  const h = harness({ baseUrl: origin, isDev: false });
+  const result = await h.service.fetchBancamigaPreview(
+    { accountId: '42', userId: '7', serverUrl: origin },
+    nativePick(),
+  );
+
+  assert.equal(h.fetchCalls.length, 1, 'exactly one request and no retry');
+  const { url, init } = h.fetchCalls[0];
+  assert.equal(url, `${origin}/bank-import/accounts/42/bancamiga/preview/`);
+  assert.equal(init.method, 'POST');
+  assert.equal(init.redirect, 'error');
+  assert.equal(init.headers.Authorization, 'Bearer token-a');
+  assert.equal(init.headers.Accept, 'application/json');
+  assert.equal(init.headers['Content-Type'], undefined);
+  assert.equal('credentials' in init, false, 'the normal HTTP upload keeps its default cookie behavior');
+  assert.equal(init.body.parts.length, 1);
+  assert.equal(init.body.parts[0].name, 'file');
+  assert.equal(init.body.parts[0].value.uri, nativePick().uri);
+  assert.deepEqual(h.storageGets, ['accessToken', 'accessToken']);
+  assert.deepEqual(h.storageSets, []);
+  assert.deepEqual(h.fileConstructions, [nativePick().uri]);
+  assert.equal(result.account.id, '42');
+});
+
+test('the HTTP normal origin still pins the exact configured server before any file work', async () => {
+  const configured = 'http://192.168.1.5:8000/api';
+  const otherServer = harness({ baseUrl: 'http://192.168.1.6:8000/api', isDev: false });
+  await assert.rejects(
+    () => otherServer.service.fetchBancamigaPreview({ accountId: '42', userId: '7', serverUrl: configured }, nativePick()),
+    error => error.code === 'invalid_origin',
+  );
+  assert.equal(otherServer.fetchCalls.length, 0);
+  assert.deepEqual(otherServer.fileConstructions, []);
+
+  const unsafeForms = [
+    'http://user:secret@192.168.1.5:8000/api',
+    'http://192.168.1.5:8000/api?target=other',
+    'http://192.168.1.5:8000/api#fragment',
+    'ftp://192.168.1.5:8000/api',
+    'not a url',
+  ];
+  for (const baseUrl of unsafeForms) {
+    const h = harness({ baseUrl, isDev: false });
+    await assert.rejects(
+      () => h.service.fetchBancamigaPreview({ accountId: '42', userId: '7', serverUrl: baseUrl }, nativePick()),
+      error => error.code === 'invalid_origin',
+      `${baseUrl} must be rejected`,
+    );
+    assert.equal(h.fetchCalls.length, 0);
+    assert.deepEqual(h.fileConstructions, []);
+  }
 });
 
 test('native preview sends exactly one authenticated file part to the pinned preview endpoint', async () => {
@@ -146,9 +211,9 @@ test('invalid scope, origin, account, user and session fail closed before any re
     await assert.rejects(() => h.service.fetchBancamigaPreview(requestScope, nativePick()), error => error.code === 'session' || error.code === 'invalid_scope' || error.code === 'invalid_origin');
     assert.equal(h.fetchCalls.length, 0);
   }
-  const http = harness({ baseUrl: 'http://offline.invalid/api', isDev: false });
-  await assert.rejects(() => http.service.fetchBancamigaPreview(scope({ serverUrl: 'http://offline.invalid/api' }), nativePick()), error => error.code === 'invalid_origin');
-  assert.equal(http.fetchCalls.length, 0);
+  const otherProtocol = harness({ baseUrl: 'ftp://offline.invalid/api', isDev: false });
+  await assert.rejects(() => otherProtocol.service.fetchBancamigaPreview(scope({ serverUrl: 'ftp://offline.invalid/api' }), nativePick()), error => error.code === 'invalid_origin');
+  assert.equal(otherProtocol.fetchCalls.length, 0);
 });
 
 test('file validation rejects empty, oversized, non-CSV and unreadable files before upload', async () => {

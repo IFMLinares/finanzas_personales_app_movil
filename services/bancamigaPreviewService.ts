@@ -7,7 +7,6 @@ export const BANCAMIGA_PREVIEW_MAX_ROWS = 5000;
 export const BANCAMIGA_PREVIEW_MAX_ISSUES = 200;
 
 const REQUEST_TIMEOUT_MS = 20_000;
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '10.0.2.2']);
 const SYNTHETIC_FILE_NAME = 'extracto-sintetico.csv';
 // Fixed development sandbox route: it never carries a real account or user id.
 const SYNTHETIC_PREVIEW_PATH = '/dev/bancamiga/synthetic-preview/';
@@ -129,16 +128,13 @@ const FILE_EMPTY = 'El archivo está vacío.';
 const FILE_NAME_ERROR = 'Selecciona un archivo con extensión .csv.';
 const FILE_UNREADABLE = 'No se pudo leer el archivo seleccionado.';
 
-export function resolveBancamigaPreviewOrigin(configured: unknown, isDev: boolean): string | null {
+export function resolveBancamigaPreviewOrigin(configured: unknown): string | null {
   if (typeof configured !== 'string' || !configured) return null;
   try {
     const url = new URL(configured);
     if (url.username || url.password || url.search || url.hash) return null;
-    if (url.protocol === 'https:') return url.href.replace(/\/+$/, '');
-    if (url.protocol === 'http:' && isDev && LOOPBACK_HOSTS.has(url.hostname)) {
-      return url.href.replace(/\/+$/, '');
-    }
-    return null;
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    return url.href.replace(/\/+$/, '');
   } catch {
     return null;
   }
@@ -146,8 +142,7 @@ export function resolveBancamigaPreviewOrigin(configured: unknown, isDev: boolea
 
 export function getBancamigaPreviewOrigin(): string | null {
   const configured = apiClient.defaults?.baseURL ?? API_BASE_URL;
-  const isDev = (globalThis as { __DEV__?: unknown }).__DEV__ === true;
-  return resolveBancamigaPreviewOrigin(configured, isDev);
+  return resolveBancamigaPreviewOrigin(configured);
 }
 
 const CANONICAL_IPV4_OCTET = /^(?:0|[1-9]\d{0,2})$/;
@@ -254,14 +249,14 @@ async function readSessionToken(): Promise<string> {
   }
 }
 
-function checkScope(scope: BancamigaPreviewScope, isDev: boolean): string {
+function checkScope(scope: BancamigaPreviewScope): string {
   if (!scope || !POSITIVE_ID.test(scope.accountId) || !POSITIVE_ID.test(scope.userId)) {
     fail('invalid_scope', 'El alcance de la cuenta no es válido.');
   }
   const configured = apiClient.defaults?.baseURL ?? API_BASE_URL;
-  const current = resolveBancamigaPreviewOrigin(configured, isDev);
+  const current = resolveBancamigaPreviewOrigin(configured);
   if (!current || current !== scope.serverUrl) {
-    fail('invalid_origin', 'La dirección del servidor no es segura. Se requiere HTTPS.');
+    fail('invalid_origin', 'La dirección del servidor configurada no es válida. No se enviará el archivo.');
   }
   return current;
 }
@@ -525,8 +520,7 @@ export async function fetchBancamigaPreview(
   pick: BancamigaPickedFile,
   options: { signal?: AbortSignal } = {},
 ): Promise<BancamigaPreviewResult> {
-  const isDev = (globalThis as { __DEV__?: unknown }).__DEV__ === true;
-  const origin = checkScope(scope, isDev);
+  const origin = checkScope(scope);
   return sendBancamigaPreview(
     scope,
     origin,
@@ -536,6 +530,6 @@ export async function fetchBancamigaPreview(
       const prepared = await prepareFile(pick);
       return { name: 'file', value: prepared.entry, filename: prepared.name };
     },
-    () => { checkScope(scope, isDev); },
+    () => { checkScope(scope); },
   );
 }

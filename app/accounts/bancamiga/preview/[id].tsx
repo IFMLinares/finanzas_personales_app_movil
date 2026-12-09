@@ -59,7 +59,8 @@ export default function BancamigaPreviewScreen() {
   const userId = !authLoading && user?.authenticated === true && user?.id !== undefined ? String(user.id) : '';
   const origin = getBancamigaPreviewOrigin();
   const syntheticOrigin = getBancamigaSyntheticPreviewOrigin();
-  const syntheticOnly = !origin && !!syntheticOrigin;
+  const syntheticAvailable = !!syntheticOrigin && syntheticOrigin === origin;
+  const insecureTransport = !!origin && origin.startsWith('http://');
   const [account, setAccount] = useState<{ name: string; currency: string } | null>(null);
   const [picked, setPicked] = useState<BancamigaPickedFile | null>(null);
   const [preview, setPreview] = useState<BancamigaPreviewResult | null>(null);
@@ -109,10 +110,10 @@ export default function BancamigaPreviewScreen() {
     ? 'Inicia sesión para leer un archivo Bancamiga.'
     : !accountValid
       ? 'El identificador de cuenta no es válido.'
-      : !origin && !syntheticOnly
-        ? 'La conexión requiere HTTPS. No se enviará el archivo.'
+      : !origin
+        ? 'La dirección del servidor configurada no es válida o no está disponible. Revisa la configuración de la app. No se enviará el archivo.'
         : '';
-  const canUse = !blocked && !!userId && accountValid && (!!origin || syntheticOnly);
+  const canUse = !blocked && !!userId && accountValid && !!origin;
 
   const handlePick = useCallback(async () => {
     if (!canUse || picking || loading) return;
@@ -186,7 +187,7 @@ export default function BancamigaPreviewScreen() {
   }, [picked, loading, canUse, origin, accountId, userId]);
 
   const handleSyntheticPreview = useCallback(async () => {
-    if (!syntheticOnly || !syntheticOrigin || loading || !canUse) return;
+    if (!syntheticAvailable || !syntheticOrigin || loading || !canUse) return;
     const current = generation.current + 1;
     generation.current = current;
     requestAbort.current?.abort();
@@ -219,7 +220,7 @@ export default function BancamigaPreviewScreen() {
         requestAbort.current = null;
       }
     }
-  }, [syntheticOnly, syntheticOrigin, loading, canUse, accountId, userId]);
+  }, [syntheticAvailable, syntheticOrigin, loading, canUse, accountId, userId]);
 
   const handleCancel = useCallback(() => {
     generation.current += 1;
@@ -256,19 +257,23 @@ export default function BancamigaPreviewScreen() {
     {!!error && <Typography accessibilityRole="alert" className="text-red-400 mb-4">{error}</Typography>}
     {!!notice && <Typography accessibilityLiveRegion="polite" className="text-ink-secondary mb-4">{notice}</Typography>}
 
-    {syntheticOnly && <Typography className="text-ink-secondary mb-6">
-      Modo de prueba sintética: se enviará un extracto de ejemplo incluido en la app, nunca un archivo real. No se habilita HTTP en producción.
+    {insecureTransport && <Typography accessibilityLiveRegion="polite" className="text-amber-300 mb-6">
+      Aviso: la conexión con el servidor no está cifrada (HTTP). Si envías tu extracto real, el archivo y tu token de sesión viajarán sin cifrar; continúa solo en una red de confianza.
+    </Typography>}
+
+    {syntheticAvailable && <Typography className="text-ink-secondary mb-6">
+      Prueba sintética opcional: envía un extracto de ejemplo incluido en la app, sin tu sesión ni credenciales. No usa tu archivo real.
     </Typography>}
 
     <View className="gap-4 mb-6">
-      {!syntheticOnly && <Button title="Seleccionar archivo CSV" accessibilityRole="button" accessibilityLabel={`Seleccionar archivo CSV para la cuenta ${accountId}`}
-        variant="outline" onPress={handlePick} disabled={!canUse || loading || picking} loading={picking} />}
-      {!syntheticOnly && picked && <Typography className="text-ink-secondary">{`Archivo seleccionado: ${picked.name} (${formatFileSize(picked.size)})`}</Typography>}
-      {!syntheticOnly && !picked && <Typography className="text-ink-tertiary">No hay ningún archivo seleccionado.</Typography>}
-      {syntheticOnly && <Button title="Probar con CSV sintético" accessibilityRole="button" accessibilityLabel="Probar la vista previa con el extracto sintético incluido"
-        onPress={handleSyntheticPreview} disabled={!canUse || loading} loading={loading && !picking} />}
-      {!syntheticOnly && <Button title="Leer vista previa" accessibilityRole="button" accessibilityLabel="Leer la vista previa del archivo seleccionado"
-        onPress={handlePreview} disabled={!picked || !canUse || loading} loading={loading && !picking} />}
+      <Button title="Seleccionar archivo CSV" accessibilityRole="button" accessibilityLabel={`Seleccionar archivo CSV para la cuenta ${accountId}`}
+        variant="outline" onPress={handlePick} disabled={!canUse || loading || picking} loading={picking} />
+      {picked && <Typography className="text-ink-secondary">{`Archivo seleccionado: ${picked.name} (${formatFileSize(picked.size)})`}</Typography>}
+      {!picked && <Typography className="text-ink-tertiary">No hay ningún archivo seleccionado.</Typography>}
+      <Button title="Leer vista previa" accessibilityRole="button" accessibilityLabel="Leer la vista previa del archivo seleccionado"
+        onPress={handlePreview} disabled={!picked || !canUse || loading} loading={loading && !picking} />
+      {syntheticAvailable && <Button title="Probar con CSV sintético" accessibilityRole="button" accessibilityLabel="Probar la vista previa con el extracto sintético incluido, sin credenciales"
+        variant="outline" onPress={handleSyntheticPreview} disabled={!canUse || loading} />}
       {loading && <Button title="Cancelar vista previa" accessibilityRole="button" accessibilityLabel="Cancelar la vista previa en curso"
         variant="outline" onPress={handleCancel} />}
     </View>
