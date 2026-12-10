@@ -8,10 +8,13 @@ import {
 } from '@/services/bancamigaPreviewService';
 import {
   BANCAMIGA_CONFIRM_MAX_DECISIONS,
+  BANCAMIGA_CONFIRM_MAX_TITLE,
   countBancamigaNotes,
+  countBancamigaTitle,
   isBancamigaStatementSha256,
   normalizeBancamigaNotes,
   type BancamigaDecision,
+  type BancamigaNewDecision,
 } from '@/utils/bancamigaConfirmation';
 
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -45,6 +48,7 @@ export type BancamigaConfirmationErrorCode =
   | 'invalid_category'
   | 'invalid_category_type'
   | 'invalid_notes'
+  | 'invalid_title'
   | 'invalid_amount'
   | 'transaction_not_linkable'
   | 'transaction_already_confirmed'
@@ -100,6 +104,24 @@ function hasOnlyKeys(value: UnknownRecord, keys: readonly string[]): boolean {
   return Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 }
 
+function hasOnlyAllowedKeys(
+  value: UnknownRecord,
+  required: readonly string[],
+  allowed: readonly string[],
+): boolean {
+  return required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => allowed.includes(key));
+}
+
+function normalizeDecisionTitle(value: unknown): string {
+  if (typeof value !== 'string') fail('invalid_title', 'El concepto no es válido.');
+  const trimmed = value.trim();
+  if (!trimmed) fail('invalid_title', 'El concepto no puede quedar vacío.');
+  if (countBancamigaTitle(trimmed) > BANCAMIGA_CONFIRM_MAX_TITLE) {
+    fail('invalid_title', `El concepto admite como máximo ${BANCAMIGA_CONFIRM_MAX_TITLE} caracteres.`);
+  }
+  return trimmed;
+}
+
 function normalizeDecisions(value: unknown): BancamigaDecision[] {
   if (!Array.isArray(value) || value.length < 1) fail('invalid_decisions', 'La lista de decisiones no es válida.');
   if (value.length > BANCAMIGA_CONFIRM_MAX_DECISIONS) {
@@ -117,20 +139,23 @@ function normalizeDecisions(value: unknown): BancamigaDecision[] {
     if (raw.action === 'pending' && hasOnlyKeys(raw, ['line', 'action'])) {
       return { line, action: 'pending' };
     }
-    if (raw.action === 'new' && (hasOnlyKeys(raw, ['line', 'action', 'category_id']) ||
-        hasOnlyKeys(raw, ['line', 'action', 'category_id', 'notes']))) {
+    if (raw.action === 'new' && hasOnlyAllowedKeys(
+      raw,
+      ['line', 'action', 'category_id'],
+      ['line', 'action', 'category_id', 'notes', 'title'],
+    )) {
       const categoryId = positiveInteger(raw.category_id);
       if (categoryId === null) fail('invalid_decisions', 'La lista de decisiones no es válida.');
+      const decision: BancamigaNewDecision = { line, action: 'new', category_id: categoryId };
       if (Object.hasOwn(raw, 'notes')) {
         if (typeof raw.notes !== 'string' || countBancamigaNotes(raw.notes.trim()) > 1000) {
           fail('invalid_notes', 'Las notas admiten como máximo 1000 caracteres.');
         }
         const notes = normalizeBancamigaNotes(raw.notes);
-        return notes === undefined
-          ? { line, action: 'new', category_id: categoryId }
-          : { line, action: 'new', category_id: categoryId, notes };
+        if (notes !== undefined) decision.notes = notes;
       }
-      return { line, action: 'new', category_id: categoryId };
+      if (Object.hasOwn(raw, 'title')) decision.title = normalizeDecisionTitle(raw.title);
+      return decision;
     }
     if (raw.action === 'link' && hasOnlyKeys(raw, ['line', 'action', 'transaction_id'])) {
       const transactionId = positiveInteger(raw.transaction_id);
@@ -156,6 +181,8 @@ const SERVER_ERRORS: Partial<Record<string, [BancamigaConfirmationErrorCode, str
   invalid_category: ['invalid_category', 'La categoría elegida ya no está disponible. Elige otra.'],
   invalid_notes: ['invalid_notes', 'Las notas admiten como máximo 1000 caracteres.'],
   notes_too_long: ['invalid_notes', 'Las notas admiten como máximo 1000 caracteres.'],
+  invalid_title: ['invalid_title', 'El concepto no es válido.'],
+  title_too_long: ['invalid_title', `El concepto admite como máximo ${BANCAMIGA_CONFIRM_MAX_TITLE} caracteres.`],
   invalid_category_type: ['invalid_category_type', 'La categoría no coincide con el ingreso o gasto de la fila. Elige otra.'],
   invalid_amount: ['invalid_amount', 'El importe de una fila está fuera del rango permitido.'],
   transaction_not_linkable: ['transaction_not_linkable', 'El movimiento elegido ya no es una coincidencia válida para esa línea.'],

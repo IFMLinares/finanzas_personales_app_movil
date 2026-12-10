@@ -4,6 +4,9 @@ import { formatBancamigaExactUnits } from '@/utils/bancamigaDisplayMoney';
 export const BANCAMIGA_CONFIRM_MAX_DECISIONS = 100;
 // The backend counts Unicode code points, so a 1000-emoji note is exactly at the limit.
 export const BANCAMIGA_CONFIRM_MAX_NOTES = 1000;
+// The server titles a new movement from the description, then the reference, then its own
+// fallback, bounded to 100 Unicode code points.
+export const BANCAMIGA_CONFIRM_MAX_TITLE = 100;
 export const BANCAMIGA_STATEMENT_SHA256 = /^[0-9a-f]{64}$/;
 
 export type BancamigaDirection = 'IN' | 'EX';
@@ -14,6 +17,7 @@ export interface BancamigaNewDecision {
   action: 'new';
   category_id: number;
   notes?: string;
+  title?: string;
 }
 
 export interface BancamigaLinkDecision {
@@ -62,6 +66,34 @@ export function countBancamigaNotes(value: string): number {
 export function limitBancamigaNotes(value: string): string {
   if (typeof value !== 'string') return '';
   return Array.from(value).slice(0, BANCAMIGA_CONFIRM_MAX_NOTES).join('');
+}
+
+export function countBancamigaTitle(value: string): number {
+  return Array.from(value).length;
+}
+
+// The form prefills exactly the title the server would use on its own, so an untouched concept
+// keeps the legacy intent and only a real edit travels in the decision.
+export function bancamigaStatementTitle(
+  row: Pick<BancamigaPreviewRow, 'description' | 'reference'>,
+): string {
+  const description = typeof row?.description === 'string' ? row.description.trim() : '';
+  const reference = typeof row?.reference === 'string' ? row.reference.trim() : '';
+  return Array.from(description || reference || 'Bancamiga statement')
+    .slice(0, BANCAMIGA_CONFIRM_MAX_TITLE)
+    .join('');
+}
+
+// A prefilled title that nobody touched is omitted; an edited one must be trimmed, non-empty and
+// at most 100 code points.
+export function normalizeBancamigaTitle(value: unknown, defaultTitle: string): string | undefined {
+  if (typeof value !== 'string') invalid('El concepto no es válido.');
+  const trimmed = value.trim();
+  if (!trimmed) invalid('El concepto no puede quedar vacío.');
+  if (countBancamigaTitle(trimmed) > BANCAMIGA_CONFIRM_MAX_TITLE) {
+    invalid(`El concepto admite como máximo ${BANCAMIGA_CONFIRM_MAX_TITLE} caracteres.`);
+  }
+  return trimmed === defaultTitle ? undefined : trimmed;
 }
 
 // Optional notes travel only when they carry text; omitted and blank notes keep the old intent.
@@ -151,14 +183,20 @@ export function buildBancamigaIndividualDecision(
   line: number,
   categoryId: unknown,
   notes: unknown,
+  title?: unknown,
+  defaultTitle?: string,
 ): BancamigaNewDecision {
   if (!Number.isSafeInteger(line) || line < 1) invalid('La fila no tiene un número de línea válido.');
   const parsedCategory = positiveInteger(categoryId);
   if (parsedCategory === null) invalid(`La decisión de la línea ${line} necesita una categoría válida.`);
   const normalizedNotes = normalizeBancamigaNotes(notes);
-  return normalizedNotes === undefined
-    ? { line, action: 'new', category_id: parsedCategory }
-    : { line, action: 'new', category_id: parsedCategory, notes: normalizedNotes };
+  const normalizedTitle = title === undefined
+    ? undefined
+    : normalizeBancamigaTitle(title, typeof defaultTitle === 'string' ? defaultTitle : '');
+  const decision: BancamigaNewDecision = { line, action: 'new', category_id: parsedCategory };
+  if (normalizedNotes !== undefined) decision.notes = normalizedNotes;
+  if (normalizedTitle !== undefined) decision.title = normalizedTitle;
+  return decision;
 }
 
 export function bancamigaRowDelta(

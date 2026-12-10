@@ -151,6 +151,49 @@ test('an individual new decision carries optional notes and never sends blank no
   assert.match(tooLong.error.message, /1000/);
 });
 
+test('an individual new decision carries an optional edited title and rejects invalid ones', async () => {
+  const titled = await confirm({
+    decisions: [{ line: 3, action: 'new', category_id: 12, title: '  Concepto editado  ' }],
+    harness: { responses: [{ status: 200, payload: {
+      statement_sha256: DIGEST,
+      results: [{ line: 3, action: 'new', status: 'created', transaction_id: 201 }],
+    } }] },
+  });
+  assert.equal(titled.fetchCalls.length, 1);
+  assert.deepEqual(JSON.parse(titled.fetchCalls[0].init.body.parts[2].value), [
+    { line: 3, action: 'new', category_id: 12, title: 'Concepto editado' },
+  ]);
+
+  const both = await confirm({
+    decisions: [{ line: 3, action: 'new', category_id: 12, notes: 'nota', title: 'Concepto' }],
+    harness: { responses: [{ status: 200, payload: {
+      statement_sha256: DIGEST,
+      results: [{ line: 3, action: 'new', status: 'created', transaction_id: 201 }],
+    } }] },
+  });
+  assert.deepEqual(JSON.parse(both.fetchCalls[0].init.body.parts[2].value), [
+    { line: 3, action: 'new', category_id: 12, notes: 'nota', title: 'Concepto' },
+  ]);
+
+  const untouched = await confirm({
+    decisions: [{ line: 3, action: 'new', category_id: 12 }],
+    harness: { responses: [{ status: 200, payload: {
+      statement_sha256: DIGEST,
+      results: [{ line: 3, action: 'new', status: 'created', transaction_id: 201 }],
+    } }] },
+  });
+  assert.deepEqual(JSON.parse(untouched.fetchCalls[0].init.body.parts[2].value), [
+    { line: 3, action: 'new', category_id: 12 },
+  ], 'an untouched title keeps the exact legacy decision');
+
+  for (const title of ['   ', '', '😀'.repeat(101)]) {
+    const invalid = await confirm({ decisions: [{ line: 3, action: 'new', category_id: 12, title }] });
+    assert.equal(invalid.fetchCalls.length, 0, JSON.stringify(title.slice(0, 4)));
+    assert.equal(invalid.error.code, 'invalid_title');
+    assert.match(invalid.error.message, /concepto|100/i);
+  }
+});
+
 test('a missing or malformed digest can never post', async () => {
   for (const digest of [undefined, null, '', 'A'.repeat(64), 'a'.repeat(63), 'g'.repeat(64)]) {
     const result = await confirm({ digest });
@@ -264,6 +307,16 @@ test('server note validation is exposed as a bounded note error without echoing 
   assert.equal(result.error.code, 'invalid_notes');
   assert.match(result.error.message, /1000/);
   assert.equal(result.error.message.includes('raw body must not leak'), false);
+});
+
+test('server title validation is exposed as a safe concept error without echoing the body', async () => {
+  for (const [code, pattern] of [['invalid_title', /concepto/i], ['title_too_long', /100/]]) {
+    const result = await confirm({ harness: { responses: [{ status: 400, payload: { code, detail: 'raw body must not leak' } }] } });
+    assert.equal(result.fetchCalls.length, 1, code);
+    assert.equal(result.error.code, 'invalid_title');
+    assert.match(result.error.message, pattern);
+    assert.equal(result.error.message.includes('raw body must not leak'), false);
+  }
 });
 
 test('an aborted or stale confirmation is reported as cancelled, not success', async () => {

@@ -39,19 +39,13 @@ export interface BancamigaIndividualSessionInput {
   accountName: string;
 }
 
-export type BancamigaIndividualStep =
-  | {
-      kind: 'form';
-      line: number;
-      row: BancamigaPreviewRow;
-      candidates: readonly BancamigaReconciliationCandidate[];
-    }
-  | {
-      kind: 'match_review';
-      line: number;
-      row: BancamigaPreviewRow;
-      candidates: readonly BancamigaReconciliationCandidate[];
-    };
+// The queue is exclusively unresolved rows without existing matches: a matched row is linked
+// from the preview's explicit link review, never registered as new from this form.
+export type BancamigaIndividualStep = {
+  kind: 'form';
+  line: number;
+  row: BancamigaPreviewRow;
+};
 
 interface MutableSession {
   token: string;
@@ -151,8 +145,9 @@ export function closeAllBancamigaIndividualSessions(): void {
   sessions.clear();
 }
 
-// Advances in physical CSV order. Resolved lines and skipped lines already behind the cursor
-// are never revisited; a line with existing matches stops as a review instead of a new form.
+// Advances in physical CSV order. Resolved lines, skipped lines already behind the cursor and
+// every line with existing matches are never revisited nor resolved: matches stay linkable in the
+// preview, so this queue only ever hands the normal form a row that can be created as new.
 export function nextBancamigaIndividualStep(
   session: BancamigaIndividualSession | null,
   afterLine: number | null,
@@ -164,13 +159,8 @@ export function nextBancamigaIndividualStep(
   for (let index = Math.max(0, start); index < session.rows.length; index += 1) {
     const row = session.rows[index];
     if (Object.hasOwn(session.resolved, String(row.line))) continue;
-    const candidates = session.candidates[String(row.line)] ?? [];
-    return {
-      kind: candidates.length > 0 ? 'match_review' : 'form',
-      line: row.line,
-      row,
-      candidates,
-    };
+    if ((session.candidates[String(row.line)] ?? []).length > 0) continue;
+    return { kind: 'form', line: row.line, row };
   }
   return null;
 }

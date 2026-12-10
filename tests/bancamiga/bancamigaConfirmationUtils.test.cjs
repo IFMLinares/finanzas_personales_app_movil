@@ -96,6 +96,44 @@ test('invalid amounts or currencies never produce a misleading delta', () => {
   assert.equal(bancamigaTotalDelta([credit()], { 4: { action: 'new' } }, ''), null);
 });
 
+test('the individual concept defaults to the exact server title and only edits travel', () => {
+  const {
+    bancamigaStatementTitle, normalizeBancamigaTitle, buildBancamigaIndividualDecision,
+    BANCAMIGA_CONFIRM_MAX_TITLE,
+  } = load();
+
+  // The server titles a new movement from the description, then the reference, then its own
+  // fallback, bounded to 100 code points. The prefilled concept is exactly that value.
+  assert.equal(BANCAMIGA_CONFIRM_MAX_TITLE, 100);
+  assert.equal(bancamigaStatementTitle({ description: 'Pago servicio', reference: 'REF-1' }), 'Pago servicio');
+  assert.equal(bancamigaStatementTitle({ description: '', reference: 'REF-1' }), 'REF-1');
+  assert.equal(bancamigaStatementTitle({ description: '', reference: '' }), 'Bancamiga statement');
+  const emoji = '😀';
+  assert.equal(bancamigaStatementTitle({ description: emoji.repeat(101), reference: '' }), emoji.repeat(100));
+  assert.equal(bancamigaStatementTitle({ description: emoji.repeat(100), reference: '' }), emoji.repeat(100));
+  assert.equal(bancamigaStatementTitle({ description: '', reference: emoji.repeat(150) }), emoji.repeat(100));
+
+  const defaultTitle = 'Pago servicio';
+  assert.equal(normalizeBancamigaTitle(defaultTitle, defaultTitle), undefined, 'an untouched concept is omitted');
+  assert.equal(normalizeBancamigaTitle(`  ${defaultTitle}  `, defaultTitle), undefined);
+  assert.equal(normalizeBancamigaTitle('  Otro concepto  ', defaultTitle), 'Otro concepto');
+  for (const blank of ['', '   ', '\n\t']) {
+    assert.throws(() => normalizeBancamigaTitle(blank, defaultTitle), /concepto|vac/i, JSON.stringify(blank));
+  }
+  assert.throws(() => normalizeBancamigaTitle(emoji.repeat(101), defaultTitle), /100/);
+  assert.equal(normalizeBancamigaTitle(emoji.repeat(100), defaultTitle), emoji.repeat(100),
+    '100 code points are exactly at the limit');
+
+  assert.deepEqual(JSON.parse(JSON.stringify(buildBancamigaIndividualDecision(3, 12, '', defaultTitle, defaultTitle))), {
+    line: 3, action: 'new', category_id: 12,
+  }, 'an untouched title keeps the exact legacy decision');
+  assert.deepEqual(JSON.parse(JSON.stringify(buildBancamigaIndividualDecision(3, 12, ' nota ', '  Otro  ', defaultTitle))), {
+    line: 3, action: 'new', category_id: 12, notes: 'nota', title: 'Otro',
+  });
+  assert.throws(() => buildBancamigaIndividualDecision(3, 12, '', '   ', defaultTitle), /concepto|vac/i,
+    'a cleared concept never reaches the network');
+});
+
 test('the statement digest guard accepts only the exact backend form', () => {
   const { isBancamigaStatementSha256 } = load();
   assert.equal(isBancamigaStatementSha256('a'.repeat(64)), true);

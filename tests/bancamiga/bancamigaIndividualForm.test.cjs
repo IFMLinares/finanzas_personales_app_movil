@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { harness, elements, text } = require('../vehicles/finance-options-harness.cjs');
+const { harness, text } = require('../vehicles/finance-options-harness.cjs');
 
 const DIGEST = 'a'.repeat(64);
 const accounts = [{ id: 42, name: 'Bancamiga VES', currency_detail: { code: 'VES', symbol: 'Bs' }, balance: '1000.00' }];
@@ -92,13 +92,18 @@ function notesInput(h) {
   return h.find(node => node.type === 'TextInput' && node.props.placeholder === 'Notas adicionales (opcional)');
 }
 
+function conceptInput(h) {
+  return h.find(node => node.type === 'TextInput' && node.props.placeholder === 'Concepto (ej. Almuerzo, Gasolina)');
+}
+
 test('the normal form pins CSV facts, sends one new decision with notes and advances in order', async () => {
   const rows = [row(3), row(4, { debit: null, credit: '25.50', description: 'Depósito 4' })];
   const ctx = setup({ rows });
   ctx.h.mount(ctx.Component, {});
   const screen = text(ctx.h.render());
-  assert.match(screen, /Línea 3 del extracto/);
-  assert.equal(ctx.h.find(node => node.type === 'TextInput' && node.props.placeholder === 'Concepto (ej. Almuerzo, Gasolina)').props.value, 'Pago 3');
+  assert.doesNotMatch(screen, /Línea 3 del extracto/, 'no extra header copy sits above the amount');
+  assert.doesNotMatch(screen, /Registro individual/, 'the normal layout stays faithful in individual mode');
+  assert.equal(conceptInput(ctx.h).props.value, 'Pago 3');
   assert.match(screen, /1\.234,56/);
   assert.match(screen, /Bancamiga VES/);
 
@@ -121,8 +126,7 @@ test('the normal form pins CSV facts, sends one new decision with notes and adva
     3: { status: 'created', transactionId: '203' },
   });
   const next = text(ctx.h.render());
-  assert.match(next, /Línea 4 del extracto/);
-  assert.equal(ctx.h.find(node => node.type === 'TextInput' && node.props.placeholder === 'Concepto (ej. Almuerzo, Gasolina)').props.value, 'Depósito 4');
+  assert.equal(conceptInput(ctx.h).props.value, 'Depósito 4');
 
   ctx.h.button('Omitir').props.onPress();
   await ctx.h.settle();
@@ -132,26 +136,49 @@ test('the normal form pins CSV facts, sends one new decision with notes and adva
   }, 'skipping leaves the row pending');
 });
 
-test('a matched next row stops at review instead of posting the normal form', async () => {
-  const rows = [row(3), row(4)];
+test('a matched first row is skipped without a substitute screen and the next new row opens the normal form', async () => {
+  const rows = [row(3), row(4, { debit: null, credit: '25.50', description: 'Depósito 4' })];
+  const candidates = { 3: [{ id: '812', kind: 'binance_p2p', occurred_at: '2025-01-31T14:05:06+00:00', amount: '1234.5600', currency: 'VES' }] };
+  const ctx = setup({ rows, candidates });
+  ctx.h.mount(ctx.Component, {});
+  const screen = text(ctx.h.render());
+
+  assert.doesNotMatch(screen, /Esta fila tiene coincidencias/, 'the matched row never opens a separate screen');
+  assert.equal(conceptInput(ctx.h).props.value, 'Depósito 4', 'the form opens directly on the next eligible row');
+  assert.match(screen, /\+\s+BS\s+25,50/);
+
+  chooseCategory(ctx.h, 12);
+  ctx.h.render();
+  ctx.h.button('Guardar y continuar').props.onPress();
+  await ctx.h.settle();
+
+  assert.equal(ctx.calls.length, 1, 'only the eligible row is posted');
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.calls[0][2].decisions)), [
+    { line: 4, action: 'new', category_id: 12 },
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.sessions.getBancamigaIndividualSession(ctx.token).resolved)), {
+    4: { status: 'created', transactionId: '204' },
+  });
+  assert.match(text(ctx.h.render()), /Registro individual terminado/);
+});
+
+test('a matched row between two new rows is skipped and stays unresolved', async () => {
+  const rows = [row(3), row(4), row(5)];
   const candidates = { 4: [{ id: '91', kind: 'expense', occurred_at: '2025-01-31T14:05:06+00:00', amount: '1234.5600', currency: 'VES' }] };
   const ctx = setup({ rows, candidates });
   ctx.h.mount(ctx.Component, {});
+  assert.equal(conceptInput(ctx.h).props.value, 'Pago 3');
+
   chooseCategory(ctx.h, 13);
   ctx.h.render();
   ctx.h.button('Guardar y continuar').props.onPress();
   await ctx.h.settle();
 
-  assert.equal(ctx.calls.length, 1, 'the matched row is never posted through the form');
-  const screen = text(ctx.h.render());
-  assert.match(screen, /Esta fila tiene coincidencias/);
-  assert.match(screen, /Movimiento #91/);
-  assert.equal(elements(ctx.h.render()).some(node => node.type === 'Button' && node.props.title === 'Guardar y continuar'), false);
-
-  ctx.h.button('Omitir y continuar').props.onPress();
-  await ctx.h.settle();
-  assert.match(text(ctx.h.render()), /Registro individual terminado/);
+  const next = text(ctx.h.render());
+  assert.doesNotMatch(next, /Esta fila tiene coincidencias/);
+  assert.equal(conceptInput(ctx.h).props.value, 'Pago 5');
   assert.equal(ctx.calls.length, 1);
+  assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(ctx.sessions.getBancamigaIndividualSession(ctx.token).resolved))), ['3']);
 });
 
 test('same-tick saves are single-flight and a closed scope discards a late result', async () => {
@@ -178,9 +205,104 @@ test('leaving the form keeps the session for resume while the route carries no r
   ctx.sessions.markBancamigaIndividualRowResolved(ctx.token, 3, 'created', '203');
   ctx.h.mount(ctx.Component, {});
   const screen = text(ctx.h.render());
-  assert.match(screen, /Línea 4 del extracto/);
-  assert.equal(ctx.h.find(node => node.type === 'TextInput' && node.props.placeholder === 'Concepto (ej. Almuerzo, Gasolina)').props.value, 'Pago 4');
+  assert.equal(conceptInput(ctx.h).props.value, 'Pago 4');
   ctx.h.button('Salir').props.onPress();
   assert.deepEqual(ctx.navigation, ['back']);
   assert.ok(ctx.sessions.getBancamigaIndividualSession(ctx.token), 'exit keeps the scoped session until the preview closes it');
+});
+
+test('the concept is editable, prefills the exact server title and resets between rows', async () => {
+  const rows = [
+    row(3),
+    row(4, { debit: null, credit: '25.50', description: '', reference: 'REF-4' }),
+    row(5, { description: '', reference: '' }),
+  ];
+  const ctx = setup({ rows });
+  ctx.h.mount(ctx.Component, {});
+  assert.notEqual(conceptInput(ctx.h).props.editable, false, 'the concept is editable in individual mode');
+  assert.equal(conceptInput(ctx.h).props.value, 'Pago 3');
+
+  chooseCategory(ctx.h, 13);
+  ctx.h.render();
+  await ctx.h.button('Guardar y continuar').props.onPress();
+  await ctx.h.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.calls[0][2].decisions)), [
+    { line: 3, action: 'new', category_id: 13 },
+  ], 'an untouched concept stays out of the decision, preserving the exact legacy intent');
+
+  assert.equal(conceptInput(ctx.h).props.value, 'REF-4', 'the next row resets the concept to its own default');
+  conceptInput(ctx.h).props.onChangeText('  Concepto propio  ');
+  ctx.h.render();
+  chooseCategory(ctx.h, 12);
+  ctx.h.render();
+  await ctx.h.button('Guardar y continuar').props.onPress();
+  await ctx.h.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.calls[1][2].decisions)), [
+    { line: 4, action: 'new', category_id: 12, title: 'Concepto propio' },
+  ], 'an edited concept travels trimmed in the same new decision');
+
+  assert.equal(conceptInput(ctx.h).props.value, 'Bancamiga statement',
+    'without description or reference the concept matches the server fallback');
+  chooseCategory(ctx.h, 13);
+  ctx.h.render();
+  await ctx.h.button('Guardar y continuar').props.onPress();
+  await ctx.h.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.calls[2][2].decisions)), [
+    { line: 5, action: 'new', category_id: 13 },
+  ]);
+});
+
+test('a cleared or oversized concept shows a visible message and never posts', async () => {
+  const emoji = '😀';
+  const ctx = setup({ rows: [row(3)] });
+  ctx.h.mount(ctx.Component, {});
+  chooseCategory(ctx.h, 13);
+  ctx.h.render();
+
+  conceptInput(ctx.h).props.onChangeText('   ');
+  ctx.h.render();
+  ctx.h.button('Guardar y continuar').props.onPress();
+  await ctx.h.settle();
+  assert.equal(ctx.calls.length, 0, 'a whitespace-only concept never posts');
+  const blankScreen = text(ctx.h.render());
+  assert.match(blankScreen, /El concepto no puede quedar vacío/);
+  assert.match(blankScreen, /Escribe un concepto/);
+
+  conceptInput(ctx.h).props.onChangeText('');
+  ctx.h.render();
+  ctx.h.button('Guardar y continuar').props.onPress();
+  await ctx.h.settle();
+  assert.equal(ctx.calls.length, 0, 'a cleared concept never posts');
+
+  conceptInput(ctx.h).props.onChangeText(emoji.repeat(101));
+  ctx.h.render();
+  ctx.h.button('Guardar y continuar').props.onPress();
+  await ctx.h.settle();
+  assert.equal(ctx.calls.length, 0, '101 code points never post');
+  assert.match(text(ctx.h.render()), /100/);
+
+  conceptInput(ctx.h).props.onChangeText(emoji.repeat(100));
+  ctx.h.render();
+  await ctx.h.button('Guardar y continuar').props.onPress();
+  await ctx.h.settle();
+  assert.equal(ctx.calls.length, 1, '100 code points are exactly at the limit');
+  assert.equal(ctx.calls[0][2].decisions[0].title, emoji.repeat(100));
+});
+
+test('the individual mode keeps only the safe exceptional copy, not an extra header', async () => {
+  const ctx = setup({ rows: [row(3)] });
+  ctx.h.mount(ctx.Component, {});
+  const screen = text(ctx.h.render());
+  assert.doesNotMatch(screen, /Registro individual/);
+  assert.doesNotMatch(screen, /Línea 3 del extracto/);
+  assert.equal(conceptInput(ctx.h).props.value, 'Pago 3', 'the row is identified by the normal form fields');
+
+  chooseCategory(ctx.h, 13);
+  ctx.h.render();
+  conceptInput(ctx.h).props.onChangeText('');
+  ctx.h.render();
+  ctx.h.button('Guardar y continuar').props.onPress();
+  await ctx.h.settle();
+  assert.match(text(ctx.h.render()), /El concepto no puede quedar vacío/,
+    'the safe status message still appears on an exceptional state');
 });

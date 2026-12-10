@@ -18,15 +18,17 @@ import { formatCurrency, getCurrencySymbol } from '@/utils/formatters';
 import { appendMoneyDigit, deleteMoneyDigit, normalizeMoneyDisplay } from '@/utils/moneyInput';
 import { useAuth } from '@/contexts/AuthContext';
 import { parseVehicleId } from '@/utils/vehicleProfiles';
-import { formatBancamigaMoney } from '@/utils/bancamigaDisplayMoney';
 import { completeVehicleExpenseReturn, discardVehicleExpenseReturn, getVehicleExpenseReturnScope } from '@/utils/vehicleExpenseReturn';
 import { joinBinanceTransactionNotes, splitBinanceTransactionNotes } from '@/utils/binanceTransactionNotes';
 import { BancamigaConfirmationError, confirmBancamigaStatement } from '@/services/bancamigaConfirmationService';
 import {
   BANCAMIGA_CONFIRM_MAX_NOTES,
+  BANCAMIGA_CONFIRM_MAX_TITLE,
+  bancamigaStatementTitle,
   buildBancamigaIndividualDecision,
   categoryTypeForRow,
   countBancamigaNotes,
+  countBancamigaTitle,
   limitBancamigaNotes,
 } from '@/utils/bancamigaConfirmation';
 import {
@@ -187,7 +189,7 @@ export default function NewTransactionScreen() {
     }
     setType(categoryTypeForRow(row));
     setAmount(normalizeMoneyDisplay((row.credit !== null ? row.credit : row.debit) ?? '0'));
-    setTitle(row.description || 'Movimiento Bancamiga');
+    setTitle(bancamigaStatementTitle(row));
     setNotes('');
     setSelectedCategory(null);
     setErrors({});
@@ -407,11 +409,23 @@ export default function NewTransactionScreen() {
       setErrors(current => ({ ...current, notes: `Máximo ${BANCAMIGA_CONFIRM_MAX_NOTES} caracteres` }));
       return;
     }
+    const defaultTitle = bancamigaStatementTitle(row);
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      setIndividualError('El concepto no puede quedar vacío.');
+      setErrors(current => ({ ...current, title: 'Escribe un concepto para esta fila' }));
+      return;
+    }
+    if (countBancamigaTitle(trimmedTitle) > BANCAMIGA_CONFIRM_MAX_TITLE) {
+      setIndividualError(`El concepto admite como máximo ${BANCAMIGA_CONFIRM_MAX_TITLE} caracteres.`);
+      setErrors(current => ({ ...current, title: `Máximo ${BANCAMIGA_CONFIRM_MAX_TITLE} caracteres` }));
+      return;
+    }
     let decision;
     try {
-      decision = buildBancamigaIndividualDecision(individualLine, selectedCategory.id, notes);
+      decision = buildBancamigaIndividualDecision(individualLine, selectedCategory.id, notes, title, defaultTitle);
     } catch (error) {
-      setIndividualError(error instanceof Error ? error.message : 'Revisa la categoría y las notas.');
+      setIndividualError(error instanceof Error ? error.message : 'Revisa la categoría, el concepto y las notas.');
       return;
     }
     const token = individualSession.token;
@@ -503,12 +517,6 @@ export default function NewTransactionScreen() {
   const accentColor = isIncome ? '#12b76a' : isExpense ? '#f04438' : '#465fff';
   const destinationAmount = calculateDestinationAmount();
   const individualMode = !!individualToken;
-  const individualRow = individualSession && individualLine !== null
-    ? individualSession.rows.find(item => item.line === individualLine) ?? null
-    : null;
-  const individualCandidates = individualSession && individualRow
-    ? individualSession.candidates[String(individualRow.line)] ?? []
-    : [];
 
   if (individualMode && !individualSession) {
     return <SafeAreaView className="flex-1 bg-gray-950" edges={['top', 'bottom']}>
@@ -545,47 +553,6 @@ export default function NewTransactionScreen() {
     </SafeAreaView>;
   }
 
-  if (individualSession && individualRow && individualCandidates.length > 0) {
-    return <SafeAreaView className="flex-1 bg-gray-950" edges={['top', 'bottom']}>
-      <View className="flex-row items-center px-5 py-4 border-b border-white/5">
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver a la vista previa" onPress={() => router.back()}>
-          <Ionicons name="close" size={24} color="white" />
-        </TouchableOpacity>
-      </View>
-      <ScrollView className="flex-1 px-5" contentContainerStyle={{ paddingBottom: 24 }}>
-        <Typography weight="bold" className="text-white mb-2">Esta fila tiene coincidencias</Typography>
-        <Typography className="text-ink-secondary mb-4">
-          {`Línea ${individualRow.line} · ${individualRow.description || 'Sin descripción'}`}
-        </Typography>
-        <Typography className="text-ink-secondary mb-3">
-          No se registra como nuevo desde este formulario. Vuelve a la vista previa para vincularla a uno de los movimientos existentes.
-        </Typography>
-        {individualCandidates.map(candidate => {
-          const amount = formatBancamigaMoney(candidate.amount, candidate.currency) ?? 'Importe no disponible';
-          return <View key={candidate.id} className="border border-white/10 rounded-2xl px-4 py-3 mb-3 flex-row items-center">
-            <View className="flex-1 pr-3">
-              <Typography weight="semibold" className="text-white">{`Movimiento #${candidate.id}`}</Typography>
-              <Typography variant="caption" className="text-ink-secondary">{`${candidate.kind} · ${amount}`}</Typography>
-              <Typography variant="caption" className="text-ink-tertiary">{candidate.occurred_at}</Typography>
-            </View>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Ver movimiento ${candidate.id}`}
-              onPress={() => router.push(`/transaction/${candidate.id}` as any)}
-              className="w-11 h-11 items-center justify-center border border-emerald-400/60 bg-emerald-500/10">
-              <Ionicons name="eye-outline" size={20} color="#34d399" />
-            </TouchableOpacity>
-          </View>;
-        })}
-        {!!individualNotice && <Typography accessibilityLiveRegion="polite" className="text-ink-secondary mb-3">{individualNotice}</Typography>}
-        <View className="gap-3 mt-2">
-          <Button title="Volver a la vista previa" accessibilityRole="button" accessibilityLabel="Volver a la vista previa"
-            onPress={() => router.back()} />
-          <Button title="Omitir y continuar" accessibilityRole="button" accessibilityLabel="Omitir y continuar"
-            variant="outline" onPress={handleIndividualSkip} />
-        </View>
-      </ScrollView>
-    </SafeAreaView>;
-  }
-
   return (
     <SafeAreaView className="flex-1 bg-gray-950" edges={['top', 'bottom']}>
       {/* Header */}
@@ -597,13 +564,14 @@ export default function NewTransactionScreen() {
           <Ionicons name="close" size={24} color="white" />
         </TouchableOpacity>
 
-        {individualMode && <Typography weight="bold" className="text-white">Registro individual</Typography>}
-
-        {!contextualExpense && !individualMode && <View className="flex-row bg-gray-900 p-1 rounded-2xl">
+        {!contextualExpense && <View className="flex-row bg-gray-900 p-1 rounded-2xl">
           {(['EX', 'IN', 'TR'] as const).map((t) => (
             <TouchableOpacity
               key={t}
-              onPress={() => setType(t)}
+              disabled={individualMode}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: individualMode, selected: type === t }}
+              onPress={() => { if (!individualMode) setType(t); }}
               className={`px-3 py-2 rounded-xl border ${type === t ? (t === 'IN' ? 'bg-success-500/20 border-success-500/30' : t === 'EX' ? 'bg-error-500/20 border-error-500/30' : 'bg-blue-500/20 border-blue-500/30') : 'border-transparent'}`}
             >
               <Typography variant="label" weight="bold" className={type === t ? (t === 'IN' ? 'text-success-500' : t === 'EX' ? 'text-error-500' : 'text-blue-500') : 'text-gray-500'} style={{ fontSize: 11 }}>
@@ -623,12 +591,6 @@ export default function NewTransactionScreen() {
 
       <ScrollView className="flex-1 px-5 pt-3" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 12 }}>
         {invalidReturnRoute && <Typography variant="caption" className="text-error-500 mb-4">Este retorno de vehículo no puede editar una transacción existente. Cierra la pantalla y vuelve al formulario del vehículo.</Typography>}
-        {individualMode && <View className="mb-4">
-          <Typography className="text-ink-secondary mb-1">
-            {`Línea ${individualRow?.line ?? individualLine ?? '—'} del extracto. La fecha, la cuenta, el concepto, la dirección y el monto vienen del CSV y no se editan.`}
-          </Typography>
-          <Typography className="text-ink-tertiary">Elige la categoría y, si quieres, agrega notas. Al guardar pasas a la siguiente fila.</Typography>
-        </View>}
         {!!individualError && <Typography accessibilityRole="alert" className="text-error-500 mb-3">{individualError}</Typography>}
         {!!individualNotice && <Typography accessibilityLiveRegion="polite" className="text-ink-secondary mb-3">{individualNotice}</Typography>}
         {/* Amount Display */}
@@ -658,7 +620,9 @@ export default function NewTransactionScreen() {
                   <Typography className="text-white" weight="semibold">{formattedDate}</Typography>
                 </View>
               </View>
-              {!individualMode && <Ionicons name="chevron-forward" size={16} color="#4b5563" />}
+              {individualMode
+                ? <Ionicons name="lock-closed-outline" size={16} color="#4b5563" />
+                : <Ionicons name="chevron-forward" size={16} color="#4b5563" />}
             </TouchableOpacity>
           </View>
 
@@ -681,7 +645,9 @@ export default function NewTransactionScreen() {
                     </Typography>
                   </View>
                 </View>
-                {!individualMode && <Ionicons name="chevron-forward" size={16} color="#4b5563" />}
+                {individualMode
+                  ? <Ionicons name="lock-closed-outline" size={16} color="#4b5563" />
+                  : <Ionicons name="chevron-forward" size={16} color="#4b5563" />}
               </TouchableOpacity>
               {errors.account && <Typography variant="caption" className="text-error-500 mt-1 ml-1">{errors.account}</Typography>}
             </View>
@@ -782,7 +748,6 @@ export default function NewTransactionScreen() {
                   <Ionicons name="pricetag-outline" size={18} color="#64748b" style={{ marginRight: 12 }} />
                   <TextInput 
                     value={title} 
-                    editable={!individualMode}
                     onChangeText={text => { setTitle(text); setErrors(prev => ({...prev, title: ''})); }} 
                     placeholder="Concepto (ej. Almuerzo, Gasolina)" 
                     placeholderTextColor="#4b5563" 
@@ -819,11 +784,11 @@ export default function NewTransactionScreen() {
         </View>
 
       </ScrollView>
-        {individualMode ? <View className="shrink-0 px-5 py-4 bg-gray-950 border-t border-white/10 gap-3">
+        {individualMode ? <View className="shrink-0 px-3 py-2 bg-gray-950 border-t border-white/10">
           <Button title="Guardar y continuar" accessibilityRole="button" accessibilityLabel="Guardar y continuar con la siguiente fila"
             onPress={handleIndividualSave} loading={individualSaving} disabled={individualSaving}
             accessibilityState={{ busy: individualSaving, disabled: individualSaving }} />
-          <View className="flex-row gap-3">
+          <View className="flex-row gap-3 mt-2">
             <View className="flex-1">
               <Button title="Omitir" accessibilityRole="button" accessibilityLabel="Omitir esta fila y continuar"
                 variant="outline" onPress={handleIndividualSkip} disabled={individualSaving} />
@@ -833,7 +798,7 @@ export default function NewTransactionScreen() {
                 variant="outline" onPress={() => router.back()} disabled={individualSaving} />
             </View>
           </View>
-          {individualSaving && <Typography accessibilityLiveRegion="polite" variant="caption" className="text-ink-secondary">
+          {individualSaving && <Typography accessibilityLiveRegion="polite" variant="caption" className="text-ink-secondary mt-2">
             Registrando esta fila. No cierres esta pantalla.
           </Typography>}
         </View> : <View className="shrink-0 px-3 py-1 bg-gray-950 border-t border-white/10">

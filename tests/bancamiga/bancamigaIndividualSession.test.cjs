@@ -43,7 +43,7 @@ test('the opaque token is the only route value and the scoped session stays in m
   assert.equal(sessions.getBancamigaIndividualSession('bancamiga-individual-unknown'), null);
 });
 
-test('steps follow physical CSV order, stop at matches and skip resolved rows', () => {
+test('steps follow physical CSV order and skip matched and resolved rows', () => {
   const sessions = load();
   sessions.closeAllBancamigaIndividualSessions();
   const token = sessionFor(sessions);
@@ -54,13 +54,8 @@ test('steps follow physical CSV order, stop at matches and skip resolved rows', 
 
   assert.equal(sessions.markBancamigaIndividualRowResolved(token, 3, 'created', '201'), true);
   session = sessions.getBancamigaIndividualSession(token);
+  // Line 4 already has matches: the queue skips it for the preview to link, never a review screen.
   step = sessions.nextBancamigaIndividualStep(session, 3);
-  assert.equal(step.kind, 'match_review');
-  assert.equal(step.line, 4);
-  assert.deepEqual(JSON.parse(JSON.stringify(step.candidates.map(item => item.id))), ['91']);
-
-  // Skipping leaves the row pending but still advances past it for this pass.
-  step = sessions.nextBancamigaIndividualStep(session, 4);
   assert.equal(step.kind, 'form');
   assert.equal(step.line, 5);
   assert.equal(sessions.markBancamigaIndividualRowResolved(token, 5, 'created', '202'), true);
@@ -68,6 +63,17 @@ test('steps follow physical CSV order, stop at matches and skip resolved rows', 
   session = sessions.getBancamigaIndividualSession(token);
   assert.equal(sessions.nextBancamigaIndividualStep(session, 5), null);
   assert.deepEqual(JSON.parse(JSON.stringify([...sessions.bancamigaIndividualResolvedLines(session)].sort())), [3, 5]);
+  assert.equal(Object.hasOwn(session.resolved, '4'), false, 'a skipped match is never resolved by the form');
+});
+
+test('a matched first row never becomes the first step', () => {
+  const sessions = load();
+  sessions.closeAllBancamigaIndividualSessions();
+  const token = sessionFor(sessions, { candidates: { 3: [candidate('812')], 4: [candidate('91')] } });
+  const session = sessions.getBancamigaIndividualSession(token);
+  const step = sessions.nextBancamigaIndividualStep(session, null);
+  assert.deepEqual(JSON.parse(JSON.stringify({ kind: step.kind, line: step.line })), { kind: 'form', line: 5 });
+  assert.equal(Object.hasOwn(step, 'candidates'), false, 'no review step is ever produced');
 });
 
 test('closing a session makes later saves and stale reads unavailable', () => {
