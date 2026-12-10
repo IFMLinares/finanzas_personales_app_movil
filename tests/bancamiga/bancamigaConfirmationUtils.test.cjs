@@ -68,15 +68,16 @@ test('row and total bank deltas stay exact with fixed-point arithmetic', () => {
     credit({ line: 4, credit: '25.50' }),
     credit({ line: 5, credit: '0.10' }),
   ];
-  assert.equal(bancamigaRowDelta(rows[0], { action: 'new' }, 'VES'), '-1234.5600 VES');
-  assert.equal(bancamigaRowDelta(rows[1], { action: 'new' }, 'VES'), '+25.50 VES');
-  assert.equal(bancamigaRowDelta(rows[1], { action: 'link', transactionId: '91' }, 'VES'), '0.00 VES');
-  assert.equal(bancamigaRowDelta(rows[0], { action: 'pending' }, 'VES'), '0.00 VES');
+  assert.equal(bancamigaRowDelta(rows[0], { action: 'new' }, 'VES'), '-1.234,56 Bs');
+  assert.equal(bancamigaRowDelta(rows[1], { action: 'new' }, 'VES'), '+25,50 Bs');
+  assert.equal(bancamigaRowDelta(rows[1], { action: 'link', transactionId: '91' }, 'VES'), '0,00 Bs');
+  assert.equal(bancamigaRowDelta(rows[0], { action: 'pending' }, 'VES'), '0,00 Bs');
+  assert.equal(bancamigaRowDelta(rows[1], { action: 'new' }, 'USD'), '+25,50 USD');
   assert.equal(bancamigaTotalDelta(rows, {
     3: { action: 'new' },
     4: { action: 'new' },
     5: { action: 'new' },
-  }, 'VES'), '-1208.96 VES');
+  }, 'VES'), '-1.208,96 Bs');
 
   const huge = [
     credit({ line: 3, credit: '9007199254740993.01' }),
@@ -85,7 +86,7 @@ test('row and total bank deltas stay exact with fixed-point arithmetic', () => {
   assert.equal(bancamigaTotalDelta(huge, {
     3: { action: 'new' },
     4: { action: 'new' },
-  }, 'VES'), '+9007199254740993.03 VES');
+  }, 'VES'), '+9.007.199.254.740.993,03 Bs');
 });
 
 test('invalid amounts or currencies never produce a misleading delta', () => {

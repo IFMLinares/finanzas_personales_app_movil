@@ -341,3 +341,30 @@ test('the additive statement digest is exposed exactly and older or malformed pa
     assert.equal((await malformed.service.fetchBancamigaPreview(scope(), nativePick())).statementSha256, null, String(statement_sha256));
   }
 });
+
+test('the additive confirmed rows expose owned receipts and ignore old or malformed shapes', async () => {
+  const confirmed = harness({ responses: [{ status: 200, payload: payload({
+    confirmed_rows: [
+      { line: 3, status: 'created', transaction_id: 201 },
+      { line: 4, status: 'linked', transaction_id: 91 },
+      { line: 3, status: 'created', transaction_id: 202 },
+      { line: 5, status: 'pending', transaction_id: 0 },
+      { line: 'x', status: 'created', transaction_id: 1 },
+    ],
+  }) }] });
+  const result = await confirmed.service.fetchBancamigaPreview(scope(), nativePick());
+  assert.deepEqual(JSON.parse(JSON.stringify(result.confirmedRows)), [
+    { line: 3, status: 'created', transactionId: '201' },
+    { line: 4, status: 'linked', transactionId: '91' },
+  ]);
+
+  const older = harness({ responses: [{ status: 200, payload: payload() }] });
+  assert.deepEqual(JSON.parse(JSON.stringify((await older.service.fetchBancamigaPreview(scope(), nativePick())).confirmedRows)), []);
+
+  for (const confirmed_rows of [null, 'raw', 42, {}]) {
+    const malformed = harness({ responses: [{ status: 200, payload: payload({ confirmed_rows }) }] });
+    const parsed = await malformed.service.fetchBancamigaPreview(scope(), nativePick());
+    assert.deepEqual(JSON.parse(JSON.stringify(parsed.confirmedRows)), [], String(confirmed_rows));
+    assert.equal(parsed.rows.length, 2, 'the bank preview stays valid');
+  }
+});

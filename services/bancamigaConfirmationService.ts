@@ -8,7 +8,9 @@ import {
 } from '@/services/bancamigaPreviewService';
 import {
   BANCAMIGA_CONFIRM_MAX_DECISIONS,
+  countBancamigaNotes,
   isBancamigaStatementSha256,
+  normalizeBancamigaNotes,
   type BancamigaDecision,
 } from '@/utils/bancamigaConfirmation';
 
@@ -42,6 +44,7 @@ export type BancamigaConfirmationErrorCode =
   | 'row_not_found'
   | 'invalid_category'
   | 'invalid_category_type'
+  | 'invalid_notes'
   | 'invalid_amount'
   | 'transaction_not_linkable'
   | 'transaction_already_confirmed'
@@ -114,9 +117,19 @@ function normalizeDecisions(value: unknown): BancamigaDecision[] {
     if (raw.action === 'pending' && hasOnlyKeys(raw, ['line', 'action'])) {
       return { line, action: 'pending' };
     }
-    if (raw.action === 'new' && hasOnlyKeys(raw, ['line', 'action', 'category_id'])) {
+    if (raw.action === 'new' && (hasOnlyKeys(raw, ['line', 'action', 'category_id']) ||
+        hasOnlyKeys(raw, ['line', 'action', 'category_id', 'notes']))) {
       const categoryId = positiveInteger(raw.category_id);
       if (categoryId === null) fail('invalid_decisions', 'La lista de decisiones no es válida.');
+      if (Object.hasOwn(raw, 'notes')) {
+        if (typeof raw.notes !== 'string' || countBancamigaNotes(raw.notes.trim()) > 1000) {
+          fail('invalid_notes', 'Las notas admiten como máximo 1000 caracteres.');
+        }
+        const notes = normalizeBancamigaNotes(raw.notes);
+        return notes === undefined
+          ? { line, action: 'new', category_id: categoryId }
+          : { line, action: 'new', category_id: categoryId, notes };
+      }
       return { line, action: 'new', category_id: categoryId };
     }
     if (raw.action === 'link' && hasOnlyKeys(raw, ['line', 'action', 'transaction_id'])) {
@@ -141,6 +154,8 @@ const SERVER_ERRORS: Partial<Record<string, [BancamigaConfirmationErrorCode, str
   statement_digest_mismatch: ['statement_digest_mismatch', 'El archivo ya no coincide con la vista previa. Vuelve a leerlo.'],
   row_not_found: ['row_not_found', 'Una línea elegida ya no existe en el archivo. Vuelve a leer la vista previa.'],
   invalid_category: ['invalid_category', 'La categoría elegida ya no está disponible. Elige otra.'],
+  invalid_notes: ['invalid_notes', 'Las notas admiten como máximo 1000 caracteres.'],
+  notes_too_long: ['invalid_notes', 'Las notas admiten como máximo 1000 caracteres.'],
   invalid_category_type: ['invalid_category_type', 'La categoría no coincide con el ingreso o gasto de la fila. Elige otra.'],
   invalid_amount: ['invalid_amount', 'El importe de una fila está fuera del rango permitido.'],
   transaction_not_linkable: ['transaction_not_linkable', 'El movimiento elegido ya no es una coincidencia válida para esa línea.'],

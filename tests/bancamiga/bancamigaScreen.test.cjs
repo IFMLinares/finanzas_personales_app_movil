@@ -76,6 +76,7 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
     'expo-document-picker': {
       getDocumentAsync: async options => { state.pickerCalls.push(options); return state.pickerResult; },
     },
+    '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: async () => {} }) },
     '@/services/financeService': {
       financeService: {
         getAccount: async id => ({ id, name: 'Bancamiga VES', currency_detail: { code: 'VES', name: 'Bolívar', symbol: 'Bs' } }),
@@ -269,22 +270,23 @@ test('accepted rows use the Binance/History card structure with exact amounts an
   assert.match(text(debitRow), /Pago 0/);
   assert.match(text(debitRow), /Línea 3 · REF-0/);
   assert.match(text(debitRow), /31\/01\/2025 14:05:06/);
-  assert.match(text(debitRow), /-1234\.5600 VES/);
-  assert.match(text(debitRow), /Saldo: 10000\.00 VES/);
-  const debitAmount = elements(debitRow).find(node => text(node) === '-1234.5600 VES');
-  assert.ok(debitAmount, 'the debit amount stays exactly as the backend reported it');
+  assert.match(text(debitRow), /-1\.234,56 Bs/);
+  assert.match(text(debitRow), /Saldo: 10\.000,00 Bs/);
+  const debitAmount = elements(debitRow).find(node => text(node) === '-1.234,56 Bs');
+  assert.ok(debitAmount, 'the debit amount is shown with the project money convention');
   assert.match(debitAmount.props.className, /text-rose-400/);
 
   const creditRow = renderedRow(tree, 1);
-  assert.match(text(creditRow), /\+25\.50 VES/);
-  assert.match(text(creditRow), /Saldo: 1025\.50 VES/);
-  const creditAmount = elements(creditRow).find(node => text(node) === '+25.50 VES');
+  assert.match(text(creditRow), /\+25,50 Bs/);
+  assert.match(text(creditRow), /Saldo: 1\.025,50 Bs/);
+  const creditAmount = elements(creditRow).find(node => text(node) === '+25,50 Bs');
   assert.match(creditAmount.props.className, /text-emerald-400/);
 
   const label = elements(debitRow).find(node => typeof node.props.accessibilityLabel === 'string' && /Línea 3/.test(node.props.accessibilityLabel));
   assert.ok(label, 'the row exposes an accessible text description');
-  assert.match(label.props.accessibilityLabel, /débito 1234\.5600 VES/);
-  assert.match(label.props.accessibilityLabel, /saldo 10000\.00 VES/);
+  assert.match(label.props.accessibilityLabel, /débito 1\.234,56 Bs/);
+  assert.match(label.props.accessibilityLabel, /saldo 10\.000,00 Bs/);
+  assert.doesNotMatch(text(debitRow), /1234\.5600|10000\.00/);
 });
 
 test('a complete scan shows a compact P2P badge and reveals facts only after one tap', async () => {
@@ -306,7 +308,7 @@ test('a complete scan shows a compact P2P badge and reveals facts only after one
   rowText = text(renderedRow(tree, 0));
   assert.match(rowText, /P2P de Binance/);
   assert.match(rowText, /31\/01\/2025 10:05/);
-  assert.match(rowText, /1234\.5600 VES/);
+  assert.match(rowText, /1\.234,56 Bs/);
   assert.match(rowText, /Ocultar coincidencias/);
   const screen = `${screenText(tree)} ${rowText}`;
   assert.doesNotMatch(screen, /Vincular|Registrar|ya está registrado|asociación automática|misma operación|novedad/i);

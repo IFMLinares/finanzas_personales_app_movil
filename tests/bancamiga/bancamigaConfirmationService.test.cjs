@@ -119,6 +119,38 @@ test('confirmation sends the original file, exact digest and explicit decisions 
   });
 });
 
+test('an individual new decision carries optional notes and never sends blank notes', async () => {
+  const noted = await confirm({
+    decisions: [{ line: 3, action: 'new', category_id: 12, notes: '  nota individual  ' }],
+    harness: { responses: [{ status: 200, payload: {
+      statement_sha256: DIGEST,
+      results: [{ line: 3, action: 'new', status: 'created', transaction_id: 201 }],
+    } }] },
+  });
+  assert.equal(noted.fetchCalls.length, 1);
+  assert.deepEqual(JSON.parse(noted.fetchCalls[0].init.body.parts[2].value), [
+    { line: 3, action: 'new', category_id: 12, notes: 'nota individual' },
+  ]);
+
+  const blank = await confirm({
+    decisions: [{ line: 3, action: 'new', category_id: 12, notes: '   ' }],
+    harness: { responses: [{ status: 200, payload: {
+      statement_sha256: DIGEST,
+      results: [{ line: 3, action: 'new', status: 'created', transaction_id: 201 }],
+    } }] },
+  });
+  assert.deepEqual(JSON.parse(blank.fetchCalls[0].init.body.parts[2].value), [
+    { line: 3, action: 'new', category_id: 12 },
+  ]);
+
+  const tooLong = await confirm({
+    decisions: [{ line: 3, action: 'new', category_id: 12, notes: '😀'.repeat(1001) }],
+  });
+  assert.equal(tooLong.fetchCalls.length, 0);
+  assert.equal(tooLong.error.code, 'invalid_notes');
+  assert.match(tooLong.error.message, /1000/);
+});
+
 test('a missing or malformed digest can never post', async () => {
   for (const digest of [undefined, null, '', 'A'.repeat(64), 'a'.repeat(63), 'g'.repeat(64)]) {
     const result = await confirm({ digest });
@@ -224,6 +256,14 @@ test('server rejections stay explicit, safe and never claim success', async () =
   const network = await confirm({ harness: { networkError: true } });
   assert.equal(network.fetchCalls.length, 1);
   assert.equal(network.error.code, 'network');
+});
+
+test('server note validation is exposed as a bounded note error without echoing the body', async () => {
+  const result = await confirm({ harness: { responses: [{ status: 400, payload: { code: 'invalid_notes', detail: 'raw body must not leak' } }] } });
+  assert.equal(result.fetchCalls.length, 1);
+  assert.equal(result.error.code, 'invalid_notes');
+  assert.match(result.error.message, /1000/);
+  assert.equal(result.error.message.includes('raw body must not leak'), false);
 });
 
 test('an aborted or stale confirmation is reported as cancelled, not success', async () => {

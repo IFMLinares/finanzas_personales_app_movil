@@ -32,7 +32,7 @@ const candidate = (overrides = {}) => ({
   ...overrides,
 });
 
-const result = ({ rows = [row(0)], issues = [], file = {}, account = {}, reconciliation, digest } = {}) => ({
+const result = ({ rows = [row(0)], issues = [], file = {}, account = {}, reconciliation, digest, confirmedRows } = {}) => ({
   account: { id: '42', name: 'Bancamiga VES', currency: 'VES', ...account },
   file: {
     name: 'statement.csv', size: 184, encoding: 'utf-8', data_rows: rows.length,
@@ -42,6 +42,7 @@ const result = ({ rows = [row(0)], issues = [], file = {}, account = {}, reconci
   issues,
   ...(reconciliation === undefined ? {} : { reconciliation }),
   ...(digest === undefined ? {} : { statementSha256: digest }),
+  ...(confirmedRows === undefined ? {} : { confirmedRows }),
 });
 
 const categories = [
@@ -63,6 +64,8 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
     confirmDeferreds: [],
     categories,
     categoriesCalls: 0,
+    routerCalls: [],
+    invalidations: [],
   };
   class FakePreviewError extends Error {
     constructor(code, message) { super(message); this.code = code; }
@@ -76,6 +79,7 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
       View: 'View',
       ScrollView: 'ScrollView',
       FlatList: 'FlatList',
+      TextInput: 'TextInput',
       TouchableOpacity: 'TouchableOpacity',
       Switch: 'Switch',
       ActivityIndicator: 'ActivityIndicator',
@@ -86,6 +90,25 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
     },
     'expo-document-picker': {
       getDocumentAsync: async options => { state.pickerCalls.push(options); return state.pickerResult; },
+    },
+    'expo-router': {
+      useRouter: () => ({
+        canGoBack: () => true,
+        back: () => state.routerCalls.push({ back: true }),
+        push: route => state.routerCalls.push({ push: route }),
+        replace: route => state.routerCalls.push({ replace: route }),
+        dismissTo: route => state.routerCalls.push({ dismissTo: route }),
+      }),
+      useLocalSearchParams: () => ({ id: accountId }),
+      useFocusEffect: () => {},
+    },
+    '@tanstack/react-query': {
+      useQueryClient: () => ({
+        invalidateQueries: options => {
+          state.invalidations.push(options && options.queryKey ? options.queryKey[0] : null);
+          return Promise.resolve();
+        },
+      }),
     },
     '@/services/financeService': {
       financeService: {
@@ -126,9 +149,12 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
   };
   const harness = uiHarness({
     accountId,
-    expand: ['AcceptedRow', 'RowReconciliation', 'HistoryPagination'],
+    expand: ['AcceptedRow', 'RowReconciliation', 'HistoryPagination', 'BancamigaCategoryPicker'],
     confirmation: { boundaries },
   });
+  // Router calls share the harness log so both the navigation assertions and the
+  // existing push assertions read the same recorded calls.
+  state.routerCalls = harness.calls;
   const Component = harness.load('app/accounts/bancamiga/preview/[id].tsx').default;
   return { harness, Component, state, FakeConfirmationError };
 }
@@ -239,9 +265,9 @@ test('the final review names every chosen action and exact signed delta before t
   assert.match(review, /Vincular a un movimiento existente/);
   assert.match(review, /Movimiento #91/);
   assert.match(review, /Dejar pendiente/);
-  assert.match(review, /\+25\.50 VES/);
-  assert.match(review, /0\.00 VES/);
-  assert.match(review, /Cambio total en la cuenta: \+25\.50 VES/);
+  assert.match(review, /\+25,50 Bs/);
+  assert.match(review, /0,00 Bs/);
+  assert.match(review, /Cambio total en la cuenta: \+25,50 Bs/);
   assert.equal(ctx.state.confirmCalls.length, 0, 'opening the review never posts');
 
   const request = deferred();
@@ -361,8 +387,8 @@ test('selections survive pagination and the review covers rows from every page b
   assert.match(review, /Categoría: Gasto/);
   assert.match(review, /Línea 23/);
   assert.match(review, /Movimiento #92/);
-  assert.match(review, /-1234\.5600 VES/);
-  assert.match(review, /0\.00 VES/);
+  assert.match(review, /-1\.234,56 Bs/);
+  assert.match(review, /0,00 Bs/);
   assert.equal(ctx.state.confirmCalls.length, 0);
 });
 
@@ -436,4 +462,368 @@ test('leaving the screen aborts a pending confirmation', async () => {
   assert.equal(ctx.state.confirmCalls[0].options.signal.aborted, false);
   ctx.harness.unmount();
   assert.equal(ctx.state.confirmCalls[0].options.signal.aborted, true);
+});
+
+const P2P_RECONCILIATION = { complete: true, rows: [{
+  line: 3, candidate_count: 1,
+  candidates: [candidate({ id: '91', kind: 'binance_p2p', amount: '1234.5600', currency: 'VES' })],
+}] };
+
+test('link decisions replace the duplicate match expander and keep the P2P badge', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  let tree = await loadPreview(ctx, result({ rows: [row(0)], digest: DIGEST, reconciliation: P2P_RECONCILIATION }));
+
+  const collapsed = text(renderedRow(tree, 0));
+  assert.match(collapsed, /Posible P2P de Binance/);
+  assert.doesNotMatch(collapsed, /Ver coincidencias|Ocultar coincidencias/);
+  assert.doesNotMatch(collapsed, /31\/01\/2025 10:05/, 'no duplicate candidate facts before choosing the link');
+
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
+  const linked = text(renderedRow(tree, 0));
+  assert.match(linked, /Posible P2P de Binance/);
+  assert.match(linked, /P2P de Binance/);
+  assert.match(linked, /1\.234,56 Bs/);
+  assert.match(linked, /31\/01\/2025 10:05/);
+  assert.doesNotMatch(linked, /Ver coincidencias|Ocultar coincidencias/);
+  assert.ok(byLabel(tree, 'Ver movimiento 91'), 'each selectable candidate offers the movement detail');
+});
+
+test('Ver movimiento opens the registered detail without selecting or submitting', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  let tree = await loadPreview(ctx, result({ rows: [row(0)], digest: DIGEST, reconciliation: P2P_RECONCILIATION }));
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
+
+  const radioLabel = 'Vincular la línea 3 con el movimiento 91';
+  assert.equal(byLabel(tree, radioLabel).props.accessibilityState.checked, false);
+  assert.doesNotMatch(text(renderedRow(tree, 0)), /Ver movimiento/, 'the control is icon-only');
+  const movement = byLabel(tree, 'Ver movimiento 91');
+  const square = String(movement.props.className);
+  assert.match(square, /(?:^|\s)w-11(?:\s|$)/, 'fixed 44px width');
+  assert.match(square, /(?:^|\s)h-11(?:\s|$)/, 'fixed 44px height');
+  assert.match(square, /items-center/);
+  assert.match(square, /justify-center/);
+  assert.equal(text(movement), '', 'no visible label replaces the eye');
+  const movementIcon = elements(movement).find(node => node.type === 'Ionicons');
+  assert.ok(movementIcon, 'the movement control renders an eye icon');
+  assert.equal(movementIcon.props.name, 'eye-outline');
+  assert.equal(movementIcon.props.color, '#34d399', 'same emerald tone as the credited amount');
+  assert.equal(movement.props.disabled, false);
+
+  await movement.props.onPress();
+  await tick();
+  assert.deepEqual(ctx.harness.calls.filter(call => call.push).map(call => call.push), ['/transaction/91']);
+  assert.equal(ctx.state.confirmCalls.length, 0);
+  tree = render(ctx);
+  assert.equal(byLabel(tree, radioLabel).props.accessibilityState.checked, false,
+    'opening the detail never selects or links the candidate');
+  assert.ok(button(tree, 'Revisar confirmación'), 'no confirmation is triggered by opening the detail');
+
+  tree = await choose(ctx, tree, radioLabel);
+  tree = render(ctx);
+  assert.equal(byLabel(tree, radioLabel).props.accessibilityState.checked, true,
+    'the chosen link survives leaving and returning from the detail');
+  assert.equal(elements(byLabel(tree, 'Ver movimiento 91')).find(node => node.type === 'Ionicons').props.name, 'eye',
+    'the chosen candidate uses the filled eye without changing the control');
+
+  const request = deferred();
+  ctx.state.confirmDeferreds.push(request);
+  tree = await openReview(ctx, tree);
+  assert.match(screenText(tree), /Movimiento #91/);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  assert.equal(ctx.state.confirmCalls.length, 1, 'the preserved selection is what gets confirmed');
+  const disabledMovement = byLabel(render(ctx), 'Ver movimiento 91');
+  assert.equal(disabledMovement.props.disabled, true, 'a confirming screen disables the movement control');
+  assert.equal(elements(disabledMovement).find(node => node.type === 'Ionicons').props.color, '#64748b',
+    'the eye is muted only while disabled');
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.state.confirmCalls[0].payload.decisions)), [
+    { line: 3, action: 'link', transaction_id: 91 },
+  ]);
+  request.resolve({ statementSha256: DIGEST, results: [
+    { line: 3, action: 'link', status: 'linked', transactionId: '91' },
+  ] });
+  await pending;
+  await tick();
+  assert.match(screenText(render(ctx)), /Línea 3: movimiento #91 vinculado/);
+});
+
+test('a row without candidates keeps the direction badge and cannot link', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const tree = await loadPreview(ctx, result({ rows: [row(0)], digest: DIGEST, reconciliation: {
+    complete: true, rows: [{ line: 3, candidate_count: 0, candidates: [] }],
+  } }));
+  const rowText = text(renderedRow(tree, 0));
+  assert.match(rowText, /Sin coincidencia · Salida/);
+  assert.doesNotMatch(rowText, /Ver coincidencias|Ver movimiento/);
+  assert.equal(byLabel(tree, 'Decisión de la línea 3: vincular a un movimiento existente').props.disabled, true);
+});
+
+test('every amount in the confirmation view uses Bs with dot grouping and two decimals', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [
+    row(0, { debit: null, credit: '10000', balance: '10000.00' }),
+    row(1, { line: 4, description: 'Pago servicio', debit: '1234.5600', credit: null, balance: '8765.44' }),
+  ];
+  let tree = await loadPreview(ctx, result({ rows, digest: DIGEST, file: { data_rows: 2, accepted_rows: 2, rejected_rows: 0 }, reconciliation: {
+    complete: true,
+    rows: [
+      { line: 3, candidate_count: 1, candidates: [candidate({ id: '91', kind: 'income', amount: '10000.00', currency: 'VES' })] },
+      { line: 4, candidate_count: 1, candidates: [candidate({ id: '92', kind: 'expense', amount: '1234.5600', currency: 'VES' })] },
+    ],
+  } }));
+
+  const screen = screenText(tree);
+  assert.match(screen, /\+10\.000,00 Bs/);
+  assert.match(screen, /-1\.234,56 Bs/);
+  assert.match(screen, /Saldo: 8\.765,44 Bs/);
+  assert.doesNotMatch(screen, /\d VES\b/);
+  const label = elements(renderedRow(tree, 1)).find(node => typeof node.props.accessibilityLabel === 'string' && /Línea 4/.test(node.props.accessibilityLabel));
+  assert.match(label.props.accessibilityLabel, /débito 1\.234,56 Bs/);
+  assert.match(label.props.accessibilityLabel, /saldo 8\.765,44 Bs/);
+
+  tree = await choose(ctx, tree, 'Decisión de la línea 4: vincular a un movimiento existente');
+  assert.match(text(renderedRow(tree, 1)), /1\.234,56 Bs/);
+});
+
+// ---- Returning to the owning account after a registered confirmation ----
+
+const navigationCalls = ctx => ctx.state.routerCalls
+  .map(call => 'dismissTo' in call ? { dismissTo: call.dismissTo }
+    : 'replace' in call ? { replace: call.replace }
+      : 'push' in call ? { push: call.push }
+        : 'back' in call ? { back: true } : null)
+  .filter(Boolean);
+
+const accountReturn = ctx => {
+  const calls = navigationCalls(ctx);
+  assert.equal(calls.length, 1, `expected exactly one navigation, got ${JSON.stringify(calls)}`);
+  assert.ok('dismissTo' in calls[0], `expected a dismissal to the owning account, got ${JSON.stringify(calls[0])}`);
+  const href = calls[0].dismissTo;
+  assert.equal(typeof href, 'object', 'the owning account is addressed by route and params');
+  assert.equal(href.pathname, '/accounts/[id]', 'the return stays on the same account detail route');
+  assert.equal(href.params.id, '42', 'the return stays on the same account');
+  assert.equal(typeof href.params.importRefresh, 'string');
+  assert.ok(href.params.importRefresh.length > 0, 'the one-time import refresh marker is present');
+  return href;
+};
+
+const findParent = (node, target) => {
+  if (!node || typeof node !== 'object') return null;
+  const children = [node.children ?? []].flat(Infinity);
+  for (const child of children) {
+    if (child === target) return node;
+    const found = findParent(child, target);
+    if (found) return found;
+  }
+  return null;
+};
+
+const accepted = overrides => ({ statementSha256: DIGEST, results: [
+  { line: 3, action: 'pending', status: 'pending', transactionId: null, ...overrides },
+] });
+
+async function confirmOnce(ctx, tree, outcome) {
+  const request = deferred();
+  ctx.state.confirmDeferreds.push(request);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  if (outcome.resolve) request.resolve(outcome.resolve);
+  else request.reject(outcome.reject);
+  await pending;
+  await tick();
+  return render(ctx);
+}
+
+test('a registered confirmation returns once to the owning account detail and refreshes account data', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  let tree = await loadPreview(ctx, result({ rows: [row(0)], digest: DIGEST }));
+  tree = await openReview(ctx, tree);
+  assert.deepEqual(navigationCalls(ctx), [], 'opening the review never leaves the screen');
+
+  const request = deferred();
+  ctx.state.confirmDeferreds.push(request);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  assert.deepEqual(navigationCalls(ctx), [], 'a pending confirmation never leaves the screen');
+
+  request.resolve(accepted({ status: 'created', transactionId: '201' }));
+  await pending;
+  await tick();
+  tree = render(ctx);
+
+  const target = accountReturn(ctx);
+  assert.deepEqual(Object.keys(target.params).sort(), ['id', 'importRefresh'],
+    'the owning account detail is the only target, reached without a second stack entry');
+  assert.equal(ctx.state.confirmCalls.length, 1, 'returning to the account never posts again');
+  assert.ok(ctx.state.invalidations.includes('accounts'), 'the account list balances are invalidated in the shared query cache');
+  assert.ok(ctx.state.invalidations.includes('dashboardSummary'), 'the dashboard balances are invalidated in the shared query cache');
+
+  const replay = button(tree, 'Confirmar');
+  assert.equal(replay.props.disabled, true);
+  await replay.props.onPress();
+  await tick();
+  accountReturn(ctx);
+  assert.deepEqual(navigationCalls(ctx).length, 1, 'a second tap never navigates twice');
+  assert.equal(ctx.state.confirmCalls.length, 1, 'a second tap never writes again');
+});
+
+test('an accepted result without any newly created row still returns once to the account', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  let tree = await loadPreview(ctx, result({ rows: [row(0)], digest: DIGEST }));
+  tree = await openReview(ctx, tree);
+  tree = await confirmOnce(ctx, tree, { resolve: accepted({ status: 'linked', action: 'link', transactionId: '91' }) });
+  assert.match(screenText(tree), /Confirmación registrada/);
+  accountReturn(ctx);
+  assert.equal(ctx.state.confirmCalls.length, 1);
+});
+
+test('a failed, cancelled or stale confirmation never returns to the account', async () => {
+  const failed = setup();
+  await pickValidFile(failed);
+  let tree = await loadPreview(failed, result({ rows: [row(0)], digest: DIGEST }));
+  tree = await openReview(failed, tree);
+  tree = await confirmOnce(failed, tree, {
+    reject: new failed.FakeConfirmationError('statement_digest_mismatch', 'El archivo no coincide con la vista previa. Vuelve a leerlo.'),
+  });
+  assert.deepEqual(navigationCalls(failed), [], 'a rejected confirmation stays on the screen');
+  assert.deepEqual(failed.state.invalidations, [], 'a rejected confirmation refreshes nothing');
+  assert.match(screenText(tree), /no coincide con la vista previa/i);
+
+  const cancelled = setup();
+  await pickValidFile(cancelled);
+  tree = await loadPreview(cancelled, result({ rows: [row(0)], digest: DIGEST }));
+  tree = await openReview(cancelled, tree);
+  await confirmOnce(cancelled, tree, { reject: new cancelled.FakeConfirmationError('cancelled', 'Confirmación cancelada.') });
+  assert.deepEqual(navigationCalls(cancelled), [], 'a cancelled confirmation stays on the screen');
+  assert.deepEqual(cancelled.state.invalidations, [], 'a cancelled confirmation refreshes nothing');
+
+  const stale = setup();
+  await pickValidFile(stale);
+  tree = await loadPreview(stale, result({ rows: [row(0)], digest: DIGEST }));
+  tree = await openReview(stale, tree);
+  const request = deferred();
+  stale.state.confirmDeferreds.push(request);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  stale.state.pickerResult = { canceled: true, assets: null };
+  tree = render(stale);
+  await button(tree, 'Seleccionar archivo CSV').props.onPress();
+  await tick();
+  request.resolve(accepted({ status: 'created', transactionId: '201' }));
+  await pending;
+  await tick();
+  assert.deepEqual(navigationCalls(stale), [], 'a stale response for a changed file never navigates');
+  assert.deepEqual(stale.state.invalidations, [], 'a stale response refreshes nothing');
+});
+
+test('the final CTA keeps the shared filled button styling, a spacing wrapper and an accessible busy state', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  let tree = await loadPreview(ctx, result({ rows: [row(0)], digest: DIGEST }));
+  tree = await openReview(ctx, tree);
+
+  const confirm = button(tree, 'Confirmar');
+  assert.equal(confirm.props.className, undefined,
+    'the CTA never overrides the shared filled button classes with a bare spacing class');
+  const wrapper = findParent(footerOf(tree), confirm);
+  assert.ok(wrapper, 'the CTA is wrapped');
+  assert.equal(wrapper.type, 'View', 'the spacing lives in a wrapper instead of the shared button');
+  assert.match(String(wrapper.props.className), /(?:^|\s)mt-4(?:\s|$)/);
+  assert.equal(confirm.props.disabled, false);
+  assert.deepEqual({ ...confirm.props.accessibilityState }, { disabled: false, busy: false });
+
+  const request = deferred();
+  ctx.state.confirmDeferreds.push(request);
+  const pending2 = button(render(ctx), 'Confirmar').props.onPress();
+  tree = render(ctx);
+  const busy = button(tree, 'Confirmar');
+  assert.equal(busy.props.loading, true);
+  assert.equal(busy.props.disabled, true);
+  assert.deepEqual({ ...busy.props.accessibilityState }, { disabled: true, busy: true });
+  assert.match(screenText(tree), /Confirmando la importación/);
+
+  request.resolve(accepted({ status: 'created', transactionId: '201' }));
+  await pending2;
+  await tick();
+  tree = render(ctx);
+  const done = button(tree, 'Confirmar');
+  assert.equal(done.props.disabled, true, 'a registered confirmation cannot be sent again');
+  assert.deepEqual({ ...done.props.accessibilityState }, { disabled: true, busy: false });
+});
+
+// ---- Individual registration through the normal movement form ----
+
+test('confirmed rows are excluded from batch decisions and only pending rows stay actionable', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [row(0), row(1, { line: 4, description: 'Pago pendiente' })];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    confirmedRows: [{ line: 3, status: 'created', transactionId: '201' }],
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 0, candidates: [] },
+      { line: 4, candidate_count: 0, candidates: [] },
+    ] },
+  }));
+
+  assert.deepEqual(pageRows(tree).map(item => item.line), [4], 'the resolved row is no longer actionable');
+  assert.match(screenText(tree), /Línea 3: movimiento creado #201/);
+  tree = await openReview(ctx, tree);
+  const review = text(footerOf(tree));
+  assert.match(review, /Línea 4/);
+  assert.doesNotMatch(review, /Línea 3/);
+
+  const request = deferred();
+  ctx.state.confirmDeferreds.push(request);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.state.confirmCalls[0].payload.decisions)), [
+    { line: 4, action: 'pending' },
+  ]);
+  request.resolve({ statementSha256: DIGEST, results: [{ line: 4, action: 'pending', status: 'pending', transactionId: null }] });
+  await pending;
+  await tick();
+});
+
+test('the one-by-one launch passes only an opaque token and a new file closes that session', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const tree = await loadPreview(ctx, result({
+    rows: [row(0)], digest: DIGEST,
+    reconciliation: { complete: true, rows: [{ line: 3, candidate_count: 0, candidates: [] }] },
+  }));
+  const launch = button(tree, 'Registrar uno a uno');
+  assert.ok(launch);
+  launch.props.onPress();
+  await tick();
+  const pushed = ctx.state.routerCalls.filter(call => call.push).map(call => call.push);
+  assert.equal(pushed.length, 1);
+  assert.equal(typeof pushed[0], 'object');
+  assert.equal(pushed[0].pathname, '/transaction/new');
+  assert.deepEqual(Object.keys(pushed[0].params), ['bancamigaIndividual']);
+  const token = pushed[0].params.bancamigaIndividual;
+  assert.match(token, /^bancamiga-individual-/);
+  assert.equal(token.includes(DIGEST), false);
+  assert.equal(token.includes('statement.csv'), false);
+
+  const sessions = ctx.harness.load('utils/bancamigaIndividualSession.ts');
+  const session = sessions.getBancamigaIndividualSession(token);
+  assert.ok(session);
+  assert.equal(session.statementSha256, DIGEST);
+  assert.equal(session.pick.name, 'statement.csv');
+  assert.equal(session.rows.length, 1);
+
+  ctx.state.pickerResult = { canceled: false, assets: [{ name: 'statement.csv', size: 184, uri: 'content://com.android.providers.downloads/document/1' }] };
+  await button(render(ctx), 'Seleccionar archivo CSV').props.onPress();
+  await tick();
+  assert.equal(sessions.getBancamigaIndividualSession(token), null, 'another file closes the scoped individual session');
+});
+
+test('individual registration stays hidden without a complete comparison', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const tree = await loadPreview(ctx, result({ rows: [row(0)], digest: DIGEST }));
+  assert.equal(button(tree, 'Registrar uno a uno'), undefined);
+  assert.match(screenText(tree), /no está disponible sin una comparación completa/i);
 });

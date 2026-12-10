@@ -110,6 +110,12 @@ export interface BancamigaReconciliation {
   rows: BancamigaReconciliationRow[];
 }
 
+export interface BancamigaConfirmedRow {
+  line: number;
+  status: 'created' | 'linked';
+  transactionId: string;
+}
+
 export interface BancamigaPreviewResult {
   // Additive: older servers did not return a digest and those previews stay read-only.
   statementSha256: string | null;
@@ -127,6 +133,8 @@ export interface BancamigaPreviewResult {
   issues: BancamigaPreviewIssue[];
   // null means the server did not report a comparison at all; it is never "no matches".
   reconciliation: BancamigaReconciliation | null;
+  // Additive receipts for rows already resolved for this digest; an older payload simply has none.
+  confirmedRows: BancamigaConfirmedRow[];
 }
 
 const ISSUE_MESSAGES: Record<string, string> = {
@@ -417,6 +425,22 @@ function parseReconciliation(
   return { complete: true, rows };
 }
 
+function parseConfirmedRows(value: unknown): BancamigaConfirmedRow[] {
+  if (!Array.isArray(value)) return [];
+  const rows: BancamigaConfirmedRow[] = [];
+  const seenLines = new Set<number>();
+  for (const raw of value) {
+    if (!isRecord(raw)) continue;
+    const line = safeInteger(raw.line, 1);
+    const transactionId = safeInteger(raw.transaction_id, 1);
+    const status = raw.status === 'created' || raw.status === 'linked' ? raw.status : null;
+    if (line === null || transactionId === null || status === null || seenLines.has(line)) continue;
+    seenLines.add(line);
+    rows.push({ line, status, transactionId: String(transactionId) });
+  }
+  return rows;
+}
+
 function parseIssue(value: unknown): BancamigaPreviewIssue {
   const row = isRecord(value) ? value : {};
   const line = safeInteger(row.line, 1) ?? 0;
@@ -465,6 +489,7 @@ function parsePreview(value: unknown, requestedAccountId: string): BancamigaPrev
     rows,
     issues: value.issues.map(parseIssue),
     reconciliation: parseReconciliation(value.reconciliation, rows),
+    confirmedRows: parseConfirmedRows(value.confirmed_rows),
   };
 }
 

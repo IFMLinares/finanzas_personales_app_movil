@@ -1,6 +1,9 @@
 import type { BancamigaPreviewRow } from '@/services/bancamigaPreviewService';
+import { formatBancamigaExactUnits } from '@/utils/bancamigaDisplayMoney';
 
 export const BANCAMIGA_CONFIRM_MAX_DECISIONS = 100;
+// The backend counts Unicode code points, so a 1000-emoji note is exactly at the limit.
+export const BANCAMIGA_CONFIRM_MAX_NOTES = 1000;
 export const BANCAMIGA_STATEMENT_SHA256 = /^[0-9a-f]{64}$/;
 
 export type BancamigaDirection = 'IN' | 'EX';
@@ -10,6 +13,7 @@ export interface BancamigaNewDecision {
   line: number;
   action: 'new';
   category_id: number;
+  notes?: string;
 }
 
 export interface BancamigaLinkDecision {
@@ -29,6 +33,7 @@ export interface BancamigaSelection {
   action: BancamigaDecisionAction;
   categoryId?: string | null;
   transactionId?: string | null;
+  notes?: string | null;
 }
 
 export type BancamigaSelectionMap = Record<string, BancamigaSelection | undefined>;
@@ -48,6 +53,27 @@ export function categoryTypeForRow(row: Pick<BancamigaPreviewRow, 'credit' | 'de
 
 export function selectionFor(selections: BancamigaSelectionMap, line: number): BancamigaSelection {
   return selections[String(line)] ?? selections[line] ?? { action: 'pending' };
+}
+
+export function countBancamigaNotes(value: string): number {
+  return Array.from(value).length;
+}
+
+export function limitBancamigaNotes(value: string): string {
+  if (typeof value !== 'string') return '';
+  return Array.from(value).slice(0, BANCAMIGA_CONFIRM_MAX_NOTES).join('');
+}
+
+// Optional notes travel only when they carry text; omitted and blank notes keep the old intent.
+export function normalizeBancamigaNotes(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') invalid('Las notas no son válidas.');
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  if (countBancamigaNotes(trimmed) > BANCAMIGA_CONFIRM_MAX_NOTES) {
+    invalid(`Las notas admiten como máximo ${BANCAMIGA_CONFIRM_MAX_NOTES} caracteres.`);
+  }
+  return trimmed;
 }
 
 function positiveInteger(value: unknown): number | null {
@@ -80,7 +106,10 @@ export function buildBancamigaDecisions(
     if (selection.action === 'new') {
       const categoryId = positiveInteger(selection.categoryId);
       if (categoryId === null) invalid(`La decisión de la línea ${row.line} necesita una categoría válida.`);
-      return { line: row.line, action: 'new', category_id: categoryId };
+      const notes = normalizeBancamigaNotes(selection.notes);
+      return notes === undefined
+        ? { line: row.line, action: 'new', category_id: categoryId }
+        : { line: row.line, action: 'new', category_id: categoryId, notes };
     }
     if (selection.action === 'link') {
       const transactionId = positiveInteger(selection.transactionId);
@@ -114,16 +143,22 @@ function addExact(left: ExactDecimal, right: ExactDecimal): ExactDecimal {
   return { units: rescale(left, scale) + rescale(right, scale), scale };
 }
 
-function formatExact(value: ExactDecimal, currency: string, trim: boolean, plus: boolean): string {
-  const minimumScale = 2;
-  const scale = Math.max(value.scale, minimumScale);
-  const negative = value.units < 0n;
-  const digits = (negative ? -value.units : value.units).toString().padStart(scale + 1, '0');
-  const whole = digits.slice(0, -scale);
-  let fraction = digits.slice(-scale);
-  if (trim) fraction = fraction.replace(/0+$/, '').padEnd(minimumScale, '0');
-  const sign = negative ? '-' : plus && value.units > 0n ? '+' : '';
-  return `${sign}${whole}.${fraction}${currency ? ` ${currency}` : ''}`;
+function formatExact(value: ExactDecimal, currency: string, plus: boolean): string {
+  return formatBancamigaExactUnits(value.units, value.scale, currency, plus);
+}
+
+export function buildBancamigaIndividualDecision(
+  line: number,
+  categoryId: unknown,
+  notes: unknown,
+): BancamigaNewDecision {
+  if (!Number.isSafeInteger(line) || line < 1) invalid('La fila no tiene un número de línea válido.');
+  const parsedCategory = positiveInteger(categoryId);
+  if (parsedCategory === null) invalid(`La decisión de la línea ${line} necesita una categoría válida.`);
+  const normalizedNotes = normalizeBancamigaNotes(notes);
+  return normalizedNotes === undefined
+    ? { line, action: 'new', category_id: parsedCategory }
+    : { line, action: 'new', category_id: parsedCategory, notes: normalizedNotes };
 }
 
 export function bancamigaRowDelta(
@@ -132,11 +167,11 @@ export function bancamigaRowDelta(
   currency: string,
 ): string | null {
   if (typeof currency !== 'string' || !currency) return null;
-  if (!selection || selection.action !== 'new') return formatExact({ units: 0n, scale: 2 }, currency, false, false);
+  if (!selection || selection.action !== 'new') return formatExact({ units: 0n, scale: 2 }, currency, false);
   const credit = row.credit !== null;
   const amount = parseExactDecimal(credit ? row.credit : row.debit);
   if (!amount) return null;
-  return formatExact({ units: credit ? amount.units : -amount.units, scale: amount.scale }, currency, false, true);
+  return formatExact({ units: credit ? amount.units : -amount.units, scale: amount.scale }, currency, true);
 }
 
 export function bancamigaTotalDelta(
@@ -154,5 +189,5 @@ export function bancamigaTotalDelta(
     if (!amount) return null;
     total = addExact(total, { units: credit ? amount.units : -amount.units, scale: amount.scale });
   }
-  return formatExact(total, currency, true, true);
+  return formatExact(total, currency, true);
 }

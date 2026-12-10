@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Typography } from '@/components/ui/Typography';
+import { Button } from '@/components/ui/Button';
 import { SelectModal } from '@/components/ui/SelectModal';
 import { CustomNumpad } from '@/components/ui/CustomNumpad';
 import { DatePickerBottomSheet } from '@/components/ui/DatePickerBottomSheet';
@@ -17,14 +18,30 @@ import { formatCurrency, getCurrencySymbol } from '@/utils/formatters';
 import { appendMoneyDigit, deleteMoneyDigit, normalizeMoneyDisplay } from '@/utils/moneyInput';
 import { useAuth } from '@/contexts/AuthContext';
 import { parseVehicleId } from '@/utils/vehicleProfiles';
+import { formatBancamigaMoney } from '@/utils/bancamigaDisplayMoney';
 import { completeVehicleExpenseReturn, discardVehicleExpenseReturn, getVehicleExpenseReturnScope } from '@/utils/vehicleExpenseReturn';
 import { joinBinanceTransactionNotes, splitBinanceTransactionNotes } from '@/utils/binanceTransactionNotes';
+import { BancamigaConfirmationError, confirmBancamigaStatement } from '@/services/bancamigaConfirmationService';
+import {
+  BANCAMIGA_CONFIRM_MAX_NOTES,
+  buildBancamigaIndividualDecision,
+  categoryTypeForRow,
+  countBancamigaNotes,
+  limitBancamigaNotes,
+} from '@/utils/bancamigaConfirmation';
+import {
+  closeBancamigaIndividualSession,
+  getBancamigaIndividualSession,
+  markBancamigaIndividualRowResolved,
+  nextBancamigaIndividualStep,
+} from '@/utils/bancamigaIndividualSession';
 
 export default function NewTransactionScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { type: initialType, id, vehicleExpenseReturn } = useLocalSearchParams();
+  const { type: initialType, id, vehicleExpenseReturn, bancamigaIndividual } = useLocalSearchParams();
   const returnToken = typeof vehicleExpenseReturn === 'string' ? vehicleExpenseReturn : null;
+  const individualToken = typeof bancamigaIndividual === 'string' ? bancamigaIndividual : null;
   const { user } = useAuth();
   const userId = parseVehicleId(user?.id);
   const vehicleReturnScope = returnToken ? getVehicleExpenseReturnScope(returnToken) : null;
@@ -55,6 +72,19 @@ export default function NewTransactionScreen() {
   const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showCreateCategoryModal, setShowCreateCategoryModal] = useState(false);
+
+  // Import mode uses the normal form, but its scope lives only in memory behind an opaque token.
+  const individualSession = individualToken ? getBancamigaIndividualSession(individualToken) : null;
+  const individualStart = individualSession ? nextBancamigaIndividualStep(individualSession, null) : null;
+  const [individualLine, setIndividualLine] = useState<number | null>(() => individualStart?.line ?? null);
+  const [individualFinished, setIndividualFinished] = useState(() => !!individualSession && individualStart === null);
+  const [individualSaving, setIndividualSaving] = useState(false);
+  const [individualError, setIndividualError] = useState('');
+  const [individualNotice, setIndividualNotice] = useState('');
+  const individualInFlight = useRef(false);
+  const individualEpoch = useRef(0);
+  const individualMounted = useRef(true);
+  const individualAbort = useRef<AbortController | null>(null);
 
   // Queries
   const { data: summary } = useQuery({
@@ -125,6 +155,52 @@ export default function NewTransactionScreen() {
       showToast({ message: errorMsg, type: 'error' });
     }
   });
+
+  useEffect(() => {
+    individualMounted.current = true;
+    return () => {
+      individualMounted.current = false;
+      individualEpoch.current += 1;
+      individualAbort.current?.abort();
+      individualAbort.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!individualToken || !individualSession) return;
+    if (!user || user.id === undefined || String(user.id) !== individualSession.scope.userId) {
+      individualEpoch.current += 1;
+      individualAbort.current?.abort();
+      individualAbort.current = null;
+      individualInFlight.current = false;
+      closeBancamigaIndividualSession(individualToken);
+    }
+  }, [individualToken, user]);
+
+  useEffect(() => {
+    if (!individualSession || individualLine === null) return;
+    const row = individualSession.rows.find(item => item.line === individualLine);
+    if (!row) {
+      setIndividualFinished(true);
+      setIndividualLine(null);
+      return;
+    }
+    setType(categoryTypeForRow(row));
+    setAmount(normalizeMoneyDisplay((row.credit !== null ? row.credit : row.debit) ?? '0'));
+    setTitle(row.description || 'Movimiento Bancamiga');
+    setNotes('');
+    setSelectedCategory(null);
+    setErrors({});
+    setDate(new Date(row.occurred_at));
+    setIndividualError('');
+    setIndividualNotice('');
+  }, [individualToken, individualLine]);
+
+  useEffect(() => {
+    if (!individualSession || !Array.isArray(accounts)) return;
+    const match = accounts.find(item => String(item.id) === individualSession.scope.accountId);
+    if (match) setSelectedAccount(match);
+  }, [individualToken, accounts]);
 
   // Efecto para cargar los datos de la transacción en modo edición
   useEffect(() => {
@@ -301,6 +377,98 @@ export default function NewTransactionScreen() {
 
     mutation.mutate(payload);
   };
+
+  const advanceIndividual = (token: string, afterLine: number) => {
+    const fresh = getBancamigaIndividualSession(token);
+    const next = nextBancamigaIndividualStep(fresh, afterLine);
+    if (!next) {
+      setIndividualLine(null);
+      setIndividualFinished(true);
+      return;
+    }
+    setIndividualLine(next.line);
+  };
+
+  const handleIndividualSave = () => {
+    if (!individualSession || individualLine === null || individualInFlight.current || individualSaving) return;
+    const row = individualSession.rows.find(item => item.line === individualLine);
+    if (!row) {
+      setIndividualError('La fila ya no está disponible. Vuelve a la vista previa.');
+      return;
+    }
+    if (!selectedCategory || !categories.some(category => String(category.id) === String(selectedCategory.id) && category.type === categoryTypeForRow(row))) {
+      setIndividualError(`Elige una categoría de ${categoryTypeForRow(row) === 'IN' ? 'ingreso' : 'gasto'} para esta fila.`);
+      setErrors(current => ({ ...current, category: 'Selecciona una categoría válida' }));
+      return;
+    }
+    const notesLength = countBancamigaNotes(notes.trim());
+    if (notesLength > BANCAMIGA_CONFIRM_MAX_NOTES) {
+      setIndividualError(`Las notas admiten como máximo ${BANCAMIGA_CONFIRM_MAX_NOTES} caracteres.`);
+      setErrors(current => ({ ...current, notes: `Máximo ${BANCAMIGA_CONFIRM_MAX_NOTES} caracteres` }));
+      return;
+    }
+    let decision;
+    try {
+      decision = buildBancamigaIndividualDecision(individualLine, selectedCategory.id, notes);
+    } catch (error) {
+      setIndividualError(error instanceof Error ? error.message : 'Revisa la categoría y las notas.');
+      return;
+    }
+    const token = individualSession.token;
+    const epoch = individualEpoch.current + 1;
+    individualEpoch.current = epoch;
+    individualInFlight.current = true;
+    const controller = new AbortController();
+    individualAbort.current = controller;
+    setIndividualSaving(true);
+    setIndividualError('');
+    setIndividualNotice('');
+    setErrors({});
+    confirmBancamigaStatement(
+      individualSession.scope,
+      individualSession.pick,
+      { statementSha256: individualSession.statementSha256, decisions: [decision] },
+      { signal: controller.signal },
+    ).then(result => {
+      if (!individualMounted.current || individualEpoch.current !== epoch) return;
+      const fresh = getBancamigaIndividualSession(token);
+      if (!fresh || !fresh.scope || fresh.scope.accountId !== individualSession.scope.accountId) {
+        setIndividualError('El registro individual ya no está disponible. Vuelve a la vista previa.');
+        return;
+      }
+      const lineResult = result.results.find(item => item.line === individualLine);
+      if (!lineResult || lineResult.action !== 'new' || lineResult.status !== 'created' || !lineResult.transactionId) {
+        setIndividualError('El servidor no confirmó la creación de esta fila. Vuelve a la vista previa.');
+        return;
+      }
+      if (!markBancamigaIndividualRowResolved(token, individualLine, 'created', lineResult.transactionId)) {
+        setIndividualError('El registro individual ya no está disponible. Vuelve a la vista previa.');
+        return;
+      }
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['recentTransactions'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] });
+      showToast({ message: `Línea ${individualLine}: movimiento registrado`, type: 'success' });
+      advanceIndividual(token, individualLine);
+    }).catch(error => {
+      if (!individualMounted.current || individualEpoch.current !== epoch) return;
+      setIndividualError(error instanceof BancamigaConfirmationError
+        ? error.message
+        : 'No se pudo registrar esta fila. Vuelve a intentarlo.');
+    }).finally(() => {
+      if (!individualMounted.current || individualEpoch.current !== epoch) return;
+      individualInFlight.current = false;
+      individualAbort.current = null;
+      setIndividualSaving(false);
+    });
+  };
+
+  const handleIndividualSkip = () => {
+    if (!individualSession || individualLine === null || individualSaving || individualInFlight.current) return;
+    setIndividualNotice(`Línea ${individualLine}: queda pendiente.`);
+    advanceIndividual(individualSession.token, individualLine);
+  };
+
   const handleCreateCategory = async (name: string, icon: string) => {
     if (type === 'TR') return;
     try {
@@ -334,6 +502,89 @@ export default function NewTransactionScreen() {
   const isTransfer = type === 'TR';
   const accentColor = isIncome ? '#12b76a' : isExpense ? '#f04438' : '#465fff';
   const destinationAmount = calculateDestinationAmount();
+  const individualMode = !!individualToken;
+  const individualRow = individualSession && individualLine !== null
+    ? individualSession.rows.find(item => item.line === individualLine) ?? null
+    : null;
+  const individualCandidates = individualSession && individualRow
+    ? individualSession.candidates[String(individualRow.line)] ?? []
+    : [];
+
+  if (individualMode && !individualSession) {
+    return <SafeAreaView className="flex-1 bg-gray-950" edges={['top', 'bottom']}>
+      <View className="flex-row items-center px-5 py-4 border-b border-white/5">
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver a la vista previa" onPress={() => router.back()}>
+          <Ionicons name="close" size={24} color="white" />
+        </TouchableOpacity>
+      </View>
+      <View className="px-5 pt-6">
+        <Typography weight="bold" className="text-white mb-2">Registro individual no disponible</Typography>
+        <Typography className="text-ink-secondary" accessibilityRole="alert">
+          La sesión de este registro individual se cerró o cambió el archivo. Vuelve a la vista previa para empezar de nuevo.
+        </Typography>
+      </View>
+    </SafeAreaView>;
+  }
+
+  if (individualSession && individualFinished) {
+    const resolvedCount = Object.keys(individualSession.resolved).length;
+    return <SafeAreaView className="flex-1 bg-gray-950" edges={['top', 'bottom']}>
+      <View className="flex-row items-center px-5 py-4 border-b border-white/5">
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver a la vista previa" onPress={() => router.back()}>
+          <Ionicons name="close" size={24} color="white" />
+        </TouchableOpacity>
+      </View>
+      <View className="px-5 pt-6">
+        <Typography weight="bold" className="text-white mb-2">Registro individual terminado</Typography>
+        <Typography className="text-ink-secondary mb-4">
+          {`Se registraron ${resolvedCount} ${resolvedCount === 1 ? 'fila' : 'filas'} en este recorrido. Las filas omitidas siguen pendientes en la vista previa.`}
+        </Typography>
+        <Button title="Volver a la vista previa" accessibilityRole="button" accessibilityLabel="Volver a la vista previa"
+          onPress={() => router.back()} />
+      </View>
+    </SafeAreaView>;
+  }
+
+  if (individualSession && individualRow && individualCandidates.length > 0) {
+    return <SafeAreaView className="flex-1 bg-gray-950" edges={['top', 'bottom']}>
+      <View className="flex-row items-center px-5 py-4 border-b border-white/5">
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver a la vista previa" onPress={() => router.back()}>
+          <Ionicons name="close" size={24} color="white" />
+        </TouchableOpacity>
+      </View>
+      <ScrollView className="flex-1 px-5" contentContainerStyle={{ paddingBottom: 24 }}>
+        <Typography weight="bold" className="text-white mb-2">Esta fila tiene coincidencias</Typography>
+        <Typography className="text-ink-secondary mb-4">
+          {`Línea ${individualRow.line} · ${individualRow.description || 'Sin descripción'}`}
+        </Typography>
+        <Typography className="text-ink-secondary mb-3">
+          No se registra como nuevo desde este formulario. Vuelve a la vista previa para vincularla a uno de los movimientos existentes.
+        </Typography>
+        {individualCandidates.map(candidate => {
+          const amount = formatBancamigaMoney(candidate.amount, candidate.currency) ?? 'Importe no disponible';
+          return <View key={candidate.id} className="border border-white/10 rounded-2xl px-4 py-3 mb-3 flex-row items-center">
+            <View className="flex-1 pr-3">
+              <Typography weight="semibold" className="text-white">{`Movimiento #${candidate.id}`}</Typography>
+              <Typography variant="caption" className="text-ink-secondary">{`${candidate.kind} · ${amount}`}</Typography>
+              <Typography variant="caption" className="text-ink-tertiary">{candidate.occurred_at}</Typography>
+            </View>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Ver movimiento ${candidate.id}`}
+              onPress={() => router.push(`/transaction/${candidate.id}` as any)}
+              className="w-11 h-11 items-center justify-center border border-emerald-400/60 bg-emerald-500/10">
+              <Ionicons name="eye-outline" size={20} color="#34d399" />
+            </TouchableOpacity>
+          </View>;
+        })}
+        {!!individualNotice && <Typography accessibilityLiveRegion="polite" className="text-ink-secondary mb-3">{individualNotice}</Typography>}
+        <View className="gap-3 mt-2">
+          <Button title="Volver a la vista previa" accessibilityRole="button" accessibilityLabel="Volver a la vista previa"
+            onPress={() => router.back()} />
+          <Button title="Omitir y continuar" accessibilityRole="button" accessibilityLabel="Omitir y continuar"
+            variant="outline" onPress={handleIndividualSkip} />
+        </View>
+      </ScrollView>
+    </SafeAreaView>;
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-gray-950" edges={['top', 'bottom']}>
@@ -346,7 +597,9 @@ export default function NewTransactionScreen() {
           <Ionicons name="close" size={24} color="white" />
         </TouchableOpacity>
 
-        {!contextualExpense && <View className="flex-row bg-gray-900 p-1 rounded-2xl">
+        {individualMode && <Typography weight="bold" className="text-white">Registro individual</Typography>}
+
+        {!contextualExpense && !individualMode && <View className="flex-row bg-gray-900 p-1 rounded-2xl">
           {(['EX', 'IN', 'TR'] as const).map((t) => (
             <TouchableOpacity
               key={t}
@@ -370,6 +623,14 @@ export default function NewTransactionScreen() {
 
       <ScrollView className="flex-1 px-5 pt-3" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 12 }}>
         {invalidReturnRoute && <Typography variant="caption" className="text-error-500 mb-4">Este retorno de vehículo no puede editar una transacción existente. Cierra la pantalla y vuelve al formulario del vehículo.</Typography>}
+        {individualMode && <View className="mb-4">
+          <Typography className="text-ink-secondary mb-1">
+            {`Línea ${individualRow?.line ?? individualLine ?? '—'} del extracto. La fecha, la cuenta, el concepto, la dirección y el monto vienen del CSV y no se editan.`}
+          </Typography>
+          <Typography className="text-ink-tertiary">Elige la categoría y, si quieres, agrega notas. Al guardar pasas a la siguiente fila.</Typography>
+        </View>}
+        {!!individualError && <Typography accessibilityRole="alert" className="text-error-500 mb-3">{individualError}</Typography>}
+        {!!individualNotice && <Typography accessibilityLiveRegion="polite" className="text-ink-secondary mb-3">{individualNotice}</Typography>}
         {/* Amount Display */}
         <View className="items-center mb-4">
           <Typography variant="label" weight="bold" className={`mb-2 uppercase tracking-wide ${errors.amount ? 'text-error-500' : 'text-gray-500'}`}>Monto</Typography>
@@ -383,7 +644,9 @@ export default function NewTransactionScreen() {
         <View className="gap-2 mb-3">
           <View>
             <TouchableOpacity
-              onPress={() => setShowDatePicker(true)}
+              disabled={individualMode}
+              accessibilityState={{ disabled: individualMode }}
+              onPress={() => { if (!individualMode) setShowDatePicker(true); }}
               className="flex-row items-center justify-between border p-3 rounded-2xl bg-white/5 border-white/5"
             >
               <View className="flex-row items-center">
@@ -395,14 +658,16 @@ export default function NewTransactionScreen() {
                   <Typography className="text-white" weight="semibold">{formattedDate}</Typography>
                 </View>
               </View>
-              <Ionicons name="chevron-forward" size={16} color="#4b5563" />
+              {!individualMode && <Ionicons name="chevron-forward" size={16} color="#4b5563" />}
             </TouchableOpacity>
           </View>
 
           {!isTransfer && (
             <View>
               <TouchableOpacity
-                onPress={() => { setShowAccountModal(true); setErrors(prev => ({...prev, account: ''})); }}
+                disabled={individualMode}
+                accessibilityState={{ disabled: individualMode }}
+                onPress={() => { if (!individualMode) { setShowAccountModal(true); setErrors(prev => ({...prev, account: ''})); } }}
                 className={`flex-row items-center justify-between border p-3 rounded-2xl ${errors.account ? 'border-error-500/50 bg-error-500/5' : 'bg-white/5 border-white/5'}`}
               >
                 <View className="flex-row items-center">
@@ -412,11 +677,11 @@ export default function NewTransactionScreen() {
                   <View>
                     <Typography variant="caption" className="text-gray-500 font-bold uppercase text-[10px]">Cuenta</Typography>
                     <Typography className={selectedAccount ? 'text-white' : 'text-gray-400'} weight="semibold">
-                      {selectedAccount ? (selectedAccount as any).name : 'Seleccionar cuenta'}
+                      {selectedAccount ? (selectedAccount as any).name : (individualSession ? individualSession.accountName || `Cuenta #${individualSession.scope.accountId}` : 'Seleccionar cuenta')}
                     </Typography>
                   </View>
                 </View>
-                <Ionicons name="chevron-forward" size={16} color="#4b5563" />
+                {!individualMode && <Ionicons name="chevron-forward" size={16} color="#4b5563" />}
               </TouchableOpacity>
               {errors.account && <Typography variant="caption" className="text-error-500 mt-1 ml-1">{errors.account}</Typography>}
             </View>
@@ -517,6 +782,7 @@ export default function NewTransactionScreen() {
                   <Ionicons name="pricetag-outline" size={18} color="#64748b" style={{ marginRight: 12 }} />
                   <TextInput 
                     value={title} 
+                    editable={!individualMode}
                     onChangeText={text => { setTitle(text); setErrors(prev => ({...prev, title: ''})); }} 
                     placeholder="Concepto (ej. Almuerzo, Gasolina)" 
                     placeholderTextColor="#4b5563" 
@@ -531,14 +797,21 @@ export default function NewTransactionScreen() {
                 <View className={`border px-4 h-14 rounded-2xl flex-row items-center transition-colors ${errors.notes ? 'border-error-500/50 bg-error-500/5' : 'bg-white/5 border-white/5'}`}>
                   <Ionicons name="document-text-outline" size={18} color="#64748b" style={{ marginRight: 12 }} />
                   <TextInput 
-                    value={notes} 
-                    onChangeText={text => { setNotes(text); setErrors(prev => ({...prev, notes: ''})); }} 
-                    placeholder="Notas adicionales (opcional)" 
+                    value={notes}
+                    onChangeText={text => {
+                      const next = individualMode ? limitBancamigaNotes(text) : text;
+                      setNotes(next);
+                      setErrors(prev => ({...prev, notes: ''}));
+                    }}
+                    placeholder="Notas adicionales (opcional)"
                     placeholderTextColor="#4b5563" 
                     className="flex-1 text-white font-medium h-full" 
                     style={{ fontFamily: 'Outfit_400Regular' }} 
                   />
                 </View>
+                {individualMode && <Typography variant="caption" className="text-ink-tertiary mt-1 ml-1">
+                  {`${countBancamigaNotes(notes)}/${BANCAMIGA_CONFIRM_MAX_NOTES} caracteres`}
+                </Typography>}
                 {errors.notes && <Typography variant="caption" className="text-error-500 mt-1 ml-1">{errors.notes}</Typography>}
               </View>
             </>
@@ -546,7 +819,24 @@ export default function NewTransactionScreen() {
         </View>
 
       </ScrollView>
-        <View className="shrink-0 px-3 py-1 bg-gray-950 border-t border-white/10">
+        {individualMode ? <View className="shrink-0 px-5 py-4 bg-gray-950 border-t border-white/10 gap-3">
+          <Button title="Guardar y continuar" accessibilityRole="button" accessibilityLabel="Guardar y continuar con la siguiente fila"
+            onPress={handleIndividualSave} loading={individualSaving} disabled={individualSaving}
+            accessibilityState={{ busy: individualSaving, disabled: individualSaving }} />
+          <View className="flex-row gap-3">
+            <View className="flex-1">
+              <Button title="Omitir" accessibilityRole="button" accessibilityLabel="Omitir esta fila y continuar"
+                variant="outline" onPress={handleIndividualSkip} disabled={individualSaving} />
+            </View>
+            <View className="flex-1">
+              <Button title="Salir" accessibilityRole="button" accessibilityLabel="Salir del registro individual"
+                variant="outline" onPress={() => router.back()} disabled={individualSaving} />
+            </View>
+          </View>
+          {individualSaving && <Typography accessibilityLiveRegion="polite" variant="caption" className="text-ink-secondary">
+            Registrando esta fila. No cierres esta pantalla.
+          </Typography>}
+        </View> : <View className="shrink-0 px-3 py-1 bg-gray-950 border-t border-white/10">
           <CustomNumpad 
             onPress={handleNumpadPress} 
             onDelete={handleNumpadDelete}
@@ -555,7 +845,7 @@ export default function NewTransactionScreen() {
             confirmColor={accentColor}
             confirmLabel={isEditing ? "GUARDAR" : "CONFIRMAR"}
           />
-        </View>
+        </View>}
 
       <SelectModal isVisible={showAccountModal} onClose={() => setShowAccountModal(false)} title="Seleccionar Cuenta" options={accounts.map(a => ({ id: a.id, label: a.name, sublabel: `${getCurrencySymbol(a.currency_detail.code)} ${formatCurrency(a.balance)}`, icon: 'briefcase-outline' }))} selectedValue={selectedAccount?.id} onSelect={(opt) => setSelectedAccount(accounts.find(a => a.id === opt.id))} />
       <SelectModal isVisible={showDestinationAccountModal} onClose={() => setShowDestinationAccountModal(false)} title="Hacia (Destino)" options={accounts.map(a => ({ id: a.id, label: a.name, sublabel: `${getCurrencySymbol(a.currency_detail.code)} ${formatCurrency(a.balance)}`, icon: 'swap-horizontal-outline' }))} selectedValue={selectedDestinationAccount?.id} onSelect={(opt) => setSelectedDestinationAccount(accounts.find(a => a.id === opt.id))} />
