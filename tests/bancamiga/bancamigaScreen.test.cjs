@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
-const { uiHarness, elements, text, root } = require('../binance/binance-harness.cjs');
+const { previewHarness, elements, text, root, flatList, footerOf, headerOf,
+  screenElements, screenText, byType, byLabel, button, alertNodes, pageRows, renderedRow } = require('./bancamigaPreviewHarness.cjs');
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
@@ -55,6 +56,8 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
     serviceCalls: [],
     syntheticCalls: [],
     deferreds: [],
+    screen: 'entry',
+    resultToken: null,
   };
   class FakePreviewError extends Error {
     constructor(code, message) { super(message); this.code = code; }
@@ -103,43 +106,52 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
       },
       BancamigaPreviewError: FakePreviewError,
     },
+    '@/services/bancamigaConfirmationService': {
+      confirmBancamigaStatement: () => { throw new Error('unexpected confirmation call'); },
+      BancamigaConfirmationError: class extends Error {},
+    },
   };
-  const harness = uiHarness({
+  const harness = previewHarness({
     accountId,
     expand: ['AcceptedRow', 'RowReconciliation', 'HistoryPagination'],
     confirmation: { boundaries, globals: { __DEV__: isDev === true } },
   });
-  const Component = harness.load('app/accounts/bancamiga/preview/[id].tsx').default;
-  return { harness, Component, state };
+  const Entry = harness.load('app/accounts/bancamiga/preview/[id].tsx').default;
+  const Result = harness.load('app/accounts/bancamiga/result/[token].tsx').default;
+  return { harness, Entry, Result, state };
 }
 
 function render(ctx) {
-  const tree = ctx.harness.render(ctx.Component, {});
+  if (ctx.state.screen === 'result' && ctx.state.resultToken) {
+    ctx.harness.setParams({ token: ctx.state.resultToken });
+    // The layer renders once and its mount/reset effects run; the second pass shows the
+    // post-effect state, exactly what the next frame shows on a device.
+    ctx.harness.render('result', ctx.Result, {});
+    ctx.harness.focus();
+    const tree = ctx.harness.render('result', ctx.Result, {});
+    ctx.harness.focus();
+    return tree;
+  }
+  ctx.harness.setParams({ id: ctx.harness.getId() });
+  const tree = ctx.harness.render('entry', ctx.Entry, {});
   ctx.harness.focus();
   return tree;
 }
 
-const flatList = tree => elements(tree).find(node => node.type === 'FlatList');
-const footerOf = tree => {
-  const list = flatList(tree);
-  return list && list.props ? list.props.ListFooterComponent : null;
-};
-const headerOf = tree => {
-  const list = flatList(tree);
-  return list && list.props ? list.props.ListHeaderComponent : null;
-};
-const screenElements = tree => {
-  const header = headerOf(tree);
-  const footer = footerOf(tree);
-  return [...elements(tree), ...(header ? elements(header) : []), ...(footer ? elements(footer) : [])];
-};
-const screenText = tree => text([tree, headerOf(tree), footerOf(tree)].filter(Boolean));
-const byType = (tree, type) => screenElements(tree).filter(node => node.type === type);
-const byLabel = (tree, label) => screenElements(tree).find(node => node.props && node.props.accessibilityLabel === label);
-const button = (tree, title) => byType(tree, 'Button').find(node => node.props.title === title);
-const alertNodes = tree => screenElements(tree).filter(node => node.props && node.props.accessibilityRole === 'alert');
-const pageRows = tree => flatList(tree).props.data;
-const renderedRow = (tree, index) => flatList(tree).props.renderItem({ item: pageRows(tree)[index], index });
+const resultPushes = ctx => ctx.harness.calls
+  .filter(call => call.push && typeof call.push === 'object' && String(call.push.pathname || '').includes('/accounts/bancamiga/result/'))
+  .map(call => call.push);
+
+// The read screen only starts the load; the preview lives in its own pushed layer.
+function enterResult(ctx) {
+  const pushed = resultPushes(ctx);
+  assert.ok(pushed.length, 'a valid read opens the result layer');
+  ctx.state.resultToken = pushed[pushed.length - 1].params.token;
+  ctx.state.screen = 'result';
+}
+
+const entryScreen = ctx => { ctx.state.screen = 'entry'; return render(ctx); };
+
 const candidateToggle = (tree, index) => elements(renderedRow(tree, index))
   .find(node => typeof node.props?.accessibilityLabel === 'string' && /^(Ver|Ocultar) coincidencias/.test(node.props.accessibilityLabel));
 const toggleCandidates = (ctx, tree, index) => {
@@ -150,6 +162,7 @@ const toggleCandidates = (ctx, tree, index) => {
 };
 
 async function pickValidFile(ctx) {
+  ctx.state.screen = 'entry';
   ctx.state.pickerResult = { canceled: false, assets: [{ name: 'statement.csv', size: 184, uri: 'content://com.android.providers.downloads/document/1' }] };
   let tree = render(ctx);
   await button(tree, 'Seleccionar archivo CSV').props.onPress();
@@ -163,11 +176,13 @@ async function pickValidFile(ctx) {
 async function loadPreview(ctx, payload) {
   const request = deferred();
   ctx.state.deferreds.push(request);
-  let tree = render(ctx);
+  let tree = entryScreen(ctx);
   const pending = button(tree, 'Leer vista previa').props.onPress();
   request.resolve(payload);
   await pending;
   await tick();
+  render(ctx);
+  enterResult(ctx);
   return render(ctx);
 }
 
@@ -228,7 +243,16 @@ test('loading and a compact summary keep the counts, issues and truncation reada
   let tree = render(ctx);
   const pending = button(tree, 'Leer vista previa').props.onPress();
   tree = render(ctx);
-  assert.match(screenText(tree), /Leyendo/);
+  assert.doesNotMatch(screenText(tree), /Leyendo/,
+    'the CSV read action no longer prints separate loading copy');
+  assert.equal(screenElements(tree).some(node => node.type === 'ActivityIndicator'), false,
+    'no spinner lives outside the button');
+  const reading = button(tree, 'Leer vista previa');
+  assert.equal(reading.props.loading, true, 'the loader stays inside the read button');
+  assert.equal(reading.props.title, 'Leer vista previa', 'the button keeps its static title');
+  assert.equal(reading.props.accessibilityLabel, 'Leer la vista previa del archivo seleccionado',
+    'the button keeps its static accessibility label');
+  assert.equal(reading.props.accessibilityRole, 'button');
   assert.ok(button(tree, 'Cancelar vista previa'));
   assert.equal(ctx.state.serviceCalls.length, 1);
   assert.equal(ctx.state.serviceCalls[0].scope.accountId, '42');
@@ -239,6 +263,7 @@ test('loading and a compact summary keep the counts, issues and truncation reada
   request.resolve(result({ rows, issues, file: { data_rows: 5002, accepted_rows: 5000, rejected_rows: 2, truncated: true } }));
   await pending;
   await tick();
+  enterResult(ctx);
   tree = render(ctx);
   const summary = screenText(tree);
   assert.match(summary, /Resumen de la lectura/);
@@ -487,19 +512,23 @@ test('candidate expansion starts collapsed and resets on page change, new previe
   assert.match(text(renderedRow(tree, 0)), /31\/01\/2025 10:05/);
   const request = deferred();
   ctx.state.deferreds.push(request);
+  tree = entryScreen(ctx);
   const pending = button(tree, 'Leer vista previa').props.onPress();
   request.resolve(result({ rows, reconciliation }));
   await pending;
   await tick();
+  render(ctx);
+  enterResult(ctx);
   tree = render(ctx);
   assert.doesNotMatch(text(renderedRow(tree, 0)), /31\/01\/2025 10:05/);
 
   tree = toggleCandidates(ctx, tree, 0);
   assert.match(text(renderedRow(tree, 0)), /31\/01\/2025 10:05/);
   ctx.state.auth = { user: { id: 8, authenticated: true }, isLoading: false };
-  tree = render(ctx);
-  tree = render(ctx);
-  assert.equal(flatList(tree).props.data.length, 0);
+  entryScreen(ctx);
+  tree = entryScreen(ctx);
+  assert.equal(flatList(tree), undefined, 'a session change drops the open read');
+  assert.equal(/Filas aceptadas/.test(screenText(tree)), false);
   await pickValidFile(ctx);
   const restored = await loadPreview(ctx, result({ rows, reconciliation }));
   assert.doesNotMatch(text(renderedRow(restored, 0)), /31\/01\/2025 10:05/);
@@ -515,6 +544,7 @@ test('an empty preview and a request error are explicit accessible states', asyn
   emptyRequest.resolve(result({ rows: [], issues: [{ line: 3, code: 'invalid_date', message: 'La fecha no es válida (dd/mm/aa).' }], file: { data_rows: 1, accepted_rows: 0, rejected_rows: 1 } }));
   await pending;
   await tick();
+  enterResult(ctx);
   tree = render(ctx);
   assert.match(screenText(tree), /No se encontraron filas aceptadas/);
   assert.equal(pageRows(tree).length, 0);
@@ -522,6 +552,7 @@ test('an empty preview and a request error are explicit accessible states', asyn
 
   const failedRequest = deferred();
   ctx.state.deferreds.push(failedRequest);
+  tree = entryScreen(ctx);
   pending = button(tree, 'Leer vista previa').props.onPress();
   failedRequest.reject(new Error('No se pudo obtener la vista previa.'));
   await pending;
@@ -561,6 +592,7 @@ test('canceling aborts the request and a stale response never replaces the new p
   second.resolve(result({ rows: [row(1, { description: 'Segunda vista' })], file: { data_rows: 1, accepted_rows: 1, rejected_rows: 0 } }));
   await secondPending;
   await tick();
+  enterResult(ctx);
   tree = render(ctx);
   assert.match(screenText(tree), /Filas aceptadas/);
   assert.equal(pageRows(tree).length, 1);
@@ -624,7 +656,7 @@ test('a new preview, a new upload and a scope change reset pagination to the fir
   assert.match(screenText(tree), /Página\s+2\s+\/\s+3/);
 
   tree = await pickValidFile(ctx);
-  assert.equal(footerOf(tree), undefined, 'a new file selection drops the previous preview');
+  assert.equal(flatList(tree), undefined, 'a new file selection drops the previous preview');
   tree = await loadPreview(ctx, result({ rows: firstRows.slice(0, 30) }));
   assert.match(screenText(tree), /Página\s+1\s+\/\s+2/);
   assert.match(text(renderedRow(tree, 0)), /REF-0/);
@@ -635,10 +667,12 @@ test('a new preview, a new upload and a scope change reset pagination to the fir
 
   const second = deferred();
   ctx.state.deferreds.push(second);
+  tree = entryScreen(ctx);
   const pending = button(tree, 'Leer vista previa').props.onPress();
   second.resolve(result({ rows: firstRows.slice(0, 25) }));
   await pending;
   await tick();
+  enterResult(ctx);
   tree = render(ctx);
   assert.match(screenText(tree), /Página\s+1\s+\/\s+2/);
   assert.match(text(renderedRow(tree, 0)), /REF-0/);
@@ -647,12 +681,16 @@ test('a new preview, a new upload and a scope change reset pagination to the fir
   tree = render(ctx);
   assert.match(screenText(tree), /Página\s+2\s+\/\s+2/);
 
+  const staleToken = ctx.state.resultToken;
   ctx.harness.setId('43');
-  tree = render(ctx);
-  tree = render(ctx);
+  tree = entryScreen(ctx);
+  tree = entryScreen(ctx);
   assert.match(screenText(tree), /Cuenta #43/);
   assert.equal(/Filas aceptadas/.test(screenText(tree)), false);
-  assert.equal(footerOf(tree), undefined);
+  assert.equal(flatList(tree), undefined);
+  ctx.state.screen = 'result';
+  ctx.state.resultToken = staleToken;
+  assert.match(screenText(render(ctx)), /Vista previa no disponible/, 'the read of the previous account cannot be reopened');
 
   await pickValidFile(ctx);
   const restored = await loadPreview(ctx, result({ rows: firstRows.slice(0, 25) }));
@@ -661,10 +699,10 @@ test('a new preview, a new upload and a scope change reset pagination to the fir
   const paged = render(ctx);
   assert.match(screenText(paged), /Página\s+2\s+\/\s+2/);
   ctx.state.auth = { user: { id: 8, authenticated: true }, isLoading: false };
-  render(ctx);
-  const sessionTree = render(ctx);
+  entryScreen(ctx);
+  const sessionTree = entryScreen(ctx);
   assert.equal(/Filas aceptadas/.test(screenText(sessionTree)), false);
-  assert.equal(footerOf(sessionTree), undefined);
+  assert.equal(flatList(sessionTree), undefined);
 
   const originCtx = setup();
   await pickValidFile(originCtx);
@@ -674,10 +712,10 @@ test('a new preview, a new upload and a scope change reset pagination to the fir
   originTree = render(originCtx);
   assert.match(screenText(originTree), /Página\s+2\s+\/\s+2/);
   originCtx.state.origin = 'https://other.invalid/api';
-  render(originCtx);
-  originTree = render(originCtx);
+  entryScreen(originCtx);
+  originTree = entryScreen(originCtx);
   assert.equal(/Filas aceptadas/.test(screenText(originTree)), false);
-  assert.equal(footerOf(originTree), undefined);
+  assert.equal(flatList(originTree), undefined);
 });
 
 test('leaving the screen aborts the in-flight request', async () => {
@@ -749,11 +787,17 @@ test('a demo HTTP config keeps the regular picker and exposes the synthetic acti
   assert.equal(alertNodes(tree).length, 0);
 });
 
-test('the preview screen has no logging, storage, telemetry, ledger or connection-diagnostic path', () => {
-  const source = fs.readFileSync(path.join(root, 'app/accounts/bancamiga/preview/[id].tsx'), 'utf8');
-  assert.equal(/console\.|AsyncStorage|SecureStore|localStorage|sessionStorage|telemetry/.test(source), false);
-  assert.equal(/transactionService|ENDPOINTS\.TRANSACTIONS|\/transactions|classification|dedup/i.test(source), false);
-  assert.equal(/Probe|probe|insecureTransport|sin cifrar|Diagnóstico de conexión|Servidor configurado/.test(source), false);
+test('the preview layers have no logging, storage, telemetry, ledger or connection-diagnostic path', () => {
+  const sources = [
+    'app/accounts/bancamiga/preview/[id].tsx',
+    'app/accounts/bancamiga/result/[token].tsx',
+    'utils/bancamigaPreviewFlow.ts',
+  ].map(relative => [relative, fs.readFileSync(path.join(root, relative), 'utf8')]);
+  for (const [relative, source] of sources) {
+    assert.equal(/console\.|AsyncStorage|SecureStore|localStorage|sessionStorage|telemetry/.test(source), false, relative);
+    assert.equal(/transactionService|ENDPOINTS\.TRANSACTIONS|\/transactions|classification|dedup/i.test(source), false, relative);
+    assert.equal(/Probe|probe|insecureTransport|sin cifrar|Diagnóstico de conexión|Servidor configurado/.test(source), false, relative);
+  }
 });
 
 const SYNTHETIC_ORIGIN = 'http://100.64.5.7:8000/api';
@@ -773,7 +817,12 @@ test('a demo HTTP origin exposes the explicit synthetic action without opening t
   ctx.state.deferreds.push(request);
   const pending = synthetic.props.onPress();
   tree = render(ctx);
-  assert.match(screenText(tree), /Leyendo/);
+  assert.doesNotMatch(screenText(tree), /Leyendo/,
+    'the read action no longer prints separate loading copy');
+  assert.equal(screenElements(tree).some(node => node.type === 'ActivityIndicator'), false,
+    'no spinner lives outside the buttons');
+  assert.equal(button(tree, 'Leer vista previa').props.loading, true,
+    'the in-flight read shows its loader only inside the read button');
   assert.ok(button(tree, 'Cancelar vista previa'));
 
   assert.equal(ctx.state.syntheticCalls.length, 1);
@@ -787,6 +836,7 @@ test('a demo HTTP origin exposes the explicit synthetic action without opening t
   request.resolve(result());
   await pending;
   await tick();
+  enterResult(ctx);
   tree = render(ctx);
   assert.match(screenText(tree), /Filas aceptadas/);
   assert.equal(pageRows(tree).length, 1);
@@ -816,28 +866,30 @@ test('a demo config clears stale selections and previews on account, origin and 
   request.resolve(result());
   await pending;
   await tick();
+  enterResult(ctx);
   tree = render(ctx);
   assert.match(screenText(tree), /Filas aceptadas/);
 
   ctx.state.auth = { user: { id: 8, authenticated: true }, isLoading: false };
-  tree = render(ctx);
-  tree = render(ctx);
+  entryScreen(ctx);
+  tree = entryScreen(ctx);
   assert.equal(/Filas aceptadas/.test(screenText(tree)), false);
 
   request = deferred();
   ctx.state.deferreds.push(request);
-  tree = render(ctx);
+  tree = entryScreen(ctx);
   pending = button(tree, 'Probar con CSV sintético').props.onPress();
   request.resolve(result());
   await pending;
   await tick();
+  enterResult(ctx);
   tree = render(ctx);
   assert.match(screenText(tree), /Filas aceptadas/);
 
   ctx.state.origin = 'https://other.invalid/api';
   ctx.state.syntheticOrigin = null;
-  tree = render(ctx);
-  tree = render(ctx);
+  entryScreen(ctx);
+  tree = entryScreen(ctx);
   assert.equal(/Filas aceptadas/.test(screenText(tree)), false);
   assert.equal(button(tree, 'Probar con CSV sintético'), undefined);
   assert.equal(ctx.state.pickerCalls.length, 0);

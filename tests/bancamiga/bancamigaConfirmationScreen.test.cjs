@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { uiHarness, elements, text } = require('../binance/binance-harness.cjs');
+const { previewHarness, elements, text, flatList, footerOf, screenElements, screenText,
+  byType, byLabel, button, pageRows, renderedRow, modalOf } = require('./bancamigaPreviewHarness.cjs');
 
 const DIGEST = 'a'.repeat(64);
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -66,6 +67,8 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
     categoriesCalls: 0,
     routerCalls: [],
     invalidations: [],
+    screen: 'entry',
+    resultToken: null,
   };
   class FakePreviewError extends Error {
     constructor(code, message) { super(message); this.code = code; }
@@ -78,6 +81,7 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
     'react-native': {
       View: 'View',
       ScrollView: 'ScrollView',
+      Modal: 'Modal',
       FlatList: 'FlatList',
       TextInput: 'TextInput',
       TouchableOpacity: 'TouchableOpacity',
@@ -90,17 +94,6 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
     },
     'expo-document-picker': {
       getDocumentAsync: async options => { state.pickerCalls.push(options); return state.pickerResult; },
-    },
-    'expo-router': {
-      useRouter: () => ({
-        canGoBack: () => true,
-        back: () => state.routerCalls.push({ back: true }),
-        push: route => state.routerCalls.push({ push: route }),
-        replace: route => state.routerCalls.push({ replace: route }),
-        dismissTo: route => state.routerCalls.push({ dismissTo: route }),
-      }),
-      useLocalSearchParams: () => ({ id: accountId }),
-      useFocusEffect: () => {},
     },
     '@tanstack/react-query': {
       useQueryClient: () => ({
@@ -147,45 +140,50 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
       BancamigaConfirmationError: FakeConfirmationError,
     },
   };
-  const harness = uiHarness({
+  const harness = previewHarness({
     accountId,
-    expand: ['AcceptedRow', 'RowReconciliation', 'HistoryPagination', 'BancamigaCategoryPicker'],
+    expand: ['AcceptedRow', 'RowReconciliation', 'HistoryPagination', 'BancamigaCategoryPicker', 'BancamigaConfirmationReview'],
     confirmation: { boundaries },
   });
   // Router calls share the harness log so both the navigation assertions and the
   // existing push assertions read the same recorded calls.
   state.routerCalls = harness.calls;
-  const Component = harness.load('app/accounts/bancamiga/preview/[id].tsx').default;
-  return { harness, Component, state, FakeConfirmationError };
+  const Entry = harness.load('app/accounts/bancamiga/preview/[id].tsx').default;
+  const Result = harness.load('app/accounts/bancamiga/result/[token].tsx').default;
+  return { harness, Entry, Result, state, FakeConfirmationError };
 }
 
 function render(ctx) {
-  const tree = ctx.harness.render(ctx.Component, {});
+  if (ctx.state.screen === 'result' && ctx.state.resultToken) {
+    ctx.harness.setParams({ token: ctx.state.resultToken });
+    // Run the layer once so its mount/reset effects settle, then return the next frame.
+    ctx.harness.render('result', ctx.Result, {});
+    ctx.harness.focus();
+    const tree = ctx.harness.render('result', ctx.Result, {});
+    ctx.harness.focus();
+    return tree;
+  }
+  ctx.harness.setParams({ id: ctx.harness.getId() });
+  const tree = ctx.harness.render('entry', ctx.Entry, {});
   ctx.harness.focus();
   return tree;
 }
 
-const flatList = tree => elements(tree).find(node => node.type === 'FlatList');
-const footerOf = tree => flatList(tree)?.props?.ListFooterComponent;
-const headerOf = tree => flatList(tree)?.props?.ListHeaderComponent;
-const renderedRowElements = tree => (flatList(tree)?.props?.data ?? [])
-  .flatMap((_, index) => elements(renderedRow(tree, index)));
-const renderedRowText = tree => (flatList(tree)?.props?.data ?? [])
-  .map((_, index) => text(renderedRow(tree, index))).join(' ');
-const screenElements = tree => {
-  const header = headerOf(tree);
-  const footer = footerOf(tree);
-  return [...elements(tree), ...(header ? elements(header) : []), ...(footer ? elements(footer) : []),
-    ...renderedRowElements(tree)];
-};
-const screenText = tree => text([tree, headerOf(tree), footerOf(tree)].filter(Boolean)) + ` ${renderedRowText(tree)}`;
-const byType = (tree, type) => screenElements(tree).filter(node => node.type === type);
-const byLabel = (tree, label) => screenElements(tree).find(node => node.props && node.props.accessibilityLabel === label);
-const button = (tree, title) => byType(tree, 'Button').find(node => node.props.title === title);
-const pageRows = tree => flatList(tree).props.data;
-const renderedRow = (tree, index) => flatList(tree).props.renderItem({ item: pageRows(tree)[index], index });
+const isResultPush = call => call.push && typeof call.push === 'object'
+  && String(call.push.pathname || '').includes('/accounts/bancamiga/result/');
+const resultPushes = ctx => ctx.state.routerCalls.filter(isResultPush).map(call => call.push);
+
+function enterResult(ctx) {
+  const pushed = resultPushes(ctx);
+  assert.ok(pushed.length, 'a valid read opens the result layer');
+  ctx.state.resultToken = pushed[pushed.length - 1].params.token;
+  ctx.state.screen = 'result';
+}
+
+const entryScreen = ctx => { ctx.state.screen = 'entry'; return render(ctx); };
 
 async function pickValidFile(ctx) {
+  ctx.state.screen = 'entry';
   ctx.state.pickerResult = { canceled: false, assets: [{ name: 'statement.csv', size: 184, uri: 'content://com.android.providers.downloads/document/1' }] };
   let tree = render(ctx);
   await button(tree, 'Seleccionar archivo CSV').props.onPress();
@@ -196,13 +194,13 @@ async function pickValidFile(ctx) {
 async function loadPreview(ctx, payload) {
   const request = deferred();
   ctx.state.previewDeferreds.push(request);
-  let tree = render(ctx);
+  let tree = entryScreen(ctx);
   const pending = button(tree, 'Leer vista previa').props.onPress();
   request.resolve(payload);
   await pending;
   await tick();
-  tree = render(ctx);
-  await tick();
+  render(ctx);
+  enterResult(ctx);
   return render(ctx);
 }
 
@@ -426,7 +424,7 @@ test('a stale confirmation response after a file change never reports success', 
   assert.equal(ctx.state.confirmCalls.length, 1);
 
   ctx.state.pickerResult = { canceled: true, assets: null };
-  tree = render(ctx);
+  tree = entryScreen(ctx);
   await button(tree, 'Seleccionar archivo CSV').props.onPress();
   await tick();
   request.resolve({ statementSha256: DIGEST, results: [
@@ -513,7 +511,7 @@ test('Ver movimiento opens the registered detail without selecting or submitting
 
   await movement.props.onPress();
   await tick();
-  assert.deepEqual(ctx.harness.calls.filter(call => call.push).map(call => call.push), ['/transaction/91']);
+  assert.deepEqual(ctx.harness.calls.filter(call => call.push && !isResultPush(call)).map(call => call.push), ['/transaction/91']);
   assert.equal(ctx.state.confirmCalls.length, 0);
   tree = render(ctx);
   assert.equal(byLabel(tree, radioLabel).props.accessibilityState.checked, false,
@@ -591,6 +589,7 @@ test('every amount in the confirmation view uses Bs with dot grouping and two de
 // ---- Returning to the owning account after a registered confirmation ----
 
 const navigationCalls = ctx => ctx.state.routerCalls
+  .filter(call => !isResultPush(call))
   .map(call => 'dismissTo' in call ? { dismissTo: call.dismissTo }
     : 'replace' in call ? { replace: call.replace }
       : 'push' in call ? { push: call.push }
@@ -708,7 +707,7 @@ test('a failed, cancelled or stale confirmation never returns to the account', a
   stale.state.confirmDeferreds.push(request);
   const pending = button(tree, 'Confirmar').props.onPress();
   stale.state.pickerResult = { canceled: true, assets: null };
-  tree = render(stale);
+  tree = entryScreen(stale);
   await button(tree, 'Seleccionar archivo CSV').props.onPress();
   await tick();
   request.resolve(accepted({ status: 'created', transactionId: '201' }));
@@ -727,7 +726,7 @@ test('the final CTA keeps the shared filled button styling, a spacing wrapper an
   const confirm = button(tree, 'Confirmar');
   assert.equal(confirm.props.className, undefined,
     'the CTA never overrides the shared filled button classes with a bare spacing class');
-  const wrapper = findParent(footerOf(tree), confirm);
+  const wrapper = findParent(modalOf(tree), confirm);
   assert.ok(wrapper, 'the CTA is wrapped');
   assert.equal(wrapper.type, 'View', 'the spacing lives in a wrapper instead of the shared button');
   assert.match(String(wrapper.props.className), /(?:^|\s)mt-4(?:\s|$)/);
@@ -771,7 +770,7 @@ test('confirmed rows are excluded from batch decisions and only pending rows sta
   assert.deepEqual(pageRows(tree).map(item => item.line), [4], 'the resolved row is no longer actionable');
   assert.match(screenText(tree), /Línea 3: movimiento creado #201/);
   tree = await openReview(ctx, tree);
-  const review = text(footerOf(tree));
+  const review = text(modalOf(tree));
   assert.match(review, /Línea 4/);
   assert.doesNotMatch(review, /Línea 3/);
 
@@ -797,7 +796,7 @@ test('the one-by-one launch passes only an opaque token and a new file closes th
   assert.ok(launch);
   launch.props.onPress();
   await tick();
-  const pushed = ctx.state.routerCalls.filter(call => call.push).map(call => call.push);
+  const pushed = ctx.state.routerCalls.filter(call => call.push && !isResultPush(call)).map(call => call.push);
   assert.equal(pushed.length, 1);
   assert.equal(typeof pushed[0], 'object');
   assert.equal(pushed[0].pathname, '/transaction/new');
@@ -814,10 +813,10 @@ test('the one-by-one launch passes only an opaque token and a new file closes th
   assert.equal(session.pick.name, 'statement.csv');
   assert.equal(session.rows.length, 1);
 
-  ctx.state.pickerResult = { canceled: false, assets: [{ name: 'statement.csv', size: 184, uri: 'content://com.android.providers.downloads/document/1' }] };
-  await button(render(ctx), 'Seleccionar archivo CSV').props.onPress();
-  await tick();
-  assert.equal(sessions.getBancamigaIndividualSession(token), null, 'another file closes the scoped individual session');
+  // Leaving the result layer ends the scoped run before another file can start one.
+  render(ctx);
+  ctx.harness.unmount();
+  assert.equal(sessions.getBancamigaIndividualSession(token), null, 'leaving the result layer closes the scoped individual session');
 });
 
 test('individual registration stays hidden without a complete comparison', async () => {
@@ -826,4 +825,53 @@ test('individual registration stays hidden without a complete comparison', async
   const tree = await loadPreview(ctx, result({ rows: [row(0)], digest: DIGEST }));
   assert.equal(button(tree, 'Registrar uno a uno'), undefined);
   assert.match(screenText(tree), /no está disponible sin una comparación completa/i);
+});
+
+test('the one-by-one queue is only unresolved rows without matches and keeps matched rows linkable', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [row(0), row(1, { line: 4, description: 'Pago nuevo', credit: '25.50', debit: null })];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 1, candidates: [candidate({ id: '812', kind: 'binance_p2p' })] },
+      { line: 4, candidate_count: 0, candidates: [] },
+    ] },
+  }));
+
+  // The matched first row keeps its explicit link decision in the preview.
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
+  assert.ok(byLabel(tree, 'Vincular la línea 3 con el movimiento 812'), 'the matched row stays linkable');
+  assert.match(screenText(tree), /Las filas con coincidencias no entran al registro individual/);
+
+  const launch = button(tree, 'Registrar uno a uno');
+  assert.ok(launch);
+  launch.props.onPress();
+  await tick();
+  const pushed = ctx.state.routerCalls.filter(call => call.push && !isResultPush(call)).map(call => call.push);
+  assert.equal(pushed.length, 1);
+  assert.deepEqual(Object.keys(pushed[0].params), ['bancamigaIndividual']);
+
+  const sessions = ctx.harness.load('utils/bancamigaIndividualSession.ts');
+  const session = sessions.getBancamigaIndividualSession(pushed[0].params.bancamigaIndividual);
+  assert.deepEqual(JSON.parse(JSON.stringify(session.rows.map(item => item.line))), [4], 'only the row without matches enters the queue');
+  assert.equal(ctx.state.confirmCalls.length, 0, 'skipping the matched row never posts for it');
+});
+
+test('without an eligible row the preview explains the state instead of opening the form', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const tree = await loadPreview(ctx, result({
+    rows: [row(0)], digest: DIGEST,
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 1, candidates: [candidate({ id: '812', kind: 'binance_p2p' })] },
+    ] },
+  }));
+
+  assert.equal(button(tree, 'Registrar uno a uno'), undefined, 'no substitute screen is offered');
+  assert.doesNotMatch(screenText(tree), /Sin filas para el registro uno a uno|Ninguna fila pendiente está libre de coincidencias/,
+    'the informational banner is gone');
+  assert.match(screenText(tree), /Vincular a un movimiento existente/, 'the row keeps its explicit link decision');
+  assert.deepEqual(ctx.state.routerCalls.filter(call => call.push && !isResultPush(call)), []);
+  assert.equal(ctx.state.confirmCalls.length, 0);
 });

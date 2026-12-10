@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { uiHarness, elements, text } = require('../binance/binance-harness.cjs');
+const { previewHarness, elements, text, flatList, screenElements, byLabel, button, pageRows, renderedRow } = require('./bancamigaPreviewHarness.cjs');
 
 const DIGEST = 'b'.repeat(64);
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -62,6 +62,8 @@ function setup() {
     pickerResult: { canceled: true, assets: null },
     previewDeferreds: [],
     categories,
+    screen: 'entry',
+    resultToken: null,
   };
   class FakePreviewError extends Error {
     constructor(code, message) { super(message); this.code = code; }
@@ -114,36 +116,42 @@ function setup() {
       BancamigaConfirmationError: FakeConfirmationError,
     },
   };
-  const harness = uiHarness({
+  const harness = previewHarness({
     accountId: '42',
-    expand: ['AcceptedRow', 'RowReconciliation', 'HistoryPagination', 'BancamigaCategoryPicker'],
+    expand: ['AcceptedRow', 'RowReconciliation', 'HistoryPagination', 'BancamigaCategoryPicker', 'BancamigaConfirmationReview'],
     confirmation: { boundaries },
   });
-  const Component = harness.load('app/accounts/bancamiga/preview/[id].tsx').default;
-  return { harness, Component, state };
+  const Entry = harness.load('app/accounts/bancamiga/preview/[id].tsx').default;
+  const Result = harness.load('app/accounts/bancamiga/result/[token].tsx').default;
+  return { harness, Entry, Result, state };
 }
 
 function render(ctx) {
-  const tree = ctx.harness.render(ctx.Component, {});
+  if (ctx.state.screen === 'result' && ctx.state.resultToken) {
+    ctx.harness.setParams({ token: ctx.state.resultToken });
+    ctx.harness.render('result', ctx.Result, {});
+    ctx.harness.focus();
+    const tree = ctx.harness.render('result', ctx.Result, {});
+    ctx.harness.focus();
+    return tree;
+  }
+  ctx.harness.setParams({ id: ctx.harness.getId() });
+  const tree = ctx.harness.render('entry', ctx.Entry, {});
   ctx.harness.focus();
   return tree;
 }
 
-const flatList = tree => elements(tree).find(node => node.type === 'FlatList');
-const footerOf = tree => flatList(tree)?.props?.ListFooterComponent;
-const headerOf = tree => flatList(tree)?.props?.ListHeaderComponent;
-const renderedRow = (tree, index) => flatList(tree).props.renderItem({ item: flatList(tree).props.data[index], index });
-const renderedRowElements = tree => (flatList(tree)?.props?.data ?? [])
-  .flatMap((_, index) => elements(renderedRow(tree, index)));
-const screenElements = tree => {
-  const header = headerOf(tree);
-  const footer = footerOf(tree);
-  return [...elements(tree), ...(header ? elements(header) : []), ...(footer ? elements(footer) : []),
-    ...renderedRowElements(tree)];
-};
-const byLabel = (tree, label) => screenElements(tree).find(node => node.props && node.props.accessibilityLabel === label);
-const button = (tree, title) => screenElements(tree).find(node => node.type === 'Button' && node.props.title === title);
-const pageRows = tree => flatList(tree).props.data;
+const isResultPush = call => call.push && typeof call.push === 'object'
+  && String(call.push.pathname || '').includes('/accounts/bancamiga/result/');
+
+function enterResult(ctx) {
+  const pushed = ctx.harness.calls.filter(isResultPush).map(call => call.push);
+  assert.ok(pushed.length, 'a valid read opens the result layer');
+  ctx.state.resultToken = pushed[pushed.length - 1].params.token;
+  ctx.state.screen = 'result';
+}
+
+const entryScreen = ctx => { ctx.state.screen = 'entry'; return render(ctx); };
 
 function pickerRoot(tree, line) {
   return byLabel(tree, `Categorías para la línea ${line}`);
@@ -186,6 +194,7 @@ async function pressPickerPage(ctx, tree, line, label) {
 }
 
 async function pickValidFile(ctx) {
+  ctx.state.screen = 'entry';
   ctx.state.pickerResult = { canceled: false, assets: [{ name: 'statement.csv', size: 184, uri: 'content://doc/1' }] };
   let tree = render(ctx);
   await button(tree, 'Seleccionar archivo CSV').props.onPress();
@@ -201,8 +210,8 @@ async function loadPreview(ctx, payload) {
   request.resolve(payload);
   await pending;
   await tick();
-  tree = render(ctx);
-  await tick();
+  render(ctx);
+  enterResult(ctx);
   return render(ctx);
 }
 
