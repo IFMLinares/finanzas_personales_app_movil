@@ -1,0 +1,540 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { FlatList, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { Typography } from '@/components/ui/Typography';
+import { GlassCard } from '@/components/ui/GlassCard';
+import { Button } from '@/components/ui/Button';
+import { HistoryPagination } from '@/components/vehicles/HistoryPagination';
+import {
+  AcceptedRow,
+  ACTION_LABELS,
+  encodingLabel,
+  formatFileSize,
+} from '@/components/bancamiga/BancamigaPreviewRows';
+import { BancamigaConfirmationReview, type BancamigaConfirmationItem } from '@/components/bancamiga/BancamigaConfirmationReview';
+import { financeService, type Category } from '@/services/financeService';
+import {
+  BancamigaConfirmationError,
+  confirmBancamigaStatement,
+  type BancamigaConfirmationResult,
+} from '@/services/bancamigaConfirmationService';
+import {
+  createBancamigaIndividualSession,
+  getBancamigaIndividualSession,
+  closeBancamigaIndividualSession,
+} from '@/utils/bancamigaIndividualSession';
+import { getBancamigaPreviewFlow } from '@/utils/bancamigaPreviewFlow';
+import {
+  BANCAMIGA_CONFIRM_MAX_DECISIONS,
+  bancamigaRowDelta,
+  bancamigaTotalDelta,
+  buildBancamigaDecisions,
+  categoryTypeForRow,
+  isBancamigaStatementSha256,
+  selectionFor,
+  type BancamigaDecision,
+  type BancamigaSelection,
+  type BancamigaSelectionMap,
+} from '@/utils/bancamigaConfirmation';
+import { bancamigaCurrencyLabel } from '@/utils/bancamigaDisplayMoney';
+import {
+  BANCAMIGA_PREVIEW_MAX_ROWS,
+  BancamigaReconciliationRow,
+} from '@/services/bancamigaPreviewService';
+
+const ACCOUNT_ID = /^[1-9]\d*$/;
+const PAGE_SIZE = 20;
+
+// Second layer of the Bancamiga preview: its own pushed screen with its own back action. It
+// only knows the opaque flow token of the read it displays, so no CSV data, file, digest or
+// identifier arrives through the route.
+export default function BancamigaPreviewResultScreen() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const params = useLocalSearchParams();
+  const token = typeof params.token === 'string' ? params.token : '';
+  const [flow, setFlow] = useState(() => getBancamigaPreviewFlow(token));
+  const [page, setPage] = useState(1);
+  const [expandedLines, setExpandedLines] = useState<ReadonlySet<number>>(() => new Set());
+  const [notice, setNotice] = useState('');
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [categoryPickers, setCategoryPickers] = useState<Record<string, { query: string; page: number }>>({});
+  const [selections, setSelections] = useState<BancamigaSelectionMap>({});
+  const [reviewing, setReviewing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [confirmation, setConfirmation] = useState<BancamigaConfirmationResult | null>(null);
+  const [confirmationError, setConfirmationError] = useState('');
+  const [individualToken, setIndividualToken] = useState<string | null>(null);
+  const [, setIndividualTick] = useState(0);
+  const confirmationEpoch = useRef(0);
+  const confirmInFlight = useRef(false);
+  const confirmAbort = useRef<AbortController | null>(null);
+  const confirmedSignature = useRef('');
+  const returnedToAccount = useRef(false);
+
+  useEffect(() => {
+    // Keep the same snapshot object, so a re-render never re-fetches the category list.
+    setFlow(current => (current && current.token === token ? current : getBancamigaPreviewFlow(token)));
+  }, [token]);
+
+  // The flow can be closed by the screen that started it when the account, the file or the
+  // session change. A result screen for a replaced read never offers actions again.
+  const live = !!flow && getBancamigaPreviewFlow(token) !== null;
+  const preview = flow?.preview ?? null;
+  const scope = flow?.scope ?? null;
+  const picked = flow?.pick ?? null;
+  const currency = preview?.account.currency || flow?.currency || '';
+  const displayCurrency = bancamigaCurrencyLabel(currency);
+  const previewDigest = preview?.statementSha256 ?? null;
+  const confirmationAvailable = !!scope && !!picked && isBancamigaStatementSha256(previewDigest);
+
+  useEffect(() => {
+    setPage(1);
+    setExpandedLines(new Set());
+    setSelections({});
+    setCategoryPickers({});
+    setReviewing(false);
+    setNotice('');
+    setConfirmation(null);
+    setConfirmationError('');
+  }, [token]);
+
+  useEffect(() => () => {
+    if (individualToken) closeBancamigaIndividualSession(individualToken);
+  }, [individualToken]);
+
+  useEffect(() => () => {
+    confirmationEpoch.current += 1;
+    confirmAbort.current?.abort();
+    confirmAbort.current = null;
+    confirmInFlight.current = false;
+  }, []);
+
+  useFocusEffect(useCallback(() => {
+    setIndividualTick(current => current + 1);
+  }, []));
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    if (!confirmationAvailable || !scope) {
+      setCategories([]);
+      return () => { active = false; controller.abort(); };
+    }
+    const loadCategories = financeService.getCategories;
+    if (typeof loadCategories !== 'function') {
+      setCategories([]);
+      return () => { active = false; controller.abort(); };
+    }
+    Promise.resolve(loadCategories.call(financeService, controller.signal))
+      .then((items: Category[]) => {
+        if (!active) return;
+        const valid = Array.isArray(items) ? items.filter(item => item &&
+          (typeof item.id === 'number' || typeof item.id === 'string') &&
+          typeof item.name === 'string' && (item.type === 'IN' || item.type === 'EX')) : [];
+        setCategories(valid);
+      })
+      .catch(() => { if (active) setCategories([]); });
+    return () => { active = false; controller.abort(); };
+  }, [confirmationAvailable, scope]);
+
+  const updateSelection = useCallback((line: number, selection: BancamigaSelection) => {
+    setSelections(current => ({ ...current, [String(line)]: selection }));
+    setConfirmationError('');
+  }, []);
+
+  // Search and page live per statement line, so paging or searching one row never moves another.
+  const updateCategoryQuery = useCallback((line: number, query: string) => {
+    setCategoryPickers(current => ({ ...current, [String(line)]: { query, page: 1 } }));
+  }, []);
+
+  const updateCategoryPage = useCallback((line: number, page: number) => {
+    setCategoryPickers(current => ({
+      ...current,
+      [String(line)]: { query: current[String(line)]?.query ?? '', page },
+    }));
+  }, []);
+
+  const acceptedRows = preview?.rows ?? [];
+  const confirmedRows = preview?.confirmedRows ?? [];
+  const individualSession = individualToken ? getBancamigaIndividualSession(individualToken) : null;
+  const resolvedLines = new Set<number>(confirmedRows.map(item => item.line));
+  if (individualSession) {
+    for (const line of Object.keys(individualSession.resolved)) resolvedLines.add(Number(line));
+  }
+  const actionableRows = acceptedRows.filter(row => !resolvedLines.has(row.line));
+  const totalPages = Math.max(1, Math.ceil(actionableRows.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageStart = (currentPage - 1) * PAGE_SIZE;
+  const pageRows = actionableRows.slice(pageStart, pageStart + PAGE_SIZE);
+  const comparisonComplete = preview?.reconciliation?.complete === true;
+  // One lookup per accepted row for this render, instead of scanning the projection for every row.
+  const reconciliationByLine = new Map<number, BancamigaReconciliationRow>();
+  if (comparisonComplete && preview?.reconciliation) {
+    for (const entry of preview.reconciliation.rows) reconciliationByLine.set(entry.line, entry);
+  }
+  // The individual queue is exclusively unresolved rows without existing matches. A matched row
+  // (P2P or otherwise) keeps its explicit link decision here and is never registered as new.
+  const individualRows = comparisonComplete
+    ? actionableRows.filter(row => (reconciliationByLine.get(row.line)?.candidates.length ?? 0) === 0)
+    : [];
+  const matchedPendingRows = actionableRows.length - individualRows.length;
+  const toggleCandidates = (line: number) => setExpandedLines(current => {
+    const next = new Set(current);
+    if (next.has(line)) next.delete(line); else next.add(line);
+    return next;
+  });
+  // Opening the registered movement is read-only navigation: it never selects, links or submits.
+  const openMovement = useCallback((transactionId: string) => {
+    if (!ACCOUNT_ID.test(transactionId)) return;
+    router.push(`/transaction/${transactionId}` as any);
+  }, [router]);
+
+  // The owning account detail is one screen below in the stack: dismissing to it keeps the
+  // history depth unchanged instead of pushing a second copy of the same account. The marker is
+  // unique per registered confirmation, so the detail refetches once for this return and never
+  // for a plain visit.
+  const returnToAccount = useCallback((targetAccountId: string) => {
+    const target = {
+      pathname: '/accounts/[id]',
+      params: { id: targetAccountId, importRefresh: String(Date.now()) },
+    } as any;
+    const navigation = router as unknown as {
+      dismissTo?: (href: any) => void;
+      replace?: (href: any) => void;
+    };
+    if (typeof navigation.dismissTo === 'function') navigation.dismissTo(target);
+    else if (typeof navigation.replace === 'function') navigation.replace(target);
+    else router.back();
+  }, [router]);
+
+  // Same invalidation the other account mutations already use, so the list and dashboard
+  // balances are not shown from a stale cache after an import.
+  const refreshAccountBalances = useCallback(() => {
+    if (!queryClient || typeof queryClient.invalidateQueries !== 'function') return;
+    void queryClient.invalidateQueries({ queryKey: ['accounts'] });
+    void queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] });
+  }, [queryClient]);
+
+  // Individual mode receives only this opaque token: no CSV data, digest or account values move
+  // through route params, storage or logs. The scoped session lives in memory until the file,
+  // account, session or screen scope changes. Only rows without matches are queued, so the form
+  // never has to stop at an existing movement: those stay linkable in this preview.
+  const handleStartIndividual = useCallback(() => {
+    if (!confirmationAvailable || !scope || !previewDigest || !picked || !individualRows.length) return;
+    const existing = individualToken ? getBancamigaIndividualSession(individualToken) : null;
+    let nextToken = existing?.token ?? null;
+    if (!nextToken) {
+      const candidates: Record<string, BancamigaReconciliationRow['candidates']> = {};
+      for (const row of individualRows) {
+        candidates[String(row.line)] = reconciliationByLine.get(row.line)?.candidates ?? [];
+      }
+      try {
+        nextToken = createBancamigaIndividualSession({
+          scope,
+          statementSha256: previewDigest,
+          pick: picked,
+          rows: individualRows,
+          candidates,
+          currency,
+          accountName: preview?.account.name || flow?.accountName || '',
+        });
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : 'No se pudo iniciar el registro individual.');
+        return;
+      }
+      setIndividualToken(nextToken);
+      setNotice('');
+    }
+    router.push({ pathname: '/transaction/new', params: { bancamigaIndividual: nextToken } } as any);
+  }, [confirmationAvailable, scope, previewDigest, picked, individualRows, individualToken,
+    reconciliationByLine, currency, preview, flow, router]);
+
+  const handleConfirm = useCallback(async () => {
+    if (confirmInFlight.current || !confirmationAvailable || !scope || !previewDigest || !picked) return;
+    let decisions: BancamigaDecision[];
+    try {
+      decisions = buildBancamigaDecisions(actionableRows, selections);
+    } catch (err) {
+      setConfirmationError(err instanceof Error ? err.message : 'Revisa las decisiones antes de confirmar.');
+      return;
+    }
+    if (decisions.length > BANCAMIGA_CONFIRM_MAX_DECISIONS) {
+      setConfirmationError(`No se pueden confirmar más de ${BANCAMIGA_CONFIRM_MAX_DECISIONS} filas por lote.`);
+      return;
+    }
+    for (const decision of decisions) {
+      const row = actionableRows.find(item => item.line === decision.line);
+      if (!row) {
+        setConfirmationError(`La línea ${decision.line} ya no está disponible. Vuelve a leer la vista previa.`);
+        return;
+      }
+      if (decision.action === 'new') {
+        const category = categories.find(item => String(item.id) === String(decision.category_id));
+        if (!category || category.type !== categoryTypeForRow(row)) {
+          setConfirmationError(`Elige una categoría de ${categoryTypeForRow(row) === 'IN' ? 'ingreso' : 'gasto'} para la línea ${decision.line}.`);
+          return;
+        }
+      }
+      if (decision.action === 'link') {
+        const candidate = comparisonComplete
+          ? reconciliationByLine.get(decision.line)?.candidates.find(item => String(item.id) === String(decision.transaction_id))
+          : undefined;
+        if (!candidate) {
+          setConfirmationError(`Elige un movimiento coincidente para la línea ${decision.line}.`);
+          return;
+        }
+      }
+    }
+    const signature = `${previewDigest}:${JSON.stringify(decisions)}`;
+    if (confirmedSignature.current === signature) {
+      setNotice('Esta confirmación ya se registró. No se envía de nuevo.');
+      return;
+    }
+    confirmInFlight.current = true;
+    const epoch = confirmationEpoch.current;
+    const controller = new AbortController();
+    confirmAbort.current = controller;
+    setConfirming(true);
+    setConfirmationError('');
+    setNotice('');
+    try {
+      const result = await confirmBancamigaStatement(
+        scope,
+        picked,
+        { statementSha256: previewDigest, decisions },
+        { signal: controller.signal },
+      );
+      if (confirmationEpoch.current !== epoch) return;
+      // The read that this screen belongs to may already be replaced: a stale success is discarded.
+      if (getBancamigaPreviewFlow(token) === null) return;
+      confirmedSignature.current = signature;
+      setConfirmation(result);
+      setNotice('Confirmación registrada. Volviendo a la cuenta.');
+      refreshAccountBalances();
+      // A registered result returns to the owning account exactly once: a replay, a second tap
+      // or a repeated result never navigates again.
+      if (!returnedToAccount.current) {
+        returnedToAccount.current = true;
+        returnToAccount(scope.accountId);
+      }
+    } catch (err) {
+      if (confirmationEpoch.current !== epoch) return;
+      setConfirmationError(err instanceof BancamigaConfirmationError
+        ? err.message
+        : 'No se pudo confirmar la importación. No se confirmó el resultado.');
+    } finally {
+      if (confirmationEpoch.current === epoch) {
+        setConfirming(false);
+        confirmAbort.current = null;
+      }
+      confirmInFlight.current = false;
+    }
+  }, [confirmationAvailable, scope, previewDigest, picked, actionableRows, selections, categories,
+    comparisonComplete, reconciliationByLine, token, refreshAccountBalances, returnToAccount]);
+
+  const reviewItems: BancamigaConfirmationItem[] = actionableRows.map(row => {
+    const selection = selectionFor(selections, row.line);
+    const category = selection.action === 'new'
+      ? categories.find(item => String(item.id) === String(selection.categoryId ?? ''))
+      : undefined;
+    const candidate = selection.action === 'link'
+      ? reconciliationByLine.get(row.line)?.candidates.find(item => item.id === selection.transactionId)
+      : undefined;
+    const detail = selection.action === 'new'
+      ? `Categoría: ${category?.name ?? 'Sin elegir'}`
+      : selection.action === 'link'
+        ? `Movimiento #${candidate?.id ?? selection.transactionId ?? 'sin elegir'}`
+        : 'No se guarda ni se vincula nada.';
+    return {
+      line: row.line,
+      description: row.description,
+      action: ACTION_LABELS[selection.action],
+      detail,
+      delta: bancamigaRowDelta(row, selection, currency) ?? 'No disponible',
+    };
+  });
+  const totalDelta = bancamigaTotalDelta(actionableRows, selections, currency) ?? 'No disponible';
+
+  const goBack = useCallback(() => router.back(), [router]);
+
+  if (!live && !confirmation) {
+    return <SafeAreaView className="flex-1 bg-gray-950 justify-center items-center px-6">
+      <Ionicons name="document-outline" size={32} color="#a5b4fc" />
+      <Typography accessibilityRole="header" weight="bold" className="text-white mt-4 mb-2">Vista previa no disponible</Typography>
+      <Typography accessibilityRole="alert" className="text-ink-secondary text-center">
+        Esta lectura ya no está disponible. Vuelve a seleccionar el archivo y lee la vista previa otra vez.
+      </Typography>
+      <Button title="Volver" variant="outline" onPress={goBack} className="mt-8" />
+    </SafeAreaView>;
+  }
+
+  if (!preview || !scope) return null;
+
+  const header = <View>
+    <View className="flex-row items-center justify-between mt-6 mb-4">
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver" onPress={goBack}
+        className="w-10 h-10 rounded-xl bg-white/5 justify-center items-center">
+        <Ionicons name="arrow-back" size={20} color="white" />
+      </TouchableOpacity>
+      <Typography variant="h3" weight="bold" className="text-white">Vista previa Bancamiga</Typography>
+      <View className="w-10 h-10" />
+    </View>
+
+    <Typography accessibilityRole="header" weight="semibold" className="text-white mb-4">
+      {`Archivo seleccionado: ${preview.file.name} (${formatFileSize(preview.file.size)})`}
+    </Typography>
+
+    {!!notice && <Typography accessibilityLiveRegion="polite" className="text-ink-secondary mb-4">{notice}</Typography>}
+
+    <GlassCard intensity="low" className="p-4 mb-4" accessible accessibilityLabel={
+      `Resumen de la lectura: ${preview.file.data_rows} filas de datos, ${preview.file.accepted_rows} aceptadas, ${preview.file.rejected_rows} rechazadas`
+    }>
+      <View className="flex-row items-center mb-2">
+        <Ionicons name="document-text-outline" size={18} color="#a5b4fc" />
+        <Typography accessibilityRole="header" weight="semibold" className="text-white ml-3 flex-1">Resumen de la lectura</Typography>
+      </View>
+      <Typography className="text-white mb-1">{`${preview.account.name}${displayCurrency ? ` · ${displayCurrency}` : ''} · #${preview.account.id}`}</Typography>
+      <Typography variant="caption" className="text-ink-secondary mb-3">{`${encodingLabel(preview.file.encoding)} · ${preview.file.name} (${formatFileSize(preview.file.size)})`}</Typography>
+      <View className="flex-row gap-2">
+        {([
+          ['Filas de datos', preview.file.data_rows],
+          ['Aceptadas', preview.file.accepted_rows],
+          ['Rechazadas', preview.file.rejected_rows],
+        ] as const).map(([label, value]) => <View key={label} className="flex-1 bg-white/5 border border-white/10 rounded-2xl px-3 py-2">
+          <Typography weight="bold" className="text-white">{String(value)}</Typography>
+          <Typography variant="caption" className="text-ink-secondary">{label}</Typography>
+        </View>)}
+      </View>
+      {(preview.file.rejected_rows > 0 || preview.file.truncated) && <Typography accessibilityLiveRegion="polite" className="text-amber-300 mt-3">
+        Vista previa parcial: revisa las filas rechazadas y los avisos de truncamiento.
+      </Typography>}
+      {preview.file.truncated && <Typography accessibilityRole="alert" className="text-amber-300 mt-2">
+        {`El archivo supera el límite de ${BANCAMIGA_PREVIEW_MAX_ROWS} filas; solo se leyó una parte.`}
+      </Typography>}
+    </GlassCard>
+
+    {!!confirmedRows.length && <GlassCard intensity="low" className="p-4 mb-4">
+      <View className="flex-row items-center mb-2">
+        <Ionicons name="checkmark-circle-outline" size={18} color="#34d399" />
+        <Typography accessibilityRole="header" weight="semibold" className="text-white ml-3 flex-1">Ya registradas en este extracto</Typography>
+      </View>
+      {confirmedRows.map(item => <View key={item.line} className="flex-row items-center border-t border-white/10 pt-2 mt-2">
+        <Typography variant="caption" className="text-ink-secondary flex-1">
+          {`Línea ${item.line}: ${item.status === 'linked' ? 'movimiento vinculado' : 'movimiento creado'} #${item.transactionId}`}
+        </Typography>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Ver movimiento ${item.transactionId}`}
+          onPress={() => openMovement(item.transactionId)} className="w-11 h-11 items-center justify-center border border-emerald-400/60 bg-emerald-500/10">
+          <Ionicons name="eye-outline" size={20} color="#34d399" />
+        </TouchableOpacity>
+      </View>)}
+    </GlassCard>}
+
+    <GlassCard intensity="low" className="p-4 mb-4">
+      <View className="flex-row items-center mb-2">
+        <Ionicons name="alert-circle-outline" size={18} color="#fbbf24" />
+        <Typography accessibilityRole="header" weight="semibold" className="text-white ml-3 flex-1">Filas que necesitan revisión</Typography>
+      </View>
+      {!preview.issues.length && <Typography className="text-ink-secondary">No hay filas rechazadas.</Typography>}
+      {preview.issues.map((issue, index) => <View key={`${issue.line}-${issue.code}-${index}`}
+        className={index ? 'border-t border-white/10 pt-2 mt-2' : ''}>
+        <Typography variant="caption" weight="semibold" className="text-amber-300">{`Línea ${issue.line}`}</Typography>
+        <Typography variant="caption" className="text-ink-secondary">{issue.message}</Typography>
+      </View>)}
+    </GlassCard>
+
+    <Typography accessibilityRole="header" weight="semibold" className="text-white mb-3">Filas aceptadas</Typography>
+    {preview.reconciliation?.complete !== true && <GlassCard intensity="low" className="p-4 mb-4">
+      <Typography variant="caption" weight="semibold" className="text-white">Comparación no disponible</Typography>
+      <Typography variant="caption" className="text-ink-secondary mt-1">
+        El servidor no informó una comparación completa de esta lectura. No se puede saber si hay coincidencias.
+      </Typography>
+    </GlassCard>}
+    {!acceptedRows.length && <Typography className="text-ink-secondary mb-3">No se encontraron filas aceptadas en el archivo.</Typography>}
+    {!!acceptedRows.length && !actionableRows.length && <Typography className="text-ink-secondary mb-3">No hay filas aceptadas pendientes en el archivo.</Typography>}
+  </View>;
+
+  const footer = actionableRows.length ? <View className="mt-2 mb-6">
+    <Typography variant="caption" className="text-ink-secondary mb-3" accessibilityLiveRegion="polite">
+      {`Mostrando ${pageStart + 1}–${pageStart + pageRows.length} de ${actionableRows.length} filas aceptadas`}
+    </Typography>
+    <HistoryPagination
+      page={currentPage}
+      totalPages={totalPages}
+      previous={currentPage > 1}
+      next={currentPage < totalPages}
+      busy={false}
+      onPrevious={() => { setPage(Math.max(1, currentPage - 1)); setExpandedLines(new Set()); }}
+      onNext={() => { setPage(Math.min(totalPages, currentPage + 1)); setExpandedLines(new Set()); }}
+    />
+    {confirmationAvailable && comparisonComplete && <View className="mt-4">
+      {individualRows.length > 0 && <View>
+        <Button title={individualSession ? 'Continuar registro individual' : 'Registrar uno a uno'}
+          accessibilityRole="button" accessibilityLabel={individualSession ? 'Continuar el registro individual de las filas' : 'Registrar las filas una a una en el formulario normal'}
+          variant="outline" onPress={handleStartIndividual} disabled={confirming} />
+        <Typography variant="caption" className="text-ink-tertiary mt-2">
+          {'Abre el formulario normal con la fecha, cuenta, concepto, dirección y monto del CSV ya cargados. '}
+          {matchedPendingRows > 0
+            ? 'Las filas con coincidencias no entran al registro individual: se vinculan desde esta vista previa.'
+            : 'Solo entran las filas sin coincidencias.'}
+        </Typography>
+      </View>}
+    </View>}
+    {confirmationAvailable && !comparisonComplete && <Typography variant="caption" className="text-amber-300 mt-4">
+      El registro uno a uno no está disponible sin una comparación completa de coincidencias.
+    </Typography>}
+    {confirmationAvailable && <GlassCard intensity="low" className="p-4 mt-4 border border-white/10">
+      <Button title="Revisar confirmación" accessibilityRole="button"
+        accessibilityLabel="Revisar la confirmación antes de guardar"
+        onPress={() => { setReviewing(true); setConfirmationError(''); }}
+        disabled={confirming} />
+      <Typography variant="caption" className="text-ink-tertiary mt-2">
+        La revisión se abre en una vista aparte. Nada se envía hasta pulsar Confirmar.
+      </Typography>
+    </GlassCard>}
+  </View> : null;
+
+  return <SafeAreaView className="flex-1 bg-gray-950">
+    <FlatList
+      className="flex-1 px-6"
+      data={pageRows}
+      keyExtractor={item => `${item.line}`}
+      renderItem={({ item }) => <AcceptedRow row={item} currency={currency}
+        showComparison={comparisonComplete} reconciliation={reconciliationByLine.get(item.line)}
+        expandedCandidates={expandedLines.has(item.line)} onToggleCandidates={() => toggleCandidates(item.line)}
+        decision={confirmationAvailable ? {
+          selection: selectionFor(selections, item.line),
+          categories,
+          candidates: reconciliationByLine.get(item.line)?.candidates ?? [],
+          disabled: confirming || !!confirmation,
+          categoryQuery: categoryPickers[String(item.line)]?.query ?? '',
+          categoryPage: categoryPickers[String(item.line)]?.page ?? 1,
+          onCategoryQueryChange: query => updateCategoryQuery(item.line, query),
+          onCategoryPageChange: pageNumber => updateCategoryPage(item.line, pageNumber),
+          onChange: selection => updateSelection(item.line, selection),
+          onOpenMovement: openMovement,
+        } : undefined} />}
+      ListHeaderComponent={header}
+      ListFooterComponent={footer ?? undefined}
+      initialNumToRender={PAGE_SIZE}
+      maxToRenderPerBatch={PAGE_SIZE}
+      windowSize={5}
+      showsVerticalScrollIndicator={false}
+      accessibilityLabel="Filas aceptadas de la vista previa Bancamiga"
+    />
+    {confirmationAvailable && <BancamigaConfirmationReview
+      visible={reviewing}
+      items={reviewItems}
+      totalDelta={totalDelta}
+      busy={confirming}
+      done={!!confirmation}
+      error={confirmationError}
+      confirmation={confirmation?.results ?? null}
+      onClose={() => { if (!confirming) setReviewing(false); }}
+      onConfirm={() => { void handleConfirm(); }}
+    />}
+  </SafeAreaView>;
+}

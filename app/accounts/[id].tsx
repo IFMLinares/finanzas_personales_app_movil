@@ -12,13 +12,18 @@ import { formatCurrency, formatCurrencyWithSymbol } from '@/utils/formatters';
 
 export default function AccountDetailScreen() {
   const router = useRouter();
-  const { id } = useLocalSearchParams();
+  const { id, importRefresh } = useLocalSearchParams();
   const [account, setAccount] = useState<Account | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // A registered Bancamiga import returns to this route with a one-time marker param, so the
+  // current account is refetched for that return. The marker is unique per confirmation, so a
+  // plain visit, a re-render or a focus/blur never triggers an extra request.
+  const importRefreshMarker = typeof importRefresh === 'string' ? importRefresh : '';
+
   useEffect(() => {
     if (id) fetchAccount();
-  }, [id]);
+  }, [id, importRefreshMarker]);
 
   const fetchAccount = async () => {
     try {
@@ -127,6 +132,11 @@ export default function AccountDetailScreen() {
            <Button 
             title="Nuevo Movimiento" 
             onPress={() => router.push(`/transaction/new?account_id=${id}`)}
+          />
+           <Button
+            title="Vista previa CSV Bancamiga"
+            variant="outline"
+            onPress={() => router.push(`/accounts/bancamiga/preview/${id}`)}
           />
            <Button
             title="Vincular Binance"

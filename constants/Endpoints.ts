@@ -23,6 +23,9 @@ export const ENDPOINTS = {
   AUTOMATION: {
     RECURRING_EXPENSES: '/automation/recurring/',
   },
+  BANK_IMPORT: {
+    BANCAMIGA_PREVIEW: (accountId: string | number) => `/bank-import/accounts/${accountId}/bancamiga/preview/`,
+  },
   BINANCE: {
     CONNECTION: (accountId: string | number) => `/binance/accounts/${accountId}/connection/`,
     VERIFY: (accountId: string | number) => `/binance/accounts/${accountId}/connection/verify/`,

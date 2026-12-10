@@ -2,6 +2,7 @@ import apiClient from '@/api/apiClient';
 import { API_BASE_URL } from '@/api/apiBaseUrl';
 import { ENDPOINTS } from '@/constants/Endpoints';
 import type { BinanceConfirmationBody, BinanceConfirmationScope } from './binancePendingConfirmation';
+import type { BinanceBankImportConflict } from '@/utils/binanceBankReconciliation';
 
 export type BinanceConnectionState = 'not_linked' | 'pending' | 'verified' | 'error';
 
@@ -70,6 +71,9 @@ export interface BinancePreviewEvent {
   display_legs?: BinanceDisplayLeg[] | null;
   // Only present when the backend offers the separate, explicit income flow for this event.
   new_income?: BinanceNewIncome | null;
+  // Read-only hint that a Bancamiga-imported income may be this P2P deposit. Such an event is
+  // never part of ordinary selection or batch confirmation; it has its own dedicated route.
+  bank_import_conflict?: BinanceBankImportConflict | null;
 }
 
 export interface BinanceNewIncome {
@@ -188,6 +192,11 @@ function existingRecord(value: unknown, accountId: string, isFingerprint: (value
 const binanceIncomePath = (accountId: string, eventId: string) =>
   `/binance/accounts/${accountId}/sync/events/${eventId}/income/`;
 
+// Dedicated bank-first route: read-only plan and one explicit conversion. It never posts a
+// P2P deposit and never previews a bank balance effect.
+const bankReconciliationPath = (accountId: string, eventId: string) =>
+  `/binance/accounts/${accountId}/sync/events/${eventId}/bank-reconciliation/`;
+
 export type BinanceIncomeResult = 'created' | 'already_consumed' | 'stale' | 'unverified';
 
 const incomeAmount = (value: unknown): value is string =>
@@ -267,6 +276,7 @@ async function associationRequest(scope: BinanceConfirmationScope, permission: B
 
 const associations = new Set<string>();
 const incomes = new Set<string>();
+const conversions = new Set<string>();
 
 export interface BinanceMovementPreview {
   settings: BinanceSyncSettings;
@@ -645,6 +655,32 @@ class BinanceService {
         ? 'linked' : 'unverified';
     } finally {
       associations.delete(key);
+    }
+  }
+
+  // The dedicated bank-first plan is read-only and shares the pinned confirmation transport.
+  async getBankReconciliation(scope: BinanceConfirmationScope, eventId: string,
+    permission: BinanceHttpPermission | null, signal: AbortSignal,
+    purpose: 'movement_preview' | 'history_preview' = 'movement_preview'): Promise<{ status: number; payload: unknown }> {
+    const { isConfirmationId } = await import('./binancePendingConfirmation');
+    if (!isConfirmationId(eventId)) throw new Error('Invalid event ID');
+    return associationRequest(scope, permission, signal, bankReconciliationPath(scope.accountId, eventId), undefined, purpose);
+  }
+
+  // One explicit conversion with the exact plan and candidate fingerprints. A repeated tap or
+  // a second caller for the same event is refused while the first request is in flight.
+  async convertBankReconciliation(scope: BinanceConfirmationScope, eventId: string, body: object,
+    permission: BinanceHttpPermission | null, signal: AbortSignal,
+    purpose: 'movement_preview' | 'history_preview' = 'movement_preview'): Promise<{ status: number; payload: unknown }> {
+    const { isConfirmationId } = await import('./binancePendingConfirmation');
+    if (!isConfirmationId(eventId)) throw new Error('Invalid event ID');
+    const key = JSON.stringify([scope.userId, scope.serverUrl, scope.accountId, eventId]);
+    if (conversions.has(key)) throw new Error('Conversion already running');
+    conversions.add(key);
+    try {
+      return await associationRequest(scope, permission, signal, bankReconciliationPath(scope.accountId, eventId), body, purpose);
+    } finally {
+      conversions.delete(key);
     }
   }
 

@@ -8,6 +8,8 @@ import { BinanceExistingRecordReview, type BinanceReviewState } from '@/componen
 import { BinanceNewIncomeReview, emptyIncomeConfirmations, incomeConfirmationsComplete,
   type BinanceIncomeReviewState, type IncomeConfirmation } from '@/components/binance/BinanceNewIncomeReview';
 import { BinanceCurrentBalances, BinancePreviewMovements, postedAmounts } from '@/components/binance/BinancePreviewMovements';
+import { BinanceBankReconciliationReview,
+  type BinanceBankReconciliationReviewState } from '@/components/binance/BinanceBankReconciliationReview';
 import { DatePickerBottomSheet } from '@/components/ui/DatePickerBottomSheet';
 import { Button } from '@/components/ui/Button';
 import { GlassCard } from '@/components/ui/GlassCard';
@@ -17,6 +19,8 @@ import {
   authorizeBinanceRequest, binanceConfirmationUserId, binanceNewIncome, binanceService, getBinanceServerUrl, previewDateRangeError,
   type BinanceHttpPermission, type BinanceMovementPreview, type BinancePreviewFilter, type BinancePreviewAccount, type BinancePreviewEvent, type BinanceSyncSettings,
 } from '@/services/binanceService';
+import { convertBankReconciliation, loadBankReconciliation } from '@/services/binanceBankReconciliationService';
+import { binanceBankImportConflict } from '@/utils/binanceBankReconciliation';
 
 const accountingDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -60,7 +64,9 @@ const linked = (event: BinancePreviewEvent) => event.existing_record_status === 
 const reviewable = (event: BinancePreviewEvent) => !linked(event) && event.status !== 'consumed' && event.existing_record_status !== 'imported';
 
 function eligible(event: BinancePreviewEvent, settings: BinanceSyncSettings) {
-  return Boolean(settings.import_from && event.status === 'ready' && !event.history_only && reviewable(event) &&
+  // A bank-first conflict always uses the dedicated reconciliation route; it is never part of
+  // ordinary bulk selection or batch confirmation.
+  return Boolean(!binanceBankImportConflict(event) && settings.import_from && event.status === 'ready' && !event.history_only && reviewable(event) &&
     event.existing_record_status !== 'possible_legacy_duplicate' && event.original_asset === 'USDT' &&
     positiveLedgerAmount(event.source_amount) && (
       (event.source === 'p2p' && event.kind === 'transfer' && event.destination_account &&
@@ -106,6 +112,9 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
   const confirmationInFlight = useRef(false);
   const [recordReview, setRecordReview] = useState<BinanceReviewState | null>(null);
   const [incomeReview, setIncomeReview] = useState<BinanceIncomeReviewState | null>(null);
+  const [bankReview, setBankReview] = useState<BinanceBankReconciliationReviewState | null>(null);
+  const bankRequest = useRef<AbortController | null>(null);
+  const bankInFlight = useRef(false);
   const recordSession = useRef<{ request: AbortController; gen: number; state: BinanceReviewState; filter: BinancePreviewFilter } | null>(null);
   const associationInFlight = useRef(false);
   const incomeRequest = useRef<AbortController | null>(null);
@@ -155,6 +164,12 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
     incomeRequest.current = null;
     setIncomeReview(null);
   }, []);
+  const closeBankReview = useCallback(() => {
+    if (bankInFlight.current) return;
+    bankRequest.current?.abort();
+    bankRequest.current = null;
+    setBankReview(null);
+  }, []);
   const clearPreview = useCallback(() => {
     previewEpoch.current += 1;
     previewRequest.current?.abort();
@@ -162,12 +177,13 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
     displayedFilter.current = null;
     closeRecordReview();
     closeIncomeReview();
+    closeBankReview();
     setRefreshing(false);
     setPreview(null);
     setSelectedEvents(new Set());
     setExpandedEvents(new Set());
     setReviewing(false);
-  }, [closeRecordReview, closeIncomeReview]);
+  }, [closeRecordReview, closeIncomeReview, closeBankReview]);
   const editFilter = () => {
     clearPreview();
     setError('');
@@ -179,6 +195,10 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
     incomeRequest.current = null;
     incomeInFlight.current = false;
     setIncomeReview(null);
+    bankRequest.current?.abort();
+    bankRequest.current = null;
+    bankInFlight.current = false;
+    setBankReview(null);
     clearPreview();
     setPickerField(null);
     setHttpPermission(permission);
@@ -208,6 +228,10 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
     incomeRequest.current = null;
     incomeInFlight.current = false;
     setIncomeReview(null);
+    bankRequest.current?.abort();
+    bankRequest.current = null;
+    bankInFlight.current = false;
+    setBankReview(null);
     clearPreview();
     setPickerField(null);
     setHttpPermission(null);
@@ -290,7 +314,7 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
   const canReview = Boolean(userId && transportReady && preview && settings?.revision === preview.settings.revision &&
     pending === 'none' && !busy && !saving && !confirming && !recordReview && selected.length > 0 && selected.length <= 100);
   const scope = userId && serverUrl ? { accountId, serverUrl, userId } : null;
-  const canOpenRecordReview = Boolean(scope && transportReady && preview && !busy && !saving && !confirming && !reviewing && pending === 'none' && !incomeReview);
+  const canOpenRecordReview = Boolean(scope && transportReady && preview && !busy && !saving && !confirming && !reviewing && pending === 'none' && !incomeReview && !bankReview);
   type RecordSession = NonNullable<typeof recordSession.current>;
   const reviewActive = (session: RecordSession) => recordSession.current === session && active(session.gen) &&
     !session.request.signal.aborted && getBinanceServerUrl() === serverUrl;
@@ -377,6 +401,73 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
     } finally { associationInFlight.current = false; }
   };
 
+  const openBankReview = async (event: BinancePreviewEvent) => {
+    const conflict = binanceBankImportConflict(event);
+    if (!conflict || !scope || !canOpenRecordReview || bankRequest.current || bankInFlight.current ||
+        confirmationInFlight.current || associationInFlight.current || recordSession.current ||
+        !currentPreview() || !reviewable(event) || linkedHere.current.has(event.id) ||
+        getBinanceServerUrl() !== serverUrl) return;
+    setError('');
+    setNotice('');
+    const { request, gen } = begin();
+    bankRequest.current = request;
+    setBankReview({ accountId, event, plan: null, selected: null, busy: true, message: 'Consultando la conciliación bancaria…' });
+    try {
+      const result = await loadBankReconciliation(scope, event, httpPermission, request.signal);
+      if (!active(gen) || request.signal.aborted || bankRequest.current !== request) return;
+      setBankReview(current => current && current.event.id === event.id ? {
+        ...current,
+        plan: result.status === 'ready' ? result.plan : null,
+        busy: false,
+        message: result.status === 'ready' ? ''
+          : result.status === 'malformed' ? 'La conciliación bancaria no tiene un formato válido. No se puede convertir.'
+            : 'No se pudo consultar la conciliación bancaria. Actualiza la vista previa.' } : current);
+    } catch {
+      if (!active(gen) || request.signal.aborted) return;
+      setBankReview(current => current && current.event.id === event.id ? {
+        ...current, plan: null, busy: false,
+        message: 'No se pudo consultar la conciliación bancaria. Actualiza la vista previa.',
+      } : current);
+    } finally {
+      if (bankRequest.current === request) bankRequest.current = null;
+    }
+  };
+
+  const submitBankConversion = async () => {
+    const current = bankReview;
+    if (!scope || !current || !current.plan || !current.selected || current.busy || bankInFlight.current ||
+        confirmationInFlight.current || associationInFlight.current || !transportReady) return;
+    if (current.plan.fingerprint !== current.event.fingerprint) {
+      setBankReview(null);
+      setError('El movimiento cambió. Actualiza la vista previa antes de convertir.');
+      return;
+    }
+    bankInFlight.current = true;
+    const { request, gen } = begin();
+    setBankReview({ ...current, busy: true, message: '' });
+    try {
+      const result = await convertBankReconciliation(scope, current.event, current.plan, current.selected, httpPermission, request.signal);
+      if (!active(gen) || request.signal.aborted) return;
+      setBankReview(null);
+      if (result === 'converted') {
+        setNotice('Coincidencia convertida. No se creó otro registro.');
+        await refreshPreview();
+      } else if (result === 'stale') {
+        setError('Los datos cambiaron. Actualiza la vista previa antes de convertir.');
+        clearPreview();
+      } else {
+        setError('No se pudo verificar la conversión. Actualiza la vista previa y revisa el estado antes de intentarlo de nuevo.');
+        clearPreview();
+      }
+    } catch {
+      if (!active(gen) || request.signal.aborted) return;
+      setBankReview({ ...current, busy: false, message: 'No se pudo verificar la conversión. Revisa el estado antes de intentarlo de nuevo.' });
+    } finally {
+      bankInFlight.current = false;
+      if (bankRequest.current === request) bankRequest.current = null;
+    }
+  };
+
   const openIncomeReview = (event: BinancePreviewEvent) => {
     const income = binanceNewIncome(event);
     if (!income || !canOpenRecordReview || incomeReview || incomeInFlight.current || !currentPreview() ||
@@ -434,6 +525,7 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
 
   const submitConfirmation = async (retry: boolean) => {
     if (!userId || !serverUrl || !transportReady || confirmationInFlight.current || recordSession.current || associationInFlight.current ||
+      bankReview ||
       (retry ? pending !== 'pending' : !reviewing || !canReview || !preview || !currentPreview())) return;
     confirmationInFlight.current = true;
     setConfirming(true); setError(''); setNotice('');
@@ -566,25 +658,32 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
         {preview && <BinancePreviewMovements preview={preview} selectedEvents={selectedEvents} expandedEvents={expandedEvents}
           describe={event => {
             const isLinked = linked(event) || linkedHere.current.has(event.id);
-            const selectable = canPostEvent(event, preview.settings);
+            const conflict = binanceBankImportConflict(event);
+            const selectable = !conflict && canPostEvent(event, preview.settings);
             const historical = event.status === 'history' || event.history_only;
-            const income = !isLinked && reviewable(event) && Boolean(binanceNewIncome(event));
+            const income = !conflict && !isLinked && reviewable(event) && Boolean(binanceNewIncome(event));
             const status = isLinked ? 'Vinculado a un registro existente' :
               event.existing_record_status === 'imported' ? 'Ya importado' : event.status === 'consumed' ? 'Ya procesado' :
-                selectable ? 'Disponible para revisar como nuevo' : historical ?
-                  'Solo historial · no se puede registrar como nuevo' : 'Requiere revisión';
+                conflict ? 'Coincide con un ingreso de Bancamiga · revisa la conciliación bancaria' :
+                  selectable ? 'Disponible para revisar como nuevo' : historical ?
+                    'Solo historial · no se puede registrar como nuevo' : 'Requiere revisión';
+            const dialogBusy = busy || saving || reviewing || pending !== 'none' || confirming ||
+              Boolean(recordReview) || Boolean(incomeReview) || Boolean(bankReview);
             return { isLinked, selectable, status,
-              selectionDisabled: busy || saving || reviewing || pending !== 'none' || confirming || Boolean(recordReview) || Boolean(incomeReview),
-              showReview: !isLinked && reviewable(event),
-              reviewDisabled: !canOpenRecordReview || Boolean(recordReview) || Boolean(incomeReview),
+              selectionDisabled: dialogBusy,
+              showReview: !conflict && !isLinked && reviewable(event),
+              reviewDisabled: !canOpenRecordReview || Boolean(recordReview) || Boolean(incomeReview) || Boolean(bankReview),
               showIncome: income,
-              incomeDisabled: !canOpenRecordReview || Boolean(recordReview) || Boolean(incomeReview) };
+              incomeDisabled: !canOpenRecordReview || Boolean(recordReview) || Boolean(incomeReview) || Boolean(bankReview),
+              showBankReconciliation: Boolean(conflict) && !isLinked && reviewable(event),
+              bankReconciliationDisabled: !canOpenRecordReview || Boolean(recordReview) || Boolean(incomeReview) || Boolean(bankReview) };
           }}
           onSelect={event => {
             if (currentPreview() && !recordSession.current && !confirmationInFlight.current && canPostEvent(event, preview.settings)) toggleEvent(event.id);
           }}
           onReview={openRecordReview}
           onIncome={openIncomeReview}
+          onBankReconciliation={openBankReview}
           onToggleDetails={id => setExpandedEvents(current => {
             const next = new Set(current);
             if (next.has(id)) next.delete(id); else next.add(id);
@@ -630,6 +729,12 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
         }} />}
       {incomeReview && <BinanceNewIncomeReview review={incomeReview} onToggle={toggleIncomeConfirmation}
         onConfirm={submitIncome} onClose={closeIncomeReview} />}
+      {bankReview && <BinanceBankReconciliationReview review={bankReview}
+        onClose={closeBankReview}
+        onSelect={candidate => {
+          if (!bankInFlight.current) setBankReview(current => (current && !current.busy ? { ...current, selected: candidate } : current));
+        }}
+        onConfirm={submitBankConversion} />}
     </SafeAreaView>
   );
 }
