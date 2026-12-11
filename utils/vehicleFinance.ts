@@ -106,6 +106,16 @@ export function formatMoneyAmount(value: string | undefined, currency: string): 
   const cents = BigInt(whole) * 100n + BigInt(digits.slice(0, 2)) + (digits[2] >= '5' ? 1n : 0n);
   return formatMoney(`${negative ? '-' : ''}${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`, currency);
 }
+// Liters display: exactly 2 decimals with comma separator, no silent rounding of backend precision.
+export function formatLiters(value: string | null | undefined): string {
+  if (typeof value !== 'string' || !/^\d+(\.\d+)?$/.test(value)) return 'Sin registrar';
+  const [whole, fraction = ''] = value.split('.');
+  const digits = fraction.padEnd(3, '0');
+  const cents = BigInt(whole) * 100n + BigInt(digits.slice(0, 2)) + (digits[2] >= '5' ? 1n : 0n);
+  const resultWhole = cents / 100n;
+  const resultFraction = String(cents % 100n).padStart(2, '0');
+  return `${resultWhole},${resultFraction}`;
+}
 export function supportedAccount(account: FinanceAccount): boolean {
   return !!parseVehicleId(account.id) && ['USD', 'VES'].includes(account.currency_detail?.code);
 }

@@ -261,14 +261,19 @@ function text(tree) {
   if (tree && typeof tree === 'object') return text(tree.children);
   return typeof tree === 'string' || typeof tree === 'number' ? String(tree) : '';
 }
-test('actual detail separates immutable original from live projections and unlink confirms preservation', async () => {
+test('actual detail preserves unlink action without redundant content', async () => {
   const h = uiHarness(), Detail = h.load('components/vehicles/FinancialDetail.tsx').FinancialDetail;
   const props = { event: paidEvent, onChange() {} };
   h.render(Detail, props); h.focus(); await settle();
   const tree = h.render(Detail, props);
-  assert.match(text(tree), /Original.*USD 2,500000/);
-  assert.match(text(tree), /Finanzas.*Bs 120,0000/);
-  assert.match(text(tree), /tasa registrada.*USD 3,0000/);
+  // Financial note is removed from FinancialDetail (now only in first card)
+  assert.doesNotMatch(text(tree), /Gasto vinculado/);
+  // Redundant content has been removed
+  assert.doesNotMatch(text(tree), /Original registrado/);
+  assert.doesNotMatch(text(tree), /Finanzas: importe actual/);
+  assert.doesNotMatch(text(tree), /tasa registrada/);
+  assert.doesNotMatch(text(tree), /Histórico:/);
+  // Unlink action is preserved
   const unlink = elements(tree).find(element => element.props.title === 'Desvincular gasto');
   assert.ok(unlink);
   unlink.props.onPress();

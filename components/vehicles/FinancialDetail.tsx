@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { Alert } from 'react-native';
 import { Button } from '@/components/ui/Button';
 import { Typography } from '@/components/ui/Typography';
-import { VehicleEvent, financialNote } from '@/utils/vehicleHistory';
-import { buildFinancial, FinancialDraft, formatMoney } from '@/utils/vehicleFinance';
+import { VehicleEvent } from '@/utils/vehicleHistory';
+import { buildFinancial, FinancialDraft } from '@/utils/vehicleFinance';
 import { useVehicleRequest } from '@/hooks/useVehicleRequest';
 import { useVehicleFinancialOperation } from '@/hooks/useVehicleFinancialOperation';
 import { FinancialFields } from './FinancialFields';
@@ -15,7 +15,6 @@ import { useVehicleOfficialRate } from '@/hooks/useVehicleOfficialRate';
 
 export function FinancialDetail({ event, onChange }: { event: VehicleEvent; onChange: (event: VehicleEvent) => void }) {
   const financial = event.financial;
-  const live = financial?.live_expense;
   const originalExpense = parseVehicleId(financial?.original_expense_id);
   const [linking, setLinking] = useState(false);
   const [draft, setDraft] = useState<FinancialDraft>({ mode: 'existing_expense' });
@@ -32,23 +31,6 @@ export function FinancialDetail({ event, onChange }: { event: VehicleEvent; onCh
     }, completed) },
   ]);
   return <>
-    <Typography>{financialNote(event)}</Typography>
-    {financial && <>
-      <Typography weight="bold">Original registrado (no cambia con Finanzas)</Typography>
-      <Typography>{formatMoney(financial.original_amount, financial.original_currency || '')}</Typography>
-      {financial.snapshot_basis === 'at_link' && <Typography variant="caption">Importe observado al vincular, no reconstrucción del pago original.</Typography>}
-      <Typography>{formatMoney(financial.ves_per_usd, 'VES')} por 1 USD · tasa registrada</Typography>
-      <Typography>Histórico: {formatMoney(financial.historical_usd, 'USD')} · {formatMoney(financial.historical_ves, 'VES')}</Typography>
-      {financial.account_amount && <Typography>Cuenta al registrar: {formatMoney(financial.account_amount, financial.account_currency || '')}</Typography>}
-      {live ? <>
-        <Typography weight="bold">Finanzas: importe actual</Typography>
-        <Typography>{formatMoney(live.amount, live.currency)} · {live.date}</Typography>
-        {live.projected_usd_at_snapshot_rate !== undefined && live.projected_ves_at_snapshot_rate !== undefined
-          ? <Typography>Proyección actual con tasa registrada: {formatMoney(live.projected_usd_at_snapshot_rate, 'USD')} · {formatMoney(live.projected_ves_at_snapshot_rate, 'VES')}</Typography>
-          : <Typography>Gasto incompatible: sin proyección; puede quedar excluido del resumen.</Typography>}
-      </> : <Typography>No hay gasto vinculado actualmente. Los valores originales se conservan, pero no integran el resumen.</Typography>}
-    </>}
-    <Typography variant="caption">Para cambiar monto, cuenta, categoría o fecha del gasto, abra el Historial de Finanzas y edite la transacción correspondiente. Aquí solo se modifica la asociación; nunca se cancela el gasto.</Typography>
     <VehicleFeedback loading={mutation.loading || (payment.pending === undefined && !payment.error)} error={mutation.error || payment.error} retry={payment.error ? () => void payment.check() : undefined} />
     {payment.pending && <PendingFinancial pending={payment.pending} busy={mutation.loading} retry={() => void mutation.run(signal => payment.perform('retry', {}, signal), completed)} correct={() => void mutation.run(() => payment.correctRejected(), () => {})} />}
     {!payment.pending && !mutation.inaccessible && <>

@@ -361,7 +361,7 @@ test('actual history list uses compact rows while detail retains every record fi
     '@/services/vehicleService': services,
     '@/components/ui/Button': { Button: 'Button' }, '@/components/ui/GlassCard': { GlassCard: 'GlassCard' }, '@/components/ui/Typography': { Typography: 'Typography' },
     '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' }, '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
-    '@/services/financeService': { financeService: { getAccounts: async () => [], getCategories: async () => [] } }, '@/utils/vehicleFinance': { formatMoney: () => 'money' },
+    '@/services/financeService': { financeService: { getAccounts: async () => [], getCategories: async () => [] } }, '@/utils/vehicleFinance': { formatMoney: () => 'money', formatMoneyAmount: (value, currency) => `${currency} ${value}`, formatLiters: (value) => value ? parseFloat(value).toFixed(2).replace('.', ',') : 'Sin registrar' },
     './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': { FinancialDetail: 'FinancialDetail' },
   };
   function entry() {
@@ -456,6 +456,576 @@ test('actual history list uses compact rows while detail retains every record fi
   const detailText = renderedText(tree);
   assert.match(detailText, /Taller Central/);
   assert.match(detailText, /Usar repuesto original/);
-  assert.match(detailText, /5\.125\s+litros/);
+  assert.match(detailText, /5,13\s+litros/);
   assert.ok(flatten(tree).some(element => element.type === 'FinancialDetail'));
+});
+
+test('first card shows paid amount with stored equivalent and navigates to transaction', async () => {
+  const states = [], effects = [], pushes = [];
+  let cursor = 0;
+  const usdPaymentEvent = { ...event, category: 'maintenance', financial: {
+    status: 'linked', transaction_id: 42, account_amount: '100.00', account_currency: 'USD',
+    historical_ves: '4000.00', live_expense: { id: 42, amount: '100.00', currency: 'USD', date: '2026-09-30', status: 'linked' }
+  }};
+  const requests = [];
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    Fragment: 'Fragment',
+    useState: initial => {
+      const index = cursor++;
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
+      return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }];
+    },
+    useCallback: callback => callback,
+    useMemo: factory => factory(),
+    useRef: initial => react.useState({ current: initial })[0],
+  };
+  const request = async config => {
+    requests.push(config.url);
+    if (config.url.endsWith('/3/')) return { data: usdPaymentEvent };
+    return { data: { count: 1, next: null, previous: null, results: [usdPaymentEvent] } };
+  };
+  const services = { vehicleEvents: parent => createVehicleHistoryApi({ request }, 'https://offline.invalid/api', parent, 'events'), vehicleTargets() { assert.fail('Not a target test'); } };
+  const boundaries = {
+    react, 'react-native': { RefreshControl: 'RefreshControl', TouchableOpacity: 'TouchableOpacity', TextInput: 'TextInput', View: 'View', Alert: { alert() {} } },
+    '@expo/vector-icons': { Ionicons: 'Ionicons' },
+    'expo-router': { useLocalSearchParams: () => ({ id: '7', recordId: '3' }), useRouter: () => ({ push: route => pushes.push(route) }), useFocusEffect: effect => effects.push(effect) },
+    '@/utils/vehicleProfiles': load('utils/vehicleProfiles.ts'), '@/utils/vehicleHistory': history,
+    '@/services/vehicleService': services,
+    '@/components/ui/Button': { Button: 'Button' }, '@/components/ui/GlassCard': { GlassCard: 'GlassCard' }, '@/components/ui/Typography': { Typography: 'Typography' },
+    '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' }, '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
+    '@/services/financeService': { financeService: { getAccounts: async () => [], getCategories: async () => [] } },
+    '@/utils/vehicleFinance': { formatMoney: () => 'money', formatMoneyAmount: (value, currency) => `${currency} ${value}`, formatLiters: (value) => value ? parseFloat(value).toFixed(2).replace('.', ',') : 'Sin registrar' },
+    './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': { FinancialDetail: 'FinancialDetail' },
+  };
+  function entry() {
+    const filename = path.resolve(root, 'components/vehicles/HistoryRoutes.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  }
+  boundaries['@/hooks/useVehicleRequest'] = (() => {
+    const filename = path.resolve(root, 'hooks/useVehicleRequest.ts');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  boundaries['@/components/ui/FAB'] = { FAB: 'FAB' };
+  boundaries['@/components/ui/BaseBottomSheet'] = { BaseBottomSheet: 'BaseBottomSheet' };
+  boundaries['./HistoryPagination'] = (() => {
+    const filename = path.resolve(root, 'components/vehicles/HistoryPagination.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  const { HistoryRoute } = entry();
+  const detailRoute = HistoryRoute({ kind: 'events', mode: 'detail' });
+  let tree = detailRoute.type(detailRoute.props);
+  effects.splice(0).forEach(effect => effect());
+  for (let tick = 0; tick < 30; tick++) await Promise.resolve();
+  cursor = 0; effects.length = 0; tree = detailRoute.type(detailRoute.props);
+  const expand = value => value && typeof value === 'object' && typeof value.type === 'function' ? value.type(value.props) : value;
+  const flatten = value => {
+    value = expand(value);
+    return Array.isArray(value) ? value.flatMap(flatten) : value && typeof value === 'object' ? [value, ...flatten(value.children)] : [];
+  };
+  const renderedText = value => {
+    value = expand(value);
+    return Array.isArray(value) ? value.map(renderedText).join(' ') : value && typeof value === 'object' ? renderedText(value.children) : String(value ?? '');
+  };
+  const detailText = renderedText(tree);
+  // First card shows paid amount in USD
+  assert.match(detailText, /USD 100\.00/);
+  // First card shows stored VES equivalent
+  assert.match(detailText, /VES 4000\.00/);
+  // First card shows "Gasto registrado" button
+  const gastoButton = flatten(tree).find(element => element.props?.title === 'Gasto registrado');
+  assert.ok(gastoButton, 'Gasto registrado button must exist');
+  // Button navigates to transaction detail
+  gastoButton.props.onPress();
+  assert.equal(pushes.length, 1);
+  assert.deepEqual(pushes[0], { pathname: '/transaction/[id]', params: { id: 42 } });
+});
+
+test('first card shows VES payment with USD equivalent when applicable', async () => {
+  const states = [], effects = [];
+  let cursor = 0;
+  const vesPaymentEvent = { ...event, category: 'fuel', financial: {
+    status: 'linked', transaction_id: 99, account_amount: '4000.00', account_currency: 'VES',
+    historical_usd: '100.00', live_expense: { id: 99, amount: '4000.00', currency: 'VES', date: '2026-09-30', status: 'linked' }
+  }};
+  const requests = [];
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    Fragment: 'Fragment',
+    useState: initial => {
+      const index = cursor++;
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
+      return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }];
+    },
+    useCallback: callback => callback,
+    useMemo: factory => factory(),
+    useRef: initial => react.useState({ current: initial })[0],
+  };
+  const request = async config => {
+    requests.push(config.url);
+    if (config.url.endsWith('/3/')) return { data: vesPaymentEvent };
+    return { data: { count: 1, next: null, previous: null, results: [vesPaymentEvent] } };
+  };
+  const services = { vehicleEvents: parent => createVehicleHistoryApi({ request }, 'https://offline.invalid/api', parent, 'events'), vehicleTargets() { assert.fail('Not a target test'); } };
+  const boundaries = {
+    react, 'react-native': { RefreshControl: 'RefreshControl', TouchableOpacity: 'TouchableOpacity', TextInput: 'TextInput', View: 'View' },
+    '@expo/vector-icons': { Ionicons: 'Ionicons' },
+    'expo-router': { useLocalSearchParams: () => ({ id: '7', recordId: '3' }), useRouter: () => ({ push: () => {} }), useFocusEffect: effect => effects.push(effect) },
+    '@/utils/vehicleProfiles': load('utils/vehicleProfiles.ts'), '@/utils/vehicleHistory': history,
+    '@/services/vehicleService': services,
+    '@/components/ui/Button': { Button: 'Button' }, '@/components/ui/GlassCard': { GlassCard: 'GlassCard' }, '@/components/ui/Typography': { Typography: 'Typography' },
+    '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' }, '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
+    '@/services/financeService': { financeService: { getAccounts: async () => [], getCategories: async () => [] } },
+    '@/utils/vehicleFinance': { formatMoney: () => 'money', formatMoneyAmount: (value, currency) => `${currency} ${value}`, formatLiters: (value) => value ? parseFloat(value).toFixed(2).replace('.', ',') : 'Sin registrar' },
+    './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': { FinancialDetail: 'FinancialDetail' },
+  };
+  function entry() {
+    const filename = path.resolve(root, 'components/vehicles/HistoryRoutes.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  }
+  boundaries['@/hooks/useVehicleRequest'] = (() => {
+    const filename = path.resolve(root, 'hooks/useVehicleRequest.ts');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  boundaries['@/components/ui/FAB'] = { FAB: 'FAB' };
+  boundaries['@/components/ui/BaseBottomSheet'] = { BaseBottomSheet: 'BaseBottomSheet' };
+  boundaries['./HistoryPagination'] = (() => {
+    const filename = path.resolve(root, 'components/vehicles/HistoryPagination.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  const { HistoryRoute } = entry();
+  const detailRoute = HistoryRoute({ kind: 'events', mode: 'detail' });
+  let tree = detailRoute.type(detailRoute.props);
+  effects.splice(0).forEach(effect => effect());
+  for (let tick = 0; tick < 30; tick++) await Promise.resolve();
+  cursor = 0; effects.length = 0; tree = detailRoute.type(detailRoute.props);
+  const expand = value => value && typeof value === 'object' && typeof value.type === 'function' ? value.type(value.props) : value;
+  const flatten = value => {
+    value = expand(value);
+    return Array.isArray(value) ? value.flatMap(flatten) : value && typeof value === 'object' ? [value, ...flatten(value.children)] : [];
+  };
+  const renderedText = value => {
+    value = expand(value);
+    return Array.isArray(value) ? value.map(renderedText).join(' ') : value && typeof value === 'object' ? renderedText(value.children) : String(value ?? '');
+  };
+  const detailText = renderedText(tree);
+  // First card shows paid amount in VES
+  assert.match(detailText, /VES 4000\.00/);
+  // First card shows stored USD equivalent
+  assert.match(detailText, /USD 100\.00/);
+  // First card shows "Gasto registrado" button
+  const gastoButton = flatten(tree).find(element => element.props?.title === 'Gasto registrado');
+  assert.ok(gastoButton, 'Gasto registrado button must exist');
+});
+
+test('first card omits navigation button when no valid live expense exists', async () => {
+  const states = [], effects = [];
+  let cursor = 0;
+  const noLinkEvent = { ...event, category: 'maintenance', financial: { status: 'unlinked', transaction_id: null } };
+  const requests = [];
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    Fragment: 'Fragment',
+    useState: initial => {
+      const index = cursor++;
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
+      return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }];
+    },
+    useCallback: callback => callback,
+    useMemo: factory => factory(),
+    useRef: initial => react.useState({ current: initial })[0],
+  };
+  const request = async config => {
+    requests.push(config.url);
+    if (config.url.endsWith('/3/')) return { data: noLinkEvent };
+    return { data: { count: 1, next: null, previous: null, results: [noLinkEvent] } };
+  };
+  const services = { vehicleEvents: parent => createVehicleHistoryApi({ request }, 'https://offline.invalid/api', parent, 'events'), vehicleTargets() { assert.fail('Not a target test'); } };
+  const boundaries = {
+    react, 'react-native': { RefreshControl: 'RefreshControl', TouchableOpacity: 'TouchableOpacity', TextInput: 'TextInput', View: 'View' },
+    '@expo/vector-icons': { Ionicons: 'Ionicons' },
+    'expo-router': { useLocalSearchParams: () => ({ id: '7', recordId: '3' }), useRouter: () => ({ push: () => {} }), useFocusEffect: effect => effects.push(effect) },
+    '@/utils/vehicleProfiles': load('utils/vehicleProfiles.ts'), '@/utils/vehicleHistory': history,
+    '@/services/vehicleService': services,
+    '@/components/ui/Button': { Button: 'Button' }, '@/components/ui/GlassCard': { GlassCard: 'GlassCard' }, '@/components/ui/Typography': { Typography: 'Typography' },
+    '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' }, '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
+    '@/services/financeService': { financeService: { getAccounts: async () => [], getCategories: async () => [] } },
+    '@/utils/vehicleFinance': { formatMoney: () => 'money', formatMoneyAmount: (value, currency) => `${currency} ${value}`, formatLiters: (value) => value ? parseFloat(value).toFixed(2).replace('.', ',') : 'Sin registrar' },
+    './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': { FinancialDetail: 'FinancialDetail' },
+  };
+  function entry() {
+    const filename = path.resolve(root, 'components/vehicles/HistoryRoutes.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  }
+  boundaries['@/hooks/useVehicleRequest'] = (() => {
+    const filename = path.resolve(root, 'hooks/useVehicleRequest.ts');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  boundaries['@/components/ui/FAB'] = { FAB: 'FAB' };
+  boundaries['@/components/ui/BaseBottomSheet'] = { BaseBottomSheet: 'BaseBottomSheet' };
+  boundaries['./HistoryPagination'] = (() => {
+    const filename = path.resolve(root, 'components/vehicles/HistoryPagination.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  const { HistoryRoute } = entry();
+  const detailRoute = HistoryRoute({ kind: 'events', mode: 'detail' });
+  let tree = detailRoute.type(detailRoute.props);
+  effects.splice(0).forEach(effect => effect());
+  for (let tick = 0; tick < 30; tick++) await Promise.resolve();
+  cursor = 0; effects.length = 0; tree = detailRoute.type(detailRoute.props);
+  const expand = value => value && typeof value === 'object' && typeof value.type === 'function' ? value.type(value.props) : value;
+  const flatten = value => {
+    value = expand(value);
+    return Array.isArray(value) ? value.flatMap(flatten) : value && typeof value === 'object' ? [value, ...flatten(value.children)] : [];
+  };
+  // No "Gasto registrado" button when unlinked
+  const gastoButton = flatten(tree).find(element => element.props?.accessibilityLabel === 'Ver gasto registrado');
+  assert.equal(gastoButton, undefined, 'Gasto registrado button must not exist when unlinked');
+});
+
+test('first card omits financialNote duplicate status labels', async () => {
+  const states = [], effects = [];
+  let cursor = 0;
+  const linkedEvent = { ...event, category: 'maintenance', financial: {
+    status: 'linked', transaction_id: 42, account_amount: '100.00', account_currency: 'USD',
+    historical_ves: '4000.00', live_expense: { id: 42, amount: '100.00', currency: 'USD', date: '2026-09-30', status: 'linked' }
+  }};
+  const requests = [];
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    Fragment: 'Fragment',
+    useState: initial => {
+      const index = cursor++;
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
+      return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }];
+    },
+    useCallback: callback => callback,
+    useMemo: factory => factory(),
+    useRef: initial => react.useState({ current: initial })[0],
+  };
+  const request = async config => {
+    requests.push(config.url);
+    if (config.url.endsWith('/3/')) return { data: linkedEvent };
+    return { data: { count: 1, next: null, previous: null, results: [linkedEvent] } };
+  };
+  const services = { vehicleEvents: parent => createVehicleHistoryApi({ request }, 'https://offline.invalid/api', parent, 'events'), vehicleTargets() { assert.fail('Not a target test'); } };
+  const boundaries = {
+    react, 'react-native': { RefreshControl: 'RefreshControl', TouchableOpacity: 'TouchableOpacity', TextInput: 'TextInput', View: 'View' },
+    '@expo/vector-icons': { Ionicons: 'Ionicons' },
+    'expo-router': { useLocalSearchParams: () => ({ id: '7', recordId: '3' }), useRouter: () => ({ push: () => {} }), useFocusEffect: effect => effects.push(effect) },
+    '@/utils/vehicleProfiles': load('utils/vehicleProfiles.ts'), '@/utils/vehicleHistory': history,
+    '@/services/vehicleService': services,
+    '@/components/ui/Button': { Button: 'Button' }, '@/components/ui/GlassCard': { GlassCard: 'GlassCard' }, '@/components/ui/Typography': { Typography: 'Typography' },
+    '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' }, '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
+    '@/services/financeService': { financeService: { getAccounts: async () => [], getCategories: async () => [] } },
+    '@/utils/vehicleFinance': { formatMoney: () => 'money', formatMoneyAmount: (value, currency) => `${currency} ${value}`, formatLiters: (value) => value ? parseFloat(value).toFixed(2).replace('.', ',') : 'Sin registrar' },
+    './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': { FinancialDetail: 'FinancialDetail' },
+  };
+  function entry() {
+    const filename = path.resolve(root, 'components/vehicles/HistoryRoutes.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  }
+  boundaries['@/hooks/useVehicleRequest'] = (() => {
+    const filename = path.resolve(root, 'hooks/useVehicleRequest.ts');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  boundaries['@/components/ui/FAB'] = { FAB: 'FAB' };
+  boundaries['@/components/ui/BaseBottomSheet'] = { BaseBottomSheet: 'BaseBottomSheet' };
+  boundaries['./HistoryPagination'] = (() => {
+    const filename = path.resolve(root, 'components/vehicles/HistoryPagination.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  const { HistoryRoute } = entry();
+  const detailRoute = HistoryRoute({ kind: 'events', mode: 'detail' });
+  let tree = detailRoute.type(detailRoute.props);
+  effects.splice(0).forEach(effect => effect());
+  for (let tick = 0; tick < 30; tick++) await Promise.resolve();
+  cursor = 0; effects.length = 0; tree = detailRoute.type(detailRoute.props);
+  const expand = value => value && typeof value === 'object' && typeof value.type === 'function' ? value.type(value.props) : value;
+  const flatten = value => {
+    value = expand(value);
+    return Array.isArray(value) ? value.flatMap(flatten) : value && typeof value === 'object' ? [value, ...flatten(value.children)] : [];
+  };
+  const renderedText = value => {
+    value = expand(value);
+    return Array.isArray(value) ? value.map(renderedText).join(' ') : value && typeof value === 'object' ? renderedText(value.children) : String(value ?? '');
+  };
+  const detailText = renderedText(tree);
+  // First card must NOT show redundant status labels
+  assert.doesNotMatch(detailText, /Gasto vinculado/, 'First card must not show redundant "Gasto vinculado"');
+  assert.doesNotMatch(detailText, /Gasto desvinculado/, 'First card must not show redundant "Gasto desvinculado"');
+  assert.doesNotMatch(detailText, /Original registrado/, 'First card must not show redundant "Original registrado"');
+});
+
+test('first card validates transaction_id and rejects mismatched live_expense', async () => {
+  const states = [], effects = [], pushes = [];
+  let cursor = 0;
+  const mismatchedEvent = { ...event, category: 'maintenance', financial: {
+    status: 'linked', transaction_id: 42, account_amount: '100.00', account_currency: 'USD',
+    historical_ves: '4000.00', live_expense: { id: 99, amount: '100.00', currency: 'USD', date: '2026-09-30', status: 'linked' }
+  }};
+  const requests = [];
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    Fragment: 'Fragment',
+    useState: initial => {
+      const index = cursor++;
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
+      return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }];
+    },
+    useCallback: callback => callback,
+    useMemo: factory => factory(),
+    useRef: initial => react.useState({ current: initial })[0],
+  };
+  const request = async config => {
+    requests.push(config.url);
+    if (config.url.endsWith('/3/')) return { data: mismatchedEvent };
+    return { data: { count: 1, next: null, previous: null, results: [mismatchedEvent] } };
+  };
+  const services = { vehicleEvents: parent => createVehicleHistoryApi({ request }, 'https://offline.invalid/api', parent, 'events'), vehicleTargets() { assert.fail('Not a target test'); } };
+  const boundaries = {
+    react, 'react-native': { RefreshControl: 'RefreshControl', TouchableOpacity: 'TouchableOpacity', TextInput: 'TextInput', View: 'View' },
+    '@expo/vector-icons': { Ionicons: 'Ionicons' },
+    'expo-router': { useLocalSearchParams: () => ({ id: '7', recordId: '3' }), useRouter: () => ({ push: route => pushes.push(route) }), useFocusEffect: effect => effects.push(effect) },
+    '@/utils/vehicleProfiles': load('utils/vehicleProfiles.ts'), '@/utils/vehicleHistory': history,
+    '@/services/vehicleService': services,
+    '@/components/ui/Button': { Button: 'Button' }, '@/components/ui/GlassCard': { GlassCard: 'GlassCard' }, '@/components/ui/Typography': { Typography: 'Typography' },
+    '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' }, '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
+    '@/services/financeService': { financeService: { getAccounts: async () => [], getCategories: async () => [] } },
+    '@/utils/vehicleFinance': { formatMoney: () => 'money', formatMoneyAmount: (value, currency) => `${currency} ${value}`, formatLiters: (value) => value ? parseFloat(value).toFixed(2).replace('.', ',') : 'Sin registrar' },
+    './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': { FinancialDetail: 'FinancialDetail' },
+  };
+  function entry() {
+    const filename = path.resolve(root, 'components/vehicles/HistoryRoutes.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  }
+  boundaries['@/hooks/useVehicleRequest'] = (() => {
+    const filename = path.resolve(root, 'hooks/useVehicleRequest.ts');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  boundaries['@/components/ui/FAB'] = { FAB: 'FAB' };
+  boundaries['@/components/ui/BaseBottomSheet'] = { BaseBottomSheet: 'BaseBottomSheet' };
+  boundaries['./HistoryPagination'] = (() => {
+    const filename = path.resolve(root, 'components/vehicles/HistoryPagination.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  const { HistoryRoute } = entry();
+  const detailRoute = HistoryRoute({ kind: 'events', mode: 'detail' });
+  let tree = detailRoute.type(detailRoute.props);
+  effects.splice(0).forEach(effect => effect());
+  for (let tick = 0; tick < 30; tick++) await Promise.resolve();
+  cursor = 0; effects.length = 0; tree = detailRoute.type(detailRoute.props);
+  const expand = value => value && typeof value === 'object' && typeof value.type === 'function' ? value.type(value.props) : value;
+  const flatten = value => {
+    value = expand(value);
+    return Array.isArray(value) ? value.flatMap(flatten) : value && typeof value === 'object' ? [value, ...flatten(value.children)] : [];
+  };
+  // Must NOT show "Gasto registrado" button when transaction_id and live_expense.id mismatch
+  const gastoButton = flatten(tree).find(element => element.props?.accessibilityLabel === 'Ver gasto registrado');
+  assert.equal(gastoButton, undefined, 'Gasto registrado button must not exist when transaction_id and live_expense.id mismatch');
+});
+
+test('first card omits payment display for no-cost records', async () => {
+  const states = [], effects = [];
+  let cursor = 0;
+  const noCostEvent = { ...event, category: 'maintenance', financial: { mode: 'no_cost', status: 'no_cost' } };
+  const requests = [];
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    Fragment: 'Fragment',
+    useState: initial => {
+      const index = cursor++;
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
+      return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }];
+    },
+    useCallback: callback => callback,
+    useMemo: factory => factory(),
+    useRef: initial => react.useState({ current: initial })[0],
+  };
+  const request = async config => {
+    requests.push(config.url);
+    if (config.url.endsWith('/3/')) return { data: noCostEvent };
+    return { data: { count: 1, next: null, previous: null, results: [noCostEvent] } };
+  };
+  const services = { vehicleEvents: parent => createVehicleHistoryApi({ request }, 'https://offline.invalid/api', parent, 'events'), vehicleTargets() { assert.fail('Not a target test'); } };
+  const boundaries = {
+    react, 'react-native': { RefreshControl: 'RefreshControl', TouchableOpacity: 'TouchableOpacity', TextInput: 'TextInput', View: 'View' },
+    '@expo/vector-icons': { Ionicons: 'Ionicons' },
+    'expo-router': { useLocalSearchParams: () => ({ id: '7', recordId: '3' }), useRouter: () => ({ push: () => {} }), useFocusEffect: effect => effects.push(effect) },
+    '@/utils/vehicleProfiles': load('utils/vehicleProfiles.ts'), '@/utils/vehicleHistory': history,
+    '@/services/vehicleService': services,
+    '@/components/ui/Button': { Button: 'Button' }, '@/components/ui/GlassCard': { GlassCard: 'GlassCard' }, '@/components/ui/Typography': { Typography: 'Typography' },
+    '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' }, '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
+    '@/services/financeService': { financeService: { getAccounts: async () => [], getCategories: async () => [] } },
+    '@/utils/vehicleFinance': { formatMoney: () => 'money', formatMoneyAmount: (value, currency) => `${currency} ${value}`, formatLiters: (value) => value ? parseFloat(value).toFixed(2).replace('.', ',') : 'Sin registrar' },
+    './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': { FinancialDetail: 'FinancialDetail' },
+  };
+  function entry() {
+    const filename = path.resolve(root, 'components/vehicles/HistoryRoutes.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  }
+  boundaries['@/hooks/useVehicleRequest'] = (() => {
+    const filename = path.resolve(root, 'hooks/useVehicleRequest.ts');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  boundaries['@/components/ui/FAB'] = { FAB: 'FAB' };
+  boundaries['@/components/ui/BaseBottomSheet'] = { BaseBottomSheet: 'BaseBottomSheet' };
+  boundaries['./HistoryPagination'] = (() => {
+    const filename = path.resolve(root, 'components/vehicles/HistoryPagination.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  const { HistoryRoute } = entry();
+  const detailRoute = HistoryRoute({ kind: 'events', mode: 'detail' });
+  let tree = detailRoute.type(detailRoute.props);
+  effects.splice(0).forEach(effect => effect());
+  for (let tick = 0; tick < 30; tick++) await Promise.resolve();
+  cursor = 0; effects.length = 0; tree = detailRoute.type(detailRoute.props);
+  const expand = value => value && typeof value === 'object' && typeof value.type === 'function' ? value.type(value.props) : value;
+  const flatten = value => {
+    value = expand(value);
+    return Array.isArray(value) ? value.flatMap(flatten) : value && typeof value === 'object' ? [value, ...flatten(value.children)] : [];
+  };
+  const renderedText = value => {
+    value = expand(value);
+    return Array.isArray(value) ? value.map(renderedText).join(' ') : value && typeof value === 'object' ? renderedText(value.children) : String(value ?? '');
+  };
+  const detailText = renderedText(tree);
+  // Must NOT show "Pago:" for no-cost records
+  assert.doesNotMatch(detailText, /Pago:/, 'First card must not show payment for no-cost records');
+});
+
+test('first card omits invalid currency and missing equivalent display', async () => {
+  const states = [], effects = [];
+  let cursor = 0;
+  const invalidCurrencyEvent = { ...event, category: 'maintenance', financial: {
+    status: 'linked', transaction_id: 42, account_amount: '100.00', account_currency: 'EUR',
+    historical_ves: '4000.00', live_expense: { id: 42, amount: '100.00', currency: 'EUR', date: '2026-09-30', status: 'linked' }
+  }};
+  const requests = [];
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    Fragment: 'Fragment',
+    useState: initial => {
+      const index = cursor++;
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
+      return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }];
+    },
+    useCallback: callback => callback,
+    useMemo: factory => factory(),
+    useRef: initial => react.useState({ current: initial })[0],
+  };
+  const request = async config => {
+    requests.push(config.url);
+    if (config.url.endsWith('/3/')) return { data: invalidCurrencyEvent };
+    return { data: { count: 1, next: null, previous: null, results: [invalidCurrencyEvent] } };
+  };
+  const services = { vehicleEvents: parent => createVehicleHistoryApi({ request }, 'https://offline.invalid/api', parent, 'events'), vehicleTargets() { assert.fail('Not a target test'); } };
+  const boundaries = {
+    react, 'react-native': { RefreshControl: 'RefreshControl', TouchableOpacity: 'TouchableOpacity', TextInput: 'TextInput', View: 'View' },
+    '@expo/vector-icons': { Ionicons: 'Ionicons' },
+    'expo-router': { useLocalSearchParams: () => ({ id: '7', recordId: '3' }), useRouter: () => ({ push: () => {} }), useFocusEffect: effect => effects.push(effect) },
+    '@/utils/vehicleProfiles': load('utils/vehicleProfiles.ts'), '@/utils/vehicleHistory': history,
+    '@/services/vehicleService': services,
+    '@/components/ui/Button': { Button: 'Button' }, '@/components/ui/GlassCard': { GlassCard: 'GlassCard' }, '@/components/ui/Typography': { Typography: 'Typography' },
+    '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' }, '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
+    '@/services/financeService': { financeService: { getAccounts: async () => [], getCategories: async () => [] } },
+    '@/utils/vehicleFinance': { formatMoney: () => 'money', formatMoneyAmount: (value, currency) => `${currency} ${value}`, formatLiters: (value) => value ? parseFloat(value).toFixed(2).replace('.', ',') : 'Sin registrar' },
+    './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': { FinancialDetail: 'FinancialDetail' },
+  };
+  function entry() {
+    const filename = path.resolve(root, 'components/vehicles/HistoryRoutes.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  }
+  boundaries['@/hooks/useVehicleRequest'] = (() => {
+    const filename = path.resolve(root, 'hooks/useVehicleRequest.ts');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  boundaries['@/components/ui/FAB'] = { FAB: 'FAB' };
+  boundaries['@/components/ui/BaseBottomSheet'] = { BaseBottomSheet: 'BaseBottomSheet' };
+  boundaries['./HistoryPagination'] = (() => {
+    const filename = path.resolve(root, 'components/vehicles/HistoryPagination.tsx');
+    const module = { exports: {} };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
+    vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(name => boundaries[name], module, module.exports);
+    return module.exports;
+  })();
+  const { HistoryRoute } = entry();
+  const detailRoute = HistoryRoute({ kind: 'events', mode: 'detail' });
+  let tree = detailRoute.type(detailRoute.props);
+  effects.splice(0).forEach(effect => effect());
+  for (let tick = 0; tick < 30; tick++) await Promise.resolve();
+  cursor = 0; effects.length = 0; tree = detailRoute.type(detailRoute.props);
+  const expand = value => value && typeof value === 'object' && typeof value.type === 'function' ? value.type(value.props) : value;
+  const flatten = value => {
+    value = expand(value);
+    return Array.isArray(value) ? value.flatMap(flatten) : value && typeof value === 'object' ? [value, ...flatten(value.children)] : [];
+  };
+  const renderedText = value => {
+    value = expand(value);
+    return Array.isArray(value) ? value.map(renderedText).join(' ') : value && typeof value === 'object' ? renderedText(value.children) : String(value ?? '');
+  };
+  const detailText = renderedText(tree);
+  // Must NOT show payment for invalid currency
+  assert.doesNotMatch(detailText, /EUR/, 'First card must not show invalid currency EUR');
+  assert.doesNotMatch(detailText, /Pago:/, 'First card must not show payment for invalid currency');
 });

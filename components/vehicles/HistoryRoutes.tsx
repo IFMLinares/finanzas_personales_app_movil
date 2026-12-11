@@ -16,7 +16,7 @@ import { eventLabels, EventCategory, financialNote, MaintenanceTarget, targetSta
 import { HistoryKind, HistoryPage } from '@/services/vehicleHistoryApi';
 import { vehicleEvents, vehicleTargets } from '@/services/vehicleService';
 import { Account, Category, financeService } from '@/services/financeService';
-import { formatMoneyAmount } from '@/utils/vehicleFinance';
+import { formatMoneyAmount, formatLiters } from '@/utils/vehicleFinance';
 import { FAB } from '@/components/ui/FAB';
 import { HistoryPagination } from './HistoryPagination';
 import { BaseBottomSheet } from '@/components/ui/BaseBottomSheet';
@@ -27,16 +27,46 @@ function useHistoryApi(parent: number, kind: HistoryKind) {
   return useMemo(() => kind === 'events' ? vehicleEvents(parent) : vehicleTargets(parent), [parent, kind]);
 }
 function RecordContent({ item }: { item: RecordItem }) {
-  if ('category' in item) return <>
-    <Typography weight="bold">{eventLabels[item.category]}</Typography>
-    <Typography>Fecha: {item.date}</Typography>
-    <Typography>Kilometraje: {item.odometer_km === null ? 'Sin registrar' : `${item.odometer_km} km`}</Typography>
-    {!!item.description && <Typography>{item.description}</Typography>}
-    {!!item.workshop && <Typography>Taller: {item.workshop}</Typography>}
-    {!!item.notes && <Typography>Notas: {item.notes}</Typography>}
-    {item.category === 'fuel' && <Typography>{item.liters} litros · Tanque lleno: {item.full_tank === null ? 'Sin especificar' : item.full_tank ? 'Sí' : 'No'}</Typography>}
-    <Typography variant="caption">{financialNote(item)}</Typography>
-  </>;
+  const router = useRouter();
+  if ('category' in item) {
+    const financial = item.financial;
+    const paidAmount = financial?.account_amount;
+    const paidCurrency = financial?.account_currency;
+    const isValidCurrency = paidCurrency === 'USD' || paidCurrency === 'VES';
+    const storedEquivalent = paidCurrency === 'USD'
+      ? financial?.historical_ves
+      : paidCurrency === 'VES'
+        ? financial?.historical_usd
+        : undefined;
+    const equivalentCurrency = paidCurrency === 'USD' ? 'VES' : paidCurrency === 'VES' ? 'USD' : undefined;
+    const liveTransactionId = financial?.status === 'linked' && financial?.live_expense?.id && financial?.transaction_id === financial.live_expense.id
+      ? financial.live_expense.id
+      : null;
+    return <>
+      <Typography weight="bold">{eventLabels[item.category]}</Typography>
+      <Typography>Fecha: {item.date}</Typography>
+      <Typography>Kilometraje: {item.odometer_km === null ? 'Sin registrar' : `${item.odometer_km} km`}</Typography>
+      {!!item.description && <Typography>{item.description}</Typography>}
+      {!!item.workshop && <Typography>Taller: {item.workshop}</Typography>}
+      {!!item.notes && <Typography>Notas: {item.notes}</Typography>}
+      {item.category === 'fuel' && <Typography>{formatLiters(item.liters)} litros · Tanque lleno: {item.full_tank === null ? 'Sin especificar' : item.full_tank ? 'Sí' : 'No'}</Typography>}
+      {paidAmount && isValidCurrency && (
+        <>
+          <Typography>Pago: {formatMoneyAmount(paidAmount, paidCurrency)}</Typography>
+          {storedEquivalent && equivalentCurrency && (
+            <Typography variant="caption">Equivale a {formatMoneyAmount(storedEquivalent, equivalentCurrency)}</Typography>
+          )}
+        </>
+      )}
+      {liveTransactionId && (
+        <Button
+          title="Gasto registrado"
+          variant="outline"
+          onPress={() => router.push({ pathname: '/transaction/[id]', params: { id: liveTransactionId } })}
+        />
+      )}
+    </>;
+  }
   return <>
     <Typography weight="bold">{item.name}</Typography>
     <Typography>Fecha objetivo: {item.due_date || 'Sin especificar'}</Typography>
