@@ -223,6 +223,8 @@ test('actual route entry gates reject malformed parent/record params and auth st
     './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' },
     './HistoryForm': {},
     './FinancialDetail': {},
+    '@/api/apiBaseUrl': { API_BASE_URL: 'https://offline.invalid/api' },
+    '@/utils/vehicleExpenseLinkEntry': { claimExpenseLinkEntry: () => null },
   };
   function entry(file) {
     const filename = path.resolve(root, file);
@@ -289,6 +291,9 @@ test('actual target list focus reloads backend status after manual mileage chang
     '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' }, '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
     '@/services/financeService': { financeService: {} }, '@/utils/vehicleFinance': { formatMoney: () => 'money' },
     './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': {},
+    '@/contexts/AuthContext': { useAuth: () => ({ user: { id: 5 } }) },
+    '@/api/apiBaseUrl': { API_BASE_URL: 'https://offline.invalid/api' },
+    '@/utils/vehicleExpenseLinkEntry': { claimExpenseLinkEntry: () => null },
   };
   function entry(file) {
     const filename = path.resolve(root, file);

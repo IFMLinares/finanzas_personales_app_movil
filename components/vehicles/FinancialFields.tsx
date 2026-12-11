@@ -120,7 +120,7 @@ export function OwnedFinancialFields({ draft, onChange, controller, rateState, d
       />
       <Typography variant="caption">El servidor convierte el monto a la moneda de la cuenta y redondea a cuatro decimales. El monto original se conserva.</Typography>
     </> : <>
-      <Button title={`Gasto: ${draft.expense ? `#${draft.expense}` : 'Seleccionar'}`} variant="outline" disabled={busy} onPress={() => openSelector('expense')} />
+      <Button title={`Gasto: ${draft.expense ? `#${draft.expense}` : 'Seleccionar'}`} variant="outline" disabled={busy || linkOnly} onPress={() => openSelector('expense')} />
       {!!draft.expense && <Typography variant="caption">{controller.resources.expenses?.find(item => item.id === draft.expense)?.title || `Gasto #${draft.expense}`} · Vincular no vuelve a descontar saldo.</Typography>}
     </>}
     <TouchableOpacity accessibilityRole="button" accessibilityLabel="Revisar conversión" accessibilityState={{ expanded: conversionOpen }} onPress={() => setConversionOpen(value => !value)} className="flex-row items-center justify-between bg-white/5 border border-white/10 rounded-2xl p-4">
