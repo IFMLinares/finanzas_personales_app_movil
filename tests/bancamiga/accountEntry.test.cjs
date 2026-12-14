@@ -38,7 +38,7 @@ test('account detail preserves existing actions and adds the account-scoped Banc
   await buttons.find(node => node.props.title === 'Vista previa CSV Bancamiga').props.onPress();
   assert.ok(harness.calls.some(call => call.push === '/accounts/bancamiga/preview/42'));
   await buttons.find(node => node.props.title === 'Nuevo Movimiento').props.onPress();
-  assert.ok(harness.calls.some(call => call.push === '/transaction/new?account_id=42'));
+  assert.ok(harness.calls.some(call => call.push === '/transaction/new?account=42'));
   await buttons.find(node => node.props.title === 'Vincular Binance').props.onPress();
   assert.ok(harness.calls.some(call => call.push === '/accounts/binance/42'));
 });
