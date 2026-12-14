@@ -809,6 +809,7 @@ export default function NewTransactionScreen() {
             onConfirm={handleSave}
             confirmColor={accentColor}
             confirmLabel={isEditing ? "GUARDAR" : "CONFIRMAR"}
+            compact={!isEditing && !returnToken}
           />
         </View>}
 
