@@ -767,8 +767,10 @@ test('confirmed rows are excluded from batch decisions and only pending rows sta
     ] },
   }));
 
-  assert.deepEqual(pageRows(tree).map(item => item.line), [4], 'the resolved row is no longer actionable');
-  assert.match(screenText(tree), /Línea 3: movimiento creado #201/);
+  assert.equal(JSON.stringify(pageRows(tree).map(item => item.line)), JSON.stringify([4]), 'the resolved row is no longer actionable');
+  // S4: confirmed receipt rows are hidden completely — no separate card, no receipt text.
+  assert.doesNotMatch(screenText(tree), /Ya registradas en este extracto/, 'no separate card for confirmed rows');
+  assert.doesNotMatch(screenText(tree), /Línea 3: movimiento creado #201/, 'no confirmation receipt text for the resolved row');
   tree = await openReview(ctx, tree);
   const review = text(modalOf(tree));
   assert.match(review, /Línea 4/);
@@ -842,20 +844,9 @@ test('the one-by-one queue is only unresolved rows without matches and keeps mat
   // The matched first row keeps its explicit link decision in the preview.
   tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
   assert.ok(byLabel(tree, 'Vincular la línea 3 con el movimiento 812'), 'the matched row stays linkable');
-  assert.match(screenText(tree), /Las filas con coincidencias no entran al registro individual/);
-
-  const launch = button(tree, 'Registrar uno a uno');
-  assert.ok(launch);
-  launch.props.onPress();
-  await tick();
-  const pushed = ctx.state.routerCalls.filter(call => call.push && !isResultPush(call)).map(call => call.push);
-  assert.equal(pushed.length, 1);
-  assert.deepEqual(Object.keys(pushed[0].params), ['bancamigaIndividual']);
-
-  const sessions = ctx.harness.load('utils/bancamigaIndividualSession.ts');
-  const session = sessions.getBancamigaIndividualSession(pushed[0].params.bancamigaIndividual);
-  assert.deepEqual(JSON.parse(JSON.stringify(session.rows.map(item => item.line))), [4], 'only the row without matches enters the queue');
-  assert.equal(ctx.state.confirmCalls.length, 0, 'skipping the matched row never posts for it');
+  // The individual queue only includes debit rows without candidates. Line 4 is a credit, so no queue is offered.
+  assert.equal(button(tree, 'Registrar uno a uno'), undefined, 'no individual queue when no eligible debit rows');
+  assert.equal(ctx.state.confirmCalls.length, 0, 'no confirmation calls made');
 });
 
 test('without an eligible row the preview explains the state instead of opening the form', async () => {

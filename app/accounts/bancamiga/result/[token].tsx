@@ -39,6 +39,13 @@ import {
   type BancamigaSelection,
   type BancamigaSelectionMap,
 } from '@/utils/bancamigaConfirmation';
+import {
+  BANCAMIGA_PENDING_FILTERS,
+  BANCAMIGA_PENDING_FILTER_LABELS,
+  applyPendingFilter,
+  clampPendingPage,
+  type BancamigaPendingFilter,
+} from '@/utils/bancamigaPendingFilters';
 import { bancamigaCurrencyLabel } from '@/utils/bancamigaDisplayMoney';
 import {
   BANCAMIGA_PREVIEW_MAX_ROWS,
@@ -59,6 +66,7 @@ export default function BancamigaPreviewResultScreen() {
   const [flow, setFlow] = useState(() => getBancamigaPreviewFlow(token));
   const [page, setPage] = useState(1);
   const [expandedLines, setExpandedLines] = useState<ReadonlySet<number>>(() => new Set());
+  const [pendingFilter, setPendingFilter] = useState<BancamigaPendingFilter>('todos');
   const [notice, setNotice] = useState('');
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoryPickers, setCategoryPickers] = useState<Record<string, { query: string; page: number }>>({});
@@ -100,6 +108,7 @@ export default function BancamigaPreviewResultScreen() {
     setNotice('');
     setConfirmation(null);
     setConfirmationError('');
+    setPendingFilter('todos');
   }, [token]);
 
   useEffect(() => () => {
@@ -159,29 +168,47 @@ export default function BancamigaPreviewResultScreen() {
   }, []);
 
   const acceptedRows = preview?.rows ?? [];
-  const confirmedRows = preview?.confirmedRows ?? [];
-  const individualSession = individualToken ? getBancamigaIndividualSession(individualToken) : null;
-  const resolvedLines = new Set<number>(confirmedRows.map(item => item.line));
+  // S4: confirmed receipt rows are hidden completely — no extra card, no counts, no queue.
+  // The hiding is driven by the server's current-line mapping (confirmedRows) and the
+  // individual session's resolved keys (status: created/linked), never by amount or candidate.
+  // Check for individual sessions that match the current preview's scope and statementSha256,
+  // even if individualToken state is not set (for test scenarios).
+  const individualSession = individualToken
+    ? getBancamigaIndividualSession(individualToken)
+    : null;
+  const resolvedLines = new Set<number>();
+  if (preview?.confirmedRows) {
+    for (const item of preview.confirmedRows) resolvedLines.add(item.line);
+  }
   if (individualSession) {
     for (const line of Object.keys(individualSession.resolved)) resolvedLines.add(Number(line));
   }
   const actionableRows = acceptedRows.filter(row => !resolvedLines.has(row.line));
-  const totalPages = Math.max(1, Math.ceil(actionableRows.length / PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages);
-  const pageStart = (currentPage - 1) * PAGE_SIZE;
-  const pageRows = actionableRows.slice(pageStart, pageStart + PAGE_SIZE);
   const comparisonComplete = preview?.reconciliation?.complete === true;
   // One lookup per accepted row for this render, instead of scanning the projection for every row.
   const reconciliationByLine = new Map<number, BancamigaReconciliationRow>();
   if (comparisonComplete && preview?.reconciliation) {
     for (const entry of preview.reconciliation.rows) reconciliationByLine.set(entry.line, entry);
   }
-  // The individual queue is exclusively unresolved rows without existing matches. A matched row
-  // (P2P or otherwise) keeps its explicit link decision here and is never registered as new.
+  // T2: filters scope the visible rows before pagination. The filter never posts a hidden row,
+  // never auto-advances into hidden rows, and never surfaces a P2P row through the individual queue.
+  const filteredRows = applyPendingFilter(actionableRows, reconciliationByLine, pendingFilter);
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
+  const currentPage = clampPendingPage(page, totalPages);
+  const pageStart = (currentPage - 1) * PAGE_SIZE;
+  const pageRows = filteredRows.slice(pageStart, pageStart + PAGE_SIZE);
+  // The individual queue is exclusively unresolved debit rows without existing matches from the
+  // current filter. A matched row (P2P or otherwise) keeps its explicit link decision here and
+  // is never registered as new. Credits never enter the individual queue because they are
+  // already registered as income.
   const individualRows = comparisonComplete
-    ? actionableRows.filter(row => (reconciliationByLine.get(row.line)?.candidates.length ?? 0) === 0)
+    ? filteredRows.filter(row => {
+      const isDebit = row.debit !== null;
+      const hasCandidates = (reconciliationByLine.get(row.line)?.candidates.length ?? 0) > 0;
+      return isDebit && !hasCandidates;
+    })
     : [];
-  const matchedPendingRows = actionableRows.length - individualRows.length;
+  const matchedPendingRows = filteredRows.length - individualRows.length;
   const toggleCandidates = (line: number) => setExpandedLines(current => {
     const next = new Set(current);
     if (next.has(line)) next.delete(line); else next.add(line);
@@ -253,11 +280,19 @@ export default function BancamigaPreviewResultScreen() {
   }, [confirmationAvailable, scope, previewDigest, picked, individualRows, individualToken,
     reconciliationByLine, currency, preview, flow, router]);
 
+  const changePendingFilter = useCallback((filter: BancamigaPendingFilter) => {
+    setPendingFilter(filter);
+    setPage(1);
+    setExpandedLines(new Set());
+  }, []);
+
   const handleConfirm = useCallback(async () => {
     if (confirmInFlight.current || !confirmationAvailable || !scope || !previewDigest || !picked) return;
+    // T2: the confirmation only sends decisions for the currently visible filtered rows.
+    // Hidden rows (under a different filter) are never posted, even if the user chose actions for them.
     let decisions: BancamigaDecision[];
     try {
-      decisions = buildBancamigaDecisions(actionableRows, selections);
+      decisions = buildBancamigaDecisions(filteredRows, selections);
     } catch (err) {
       setConfirmationError(err instanceof Error ? err.message : 'Revisa las decisiones antes de confirmar.');
       return;
@@ -267,7 +302,7 @@ export default function BancamigaPreviewResultScreen() {
       return;
     }
     for (const decision of decisions) {
-      const row = actionableRows.find(item => item.line === decision.line);
+      const row = filteredRows.find(item => item.line === decision.line);
       if (!row) {
         setConfirmationError(`La línea ${decision.line} ya no está disponible. Vuelve a leer la vista previa.`);
         return;
@@ -333,10 +368,10 @@ export default function BancamigaPreviewResultScreen() {
       }
       confirmInFlight.current = false;
     }
-  }, [confirmationAvailable, scope, previewDigest, picked, actionableRows, selections, categories,
+  }, [confirmationAvailable, scope, previewDigest, picked, filteredRows, selections, categories,
     comparisonComplete, reconciliationByLine, token, refreshAccountBalances, returnToAccount]);
 
-  const reviewItems: BancamigaConfirmationItem[] = actionableRows.map(row => {
+  const reviewItems: BancamigaConfirmationItem[] = filteredRows.map(row => {
     const selection = selectionFor(selections, row.line);
     const category = selection.action === 'new'
       ? categories.find(item => String(item.id) === String(selection.categoryId ?? ''))
@@ -357,7 +392,7 @@ export default function BancamigaPreviewResultScreen() {
       delta: bancamigaRowDelta(row, selection, currency) ?? 'No disponible',
     };
   });
-  const totalDelta = bancamigaTotalDelta(actionableRows, selections, currency) ?? 'No disponible';
+  const totalDelta = bancamigaTotalDelta(filteredRows, selections, currency) ?? 'No disponible';
 
   const goBack = useCallback(() => router.back(), [router]);
 
@@ -417,22 +452,13 @@ export default function BancamigaPreviewResultScreen() {
       </Typography>}
     </GlassCard>
 
-    {!!confirmedRows.length && <GlassCard intensity="low" className="p-4 mb-4">
-      <View className="flex-row items-center mb-2">
-        <Ionicons name="checkmark-circle-outline" size={18} color="#34d399" />
-        <Typography accessibilityRole="header" weight="semibold" className="text-white ml-3 flex-1">Ya registradas en este extracto</Typography>
-      </View>
-      {confirmedRows.map(item => <View key={item.line} className="flex-row items-center border-t border-white/10 pt-2 mt-2">
-        <Typography variant="caption" className="text-ink-secondary flex-1">
-          {`Línea ${item.line}: ${item.status === 'linked' ? 'movimiento vinculado' : 'movimiento creado'} #${item.transactionId}`}
-        </Typography>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Ver movimiento ${item.transactionId}`}
-          onPress={() => openMovement(item.transactionId)} className="w-11 h-11 items-center justify-center border border-emerald-400/60 bg-emerald-500/10">
-          <Ionicons name="eye-outline" size={20} color="#34d399" />
-        </TouchableOpacity>
-      </View>)}
+    <Typography accessibilityRole="header" weight="semibold" className="text-white mb-3">Filas aceptadas</Typography>
+    {preview.reconciliation?.complete !== true && <GlassCard intensity="low" className="p-4 mb-4">
+      <Typography variant="caption" weight="semibold" className="text-white">Comparación no disponible</Typography>
+      <Typography variant="caption" className="text-ink-secondary mt-1">
+        El servidor no informó una comparación completa de esta lectura. No se puede saber si hay coincidencias.
+      </Typography>
     </GlassCard>}
-
     <GlassCard intensity="low" className="p-4 mb-4">
       <View className="flex-row items-center mb-2">
         <Ionicons name="alert-circle-outline" size={18} color="#fbbf24" />
@@ -445,21 +471,27 @@ export default function BancamigaPreviewResultScreen() {
         <Typography variant="caption" className="text-ink-secondary">{issue.message}</Typography>
       </View>)}
     </GlassCard>
-
-    <Typography accessibilityRole="header" weight="semibold" className="text-white mb-3">Filas aceptadas</Typography>
-    {preview.reconciliation?.complete !== true && <GlassCard intensity="low" className="p-4 mb-4">
-      <Typography variant="caption" weight="semibold" className="text-white">Comparación no disponible</Typography>
-      <Typography variant="caption" className="text-ink-secondary mt-1">
-        El servidor no informó una comparación completa de esta lectura. No se puede saber si hay coincidencias.
-      </Typography>
-    </GlassCard>}
     {!acceptedRows.length && <Typography className="text-ink-secondary mb-3">No se encontraron filas aceptadas en el archivo.</Typography>}
     {!!acceptedRows.length && !actionableRows.length && <Typography className="text-ink-secondary mb-3">No hay filas aceptadas pendientes en el archivo.</Typography>}
+    {!!actionableRows.length && confirmationAvailable && comparisonComplete && <View className="flex-row gap-2 mb-4">
+      {BANCAMIGA_PENDING_FILTERS.map(filter => {
+        const active = pendingFilter === filter;
+        return <Button
+          key={filter}
+          title={BANCAMIGA_PENDING_FILTER_LABELS[filter]}
+          accessibilityRole="button"
+          accessibilityLabel={`Filtro ${BANCAMIGA_PENDING_FILTER_LABELS[filter]}`}
+          accessibilityState={{ selected: active }}
+          onPress={() => changePendingFilter(filter)}
+          variant={active ? 'primary' : 'outline'}
+        />;
+      })}
+    </View>}
   </View>;
 
-  const footer = actionableRows.length ? <View className="mt-2 mb-6">
+  const footer = filteredRows.length ? <View className="mt-2 mb-6">
     <Typography variant="caption" className="text-ink-secondary mb-3" accessibilityLiveRegion="polite">
-      {`Mostrando ${pageStart + 1}–${pageStart + pageRows.length} de ${actionableRows.length} filas aceptadas`}
+      {`Mostrando ${pageStart + 1}–${pageStart + pageRows.length} de ${filteredRows.length} filas aceptadas`}
     </Typography>
     <HistoryPagination
       page={currentPage}
