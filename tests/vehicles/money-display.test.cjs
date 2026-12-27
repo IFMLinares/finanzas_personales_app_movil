@@ -22,6 +22,18 @@ test('vehicle amount display rounds exact strings without changing full-precisio
   assert.equal(value, '9007199254740993123.456789');
 });
 
+test('vehicle liters display formats with exactly two decimals and comma separator', () => {
+  const finance = harness().load('utils/vehicleFinance.ts');
+  assert.equal(finance.formatLiters('5.125'), '5,13');
+  assert.equal(finance.formatLiters('5.124'), '5,12');
+  assert.equal(finance.formatLiters('12.5'), '12,50');
+  assert.equal(finance.formatLiters('0.5'), '0,50');
+  assert.equal(finance.formatLiters('100'), '100,00');
+  assert.equal(finance.formatLiters(null), 'Sin registrar');
+  assert.equal(finance.formatLiters(undefined), 'Sin registrar');
+  assert.equal(finance.formatLiters('invalid'), 'Sin registrar');
+});
+
 for (const context of [
   { name: 'expense', type: 'EX' }, { name: 'income', type: 'IN' },
   { name: 'transfer', type: 'TR' }, { name: 'vehicle expense', type: 'EX', vehicle: true },
