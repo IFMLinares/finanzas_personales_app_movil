@@ -1,0 +1,24 @@
+name: Feature request
+description: Propose an improvement to the finance mobile app.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Explain what you are trying to do and what gets in the way. Do not include real financial records or credentials.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Describe the behavior you want and any relevant edge cases.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: List observable outcomes that would show the change works. Use synthetic examples only.
+    validations:
+      required: true
