@@ -119,13 +119,49 @@ export function historyAccountProposals(preview: BinanceMovementPreview,
   return { accountId: account.accountId, accountName: account.accountName, entries, selectable, reviewOnly, state, message };
 }
 
+// USD P2P events with sole reason requires_usd_destination_choice need an explicit destination.
+export function isUsdDestinationChoice(event: BinancePreviewEvent): boolean {
+  return event.source === 'p2p' && event.fiat_currency === 'USD' && event.status === 'review' &&
+    event.reasons.length === 1 && event.reasons[0] === 'requires_usd_destination_choice';
+}
+
+// Per-event destination choice with fingerprint for snapshot-scoped invalidation.
+export interface HistoryDestinationChoice {
+  accountId: number;
+  fingerprint: string;
+}
+
+// Shared scoped guard: USD P2P events are actionable only with an explicit destination choice
+// whose fingerprint matches the current preview (invalidated on snapshot refresh/account boundary).
+export function isUsdDestinationActionable(
+  event: BinancePreviewEvent,
+  destinations: ReadonlyMap<string, HistoryDestinationChoice> | undefined
+): boolean {
+  if (!isUsdDestinationChoice(event)) return false;
+  const choice = destinations?.get(event.id);
+  return choice !== undefined && choice.fingerprint === event.fingerprint;
+}
+
 // Reject locally whatever the confirmation contract would reject; the server revalidates everything.
-export function historyConfirmBody(entries: readonly HistoryPendingEntry[], settingsRevision: number): BinanceConfirmationBody {
-  if (!isConfirmationRevision(settingsRevision) || entries.length < 1 || entries.length > 100 ||
-      entries.some(entry => !entry.selectable)) {
+export function historyConfirmBody(entries: readonly HistoryPendingEntry[], settingsRevision: number,
+  destinations?: ReadonlyMap<string, HistoryDestinationChoice>): BinanceConfirmationBody {
+  if (!isConfirmationRevision(settingsRevision) || entries.length < 1 || entries.length > 100) {
     throw new Error('Invalid history selection');
   }
-  const events = entries.map(entry => ({ id: entry.event.id, fingerprint: entry.event.fingerprint }));
+  // Each entry must be selectable OR be a USD P2P with an explicit destination choice.
+  const validEntries = entries.every(entry => {
+    if (entry.selectable) return true;
+    return isUsdDestinationActionable(entry.event, destinations);
+  });
+  if (!validEntries) {
+    throw new Error('Invalid history selection');
+  }
+  const events = entries.map(entry => {
+    const destination = destinations?.get(entry.event.id)?.accountId;
+    return destination !== undefined
+      ? { id: entry.event.id, fingerprint: entry.event.fingerprint, destination_account: destination }
+      : { id: entry.event.id, fingerprint: entry.event.fingerprint };
+  });
   if (new Set(events.map(event => event.id)).size !== events.length ||
       events.some(event => !isConfirmationId(event.id) || !isPreviewFingerprint(event.fingerprint))) {
     throw new Error('Invalid history selection');
@@ -239,6 +275,10 @@ export class BinanceHistoryPendingRunner {
     this.discoveryController = null;
     this.inFlight.forEach(controller => controller.abort());
     this.inFlight.clear();
+    // Throttle state (attempts, discoveryAttempts) is intentionally preserved across stop/focus
+    // so the 60-second automatic throttle survives blur→refocus within the same session.
+    // Stale UI choices (e.g. USD destination picks) are invalidated separately by the component
+    // through fingerprint-scoped state when the view changes, or by explicit manual refresh.
   }
 
   revoke() {

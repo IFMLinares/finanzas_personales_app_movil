@@ -25,6 +25,7 @@ const reviewReasons = new Map([
   ['before_import_boundary', 'El movimiento es anterior al límite de importación.'],
   ['overlaps_p2p_order', 'El movimiento hace referencia a una orden P2P de la vista previa.'],
   ['financial_details_changed_since_first_seen', 'Los datos financieros difieren de los vistos antes en Binance.'],
+  ['requires_usd_destination_choice', 'Selecciona la cuenta destino en USD para este movimiento.'],
 ]);
 
 function movementLabel(event: BinancePreviewEvent) {
@@ -89,6 +90,9 @@ type RowActions = {
   incomeDisabled: boolean;
   showBankReconciliation?: boolean;
   bankReconciliationDisabled?: boolean;
+  showDestinationPicker?: boolean;
+  onChooseDestination?: () => void;
+  chosenDestination?: string | null;
 };
 
 export function BinancePreviewMovements({ preview, selectedEvents, expandedEvents, describe, onSelect, onReview, onIncome, onBankReconciliation, onToggleDetails }: {
@@ -108,7 +112,7 @@ export function BinancePreviewMovements({ preview, selectedEvents, expandedEvent
     {preview.events.map(event => {
       const label = movementLabel(event);
       const { status, isLinked, selectable, selectionDisabled, showReview, reviewDisabled, showIncome, incomeDisabled,
-        showBankReconciliation, bankReconciliationDisabled } = describe(event);
+        showBankReconciliation, bankReconciliationDisabled, showDestinationPicker, onChooseDestination, chosenDestination } = describe(event);
       const checked = selectable && selectedEvents.has(event.id);
       const disabled = !selectable || selectionDisabled;
       const expanded = expandedEvents.has(event.id);
@@ -147,6 +151,11 @@ export function BinancePreviewMovements({ preview, selectedEvents, expandedEvent
             disabled={bankReconciliationDisabled} onPress={() => onBankReconciliation(event)} />}
           {showReview && <Button title="Revisar" accessibilityLabel={`Revisar ${event.title || label}`}
             disabled={reviewDisabled} onPress={() => onReview(event)} />}
+          {showDestinationPicker && onChooseDestination && (
+            <Button title={chosenDestination ? `Destino: ${chosenDestination} · Cambiar` : 'Seleccionar cuenta destino'}
+              accessibilityLabel={`Seleccionar cuenta destino: ${event.title || label}`}
+              onPress={onChooseDestination} />
+          )}
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Detalles del movimiento: ${label}`}
             accessibilityHint={[originalAmount, date].filter(Boolean).join(', ')} accessibilityState={{ expanded }}
             onPress={() => onToggleDetails(event.id)} className="flex-row items-center gap-2 min-h-12">
