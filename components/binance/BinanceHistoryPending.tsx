@@ -18,9 +18,12 @@ import { binanceConfirmationUserId, binanceDisplayLegs, binanceNewIncome, binanc
 import { convertBankReconciliation, loadBankReconciliation } from '@/services/binanceBankReconciliationService';
 import { binanceBankImportConflict } from '@/utils/binanceBankReconciliation';
 import { useAuth } from '@/contexts/AuthContext';
+import { BinanceUsdDestinationPicker } from '@/components/binance/BinanceUsdDestinationPicker';
+import { isPositiveInteger } from '@/services/binancePendingConfirmation';
 import {
   BinanceHistoryPendingRunner, HISTORY_PURPOSE, historyConfirmBody, historyEventLabel,
-  type HistoryAccountView, type HistoryPendingEntry, type HistoryPendingView,
+  isUsdDestinationActionable, isUsdDestinationChoice,
+  type HistoryAccountView, type HistoryDestinationChoice, type HistoryPendingEntry, type HistoryPendingView,
 } from '@/services/binanceHistoryPending';
 
 interface Props {
@@ -28,6 +31,7 @@ interface Props {
   userId?: string | null;
   serverUrl?: string | null;
   onPosted?: () => void;
+  now?: () => number; // Optional clock for tests; defaults to Date.now()
 }
 
 type ReviewState = BinanceReviewState & { accountId: string };
@@ -73,7 +77,7 @@ function pendingDateLabel(value: string | null): string {
 
 // Foreground-only Binance proposals inside Historial. Read-only until the user selects
 // eligible movements and confirms; there is no scheduler, background polling or auto-posting.
-export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: explicitServerUrl, onPosted }: Props) {
+export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: explicitServerUrl, onPosted, now }: Props) {
   const { user, isLoading: authLoading } = useAuth();
   const userId = explicitUserId !== undefined ? explicitUserId
     : (!authLoading && user?.authenticated === true ? binanceConfirmationUserId(user.id) : null);
@@ -83,7 +87,7 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
   if (!runnerRef.current || runnerRef.current.key !== scopeKey) {
     runnerRef.current = {
       key: scopeKey,
-      runner: new BinanceHistoryPendingRunner({ userId, serverUrl: () => serverUrl }),
+      runner: new BinanceHistoryPendingRunner({ userId, serverUrl: () => serverUrl, now }),
     };
   }
   const runner = runnerRef.current.runner;
@@ -98,6 +102,10 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
   const [review, setReview] = useState<ReviewState | null>(null);
   const [incomeReview, setIncomeReview] = useState<BinanceIncomeReviewState | null>(null);
   const [bankReview, setBankReview] = useState<BinanceBankReconciliationReviewState | null>(null);
+  // USD destination choices: eventId -> { accountId, fingerprint }. USD P2P events require an explicit choice
+  // before they become selectable. No default, no automatic first choice. Fingerprint invalidates on snapshot refresh.
+  const [destinationChoices, setDestinationChoices] = useState<Map<string, HistoryDestinationChoice>>(new Map());
+  const [pickerEventId, setPickerEventId] = useState<string | null>(null);
   const confirmInFlight = useRef(false);
   const confirmRequest = useRef<AbortController | null>(null);
   const reviewRequest = useRef<AbortController | null>(null);
@@ -111,6 +119,27 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
     setView(runner.snapshot());
     return runner.subscribe(setView);
   }, [runner]);
+
+  // Invalidate destination choices when the preview snapshot changes (different fingerprint).
+  // This ensures we never silently reuse a choice for another snapshot.
+  useEffect(() => {
+    setDestinationChoices(prev => {
+      const next = new Map(prev);
+      let changed = false;
+      for (const [eventId, choice] of next.entries()) {
+        // Find the current event across all accounts
+        const currentEvent = view.accounts
+          .flatMap(account => account.preview?.events ?? [])
+          .find(event => event.id === eventId);
+        // Remove choice if event no longer exists or fingerprint changed
+        if (!currentEvent || currentEvent.fingerprint !== choice.fingerprint) {
+          next.delete(eventId);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [view]);
 
   useEffect(() => {
     const token = lifecycle.current;
@@ -178,7 +207,16 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
     const entry = view.accounts.find(account => account.accountId === accountId)?.proposals?.entries
       .find(row => row.event.id === eventId);
     // A bank-first conflict never joins the ordinary batch, even if a stale proposal said so.
-    if (!entry?.selectable || binanceBankImportConflict(entry.event)) return;
+    if (!entry || binanceBankImportConflict(entry.event)) return;
+    // USD P2P events with requires_usd_destination_choice become selectable at the component level
+    // once the user picks a destination with matching fingerprint. The service-level selectable flag
+    // remains false for these events; the shared guard checks both choice existence and fingerprint.
+    const usdChoice = isUsdDestinationChoice(entry.event);
+    if (usdChoice) {
+      if (!isUsdDestinationActionable(entry.event, destinationChoices)) return;
+    } else if (!entry.selectable) {
+      return;
+    }
     setSelection(current => {
       const base = current && current.accountId === accountId ? current.ids : [];
       const ids = base.includes(eventId) ? base.filter(id => id !== eventId) : [...base, eventId];
@@ -192,19 +230,31 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
     ? view.accounts.find(account => account.accountId === selection.accountId) ?? null
     : null;
   const selectedEntries: HistoryPendingEntry[] = selectedAccount?.proposals
-    ? selectedAccount.proposals.entries.filter(entry => selection?.ids.includes(entry.event.id) && entry.selectable &&
-      !binanceBankImportConflict(entry.event))
+    ? selectedAccount.proposals.entries.filter(entry => {
+      if (!selection?.ids.includes(entry.event.id)) return false;
+      if (binanceBankImportConflict(entry.event)) return false;
+      // USD P2P events arrive with status 'review' (selectable: false from service) but become
+      // selectable at the component level once the user picks a destination with matching fingerprint.
+      if (isUsdDestinationChoice(entry.event)) return isUsdDestinationActionable(entry.event, destinationChoices);
+      return entry.selectable;
+    })
     : [];
   const selectedCurrency = selectedAccount?.preview?.settings.ledger_currency ?? 'USD';
+  const usdAccounts = selectedAccount?.preview?.settings.usd_accounts ?? [];
   const reviewItems: BinanceSelectionReviewItem[] = selectedAccount
-    ? selectedEntries.map(entry => ({
-      id: entry.event.id,
-      title: entry.event.title ?? entryLabel(entry.event),
-      dateLabel: pendingDateLabel(entry.event.timestamp),
-      sourceAccount: selectedAccount.accountName,
-      destinationAccount: entry.event.destination_account?.name ?? null,
-      legs: postedLegs(entry.event, selectedCurrency),
-    }))
+    ? selectedEntries.map(entry => {
+      const chosenDestination = isUsdDestinationChoice(entry.event)
+        ? usdAccounts.find(a => a.id === destinationChoices.get(entry.event.id)?.accountId)?.name ?? null
+        : null;
+      return {
+        id: entry.event.id,
+        title: entry.event.title ?? entryLabel(entry.event),
+        dateLabel: pendingDateLabel(entry.event.timestamp),
+        sourceAccount: selectedAccount.accountName,
+        destinationAccount: chosenDestination ?? entry.event.destination_account?.name ?? null,
+        legs: postedLegs(entry.event, selectedCurrency),
+      };
+    })
     : [];
 
   const openReview = async (account: HistoryAccountView, event: BinancePreviewEvent) => {
@@ -472,7 +522,7 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
     if (!retry) {
       if (!preview) return;
       try {
-        body = historyConfirmBody(selectedEntries, preview.settings.revision);
+        body = historyConfirmBody(selectedEntries, preview.settings.revision, destinationChoices);
       } catch {
         setError('La selección no es válida. Vuelve a elegir los movimientos.');
         setReviewing(false);
@@ -504,6 +554,12 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
         setPendingAccounts(current => current.filter(id => id !== accountId));
         setSelection(null);
         setReviewing(false);
+        // Clear destination choices for confirmed events (leaves already-persisted retry body intact)
+        setDestinationChoices(prev => {
+          const next = new Map(prev);
+          selectedEntries.forEach(entry => next.delete(entry.event.id));
+          return next;
+        });
         await runner.refreshAccount(accountId);
         if (lifecycle.current !== token) return;
         if (result === 'confirmed') {
@@ -547,27 +603,38 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
     const movementDate = pendingDateLabel(entry.event.timestamp);
     const currency = account.preview?.settings.ledger_currency ?? 'USD';
     const conflict = binanceBankImportConflict(entry.event);
-    // The backend hint removes the row from ordinary selection and confirmation entirely.
-    const selectable = entry.selectable && !conflict;
+    const usdChoice = isUsdDestinationChoice(entry.event);
+    const chosenDestinationId = destinationChoices.get(entry.event.id)?.accountId;
+    const entryUsdAccounts = account.preview?.settings.usd_accounts ?? [];
+    const chosenDestination = chosenDestinationId !== undefined
+      ? entryUsdAccounts.find(a => a.id === chosenDestinationId)?.name ?? null
+      : null;
+    // USD P2P events with requires_usd_destination_choice become selectable only after the
+    // user explicitly picks a destination. No default, no automatic first choice.
+    // The shared guard checks both the choice existence and fingerprint match.
+    const usdActionable = isUsdDestinationActionable(entry.event, destinationChoices);
+    const componentSelectable = (entry.selectable || usdActionable) && !conflict;
     const body = <View className="flex-row items-start">
-      <Ionicons name={selectable ? (selection?.accountId === account.accountId && selection.ids.includes(entry.event.id)
+      <Ionicons name={componentSelectable ? (selection?.accountId === account.accountId && selection.ids.includes(entry.event.id)
         ? 'checkbox' : 'square-outline') : 'alert-circle-outline'}
-        size={20} color={selectable ? '#a5b4fc' : '#fbbf24'} />
+        size={20} color={componentSelectable ? '#a5b4fc' : '#fbbf24'} />
       <View className="flex-1 ml-3">
         <Typography weight="semibold" className="text-white">{label}</Typography>
         <Typography variant="caption" className="text-ink-secondary">{`Fecha: ${movementDate}`}</Typography>
         {!!entry.event.title && entry.event.title !== label &&
           <Typography variant="caption" className="text-ink-secondary">{entry.event.title}</Typography>}
-        <Typography variant="caption" weight="semibold" className={selectable ? 'text-indigo-300 mt-1' : 'text-amber-300 mt-1'}>
-          {conflict ? 'Coincide con un ingreso de Bancamiga · no se registra como nuevo' : entry.statusLabel}
+        <Typography variant="caption" weight="semibold" className={componentSelectable ? 'text-indigo-300 mt-1' : 'text-amber-300 mt-1'}>
+          {conflict ? 'Coincide con un ingreso de Bancamiga · no se registra como nuevo'
+            : usdChoice ? (chosenDestination ? `Destino: ${chosenDestination}` : 'Selecciona cuenta destino USD')
+              : entry.statusLabel}
         </Typography>
         {postedLegs(entry.event, currency)}
-        {(!selectable || conflict) && <Typography variant="caption" className="text-ink-secondary mt-1">
+        {(!componentSelectable || conflict) && !usdChoice && <Typography variant="caption" className="text-ink-secondary mt-1">
           {conflict ? 'Revisa la conciliación bancaria para reemplazar el ingreso ya acreditado.' : entry.explanation}
         </Typography>}
       </View>
     </View>;
-    if (selectable) {
+    if (componentSelectable) {
       const checked = Boolean(selection?.accountId === account.accountId && selection.ids.includes(entry.event.id));
       return <TouchableOpacity key={entry.event.id} accessibilityRole="checkbox"
         accessibilityLabel={`Seleccionar como nuevo: ${label}`}
@@ -576,10 +643,25 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
         onPress={() => toggleSelect(account.accountId, entry.event.id)}
         className="border border-white/15 rounded-xl p-3 mt-2">
         {body}
+        {usdChoice && <Button title={chosenDestination ? `Destino: ${chosenDestination} · Cambiar` : 'Seleccionar cuenta destino'}
+          accessibilityLabel={`Seleccionar cuenta destino: ${label}`}
+          disabled={busy} onPress={() => setPickerEventId(entry.event.id)} />}
         <Typography variant="caption" weight="semibold" className="text-indigo-300 mt-2">
           {checked ? 'Seleccionado para registrar como nuevo' : 'Seleccionar para registrar como nuevo'}
         </Typography>
       </TouchableOpacity>;
+    }
+    // USD destination choice events without a chosen destination show a picker button.
+    if (usdChoice && !conflict) {
+      return <View key={entry.event.id} className="border border-white/15 rounded-xl p-3 mt-2">
+        {body}
+        <View className="mt-2 gap-2">
+          <Button title="Seleccionar cuenta destino"
+            accessibilityLabel={`Seleccionar cuenta destino: ${label}`}
+            disabled={busy || Boolean(review) || Boolean(incomeReview) || Boolean(bankReview)}
+            onPress={() => setPickerEventId(entry.event.id)} />
+        </View>
+      </View>;
     }
     return <View key={entry.event.id} className="border border-white/15 rounded-xl p-3 mt-2">
       {body}
@@ -596,6 +678,11 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
       </View>
     </View>;
   };
+
+  const pickerAccount = pickerEventId
+    ? view.accounts.find(acc => acc.preview?.events?.some(event => event.id === pickerEventId)) ?? null
+    : null;
+  const pickerUsdAccounts = pickerAccount?.preview?.settings.usd_accounts ?? [];
 
   return <GlassCard intensity="low" className="p-5 mb-5">
     <View className="flex-row items-center">
@@ -661,6 +748,26 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
       onSelect={candidate => setBankReview(current => (current && !current.busy && !bankInFlight.current
         ? { ...current, selected: candidate } : current))}
       onConfirm={submitBankConversion} />}
+    {pickerEventId && pickerUsdAccounts.length > 0 && (
+      <BinanceUsdDestinationPicker
+        visible={pickerEventId !== null}
+        accounts={pickerUsdAccounts.filter(a => typeof a.id === 'number' && typeof a.name === 'string')}
+        onClose={() => setPickerEventId(null)}
+        onSelect={accountId => {
+          if (pickerEventId) {
+            // Find the event to get its current fingerprint
+            const pickerEvent = view.accounts
+              .flatMap(account => account.preview?.events ?? [])
+              .find(event => event.id === pickerEventId);
+            if (pickerEvent) {
+              // Store both accountId and fingerprint for snapshot-scoped invalidation
+              setDestinationChoices(prev => new Map(prev).set(pickerEventId, { accountId, fingerprint: pickerEvent.fingerprint }));
+            }
+          }
+          setPickerEventId(null);
+        }}
+      />
+    )}
   </GlassCard>;
 }
 

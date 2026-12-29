@@ -8,7 +8,7 @@ export const isConfirmationRevision = (value: unknown): value is number => typeo
 
 export interface BinanceConfirmationBody {
   settings_revision: number;
-  events: { id: string; fingerprint: string }[];
+  events: { id: string; fingerprint: string; destination_account?: number }[];
 }
 
 export interface BinanceConfirmationScope {
@@ -25,15 +25,20 @@ export interface PendingBinanceConfirmation {
 export const confirmationStorageKey = ({ accountId, serverUrl, userId }: BinanceConfirmationScope) =>
   `binance_confirm_v1.${userId}.${accountId}.${serverUrl.split('').map(char => char.charCodeAt(0).toString(16).padStart(4, '0')).join('')}`;
 
+export const isPositiveInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+
 export function serializeConfirmation(body: BinanceConfirmationBody): string {
   if (!isConfirmationRevision(body.settings_revision) || !Array.isArray(body.events) ||
       body.events.length < 1 || body.events.length > 100 ||
-      body.events.some(event => !isConfirmationId(event?.id) || !isPreviewFingerprint(event?.fingerprint)) ||
+      body.events.some(event => !isConfirmationId(event?.id) || !isPreviewFingerprint(event?.fingerprint) ||
+        (event.destination_account !== undefined && !isPositiveInteger(event.destination_account))) ||
       new Set(body.events.map(event => event.id)).size !== body.events.length) {
     throw new Error('Invalid confirmation');
   }
   return JSON.stringify({ settings_revision: body.settings_revision,
-    events: body.events.map(({ id, fingerprint }) => ({ id, fingerprint })) });
+    events: body.events.map(({ id, fingerprint, destination_account }) =>
+      destination_account !== undefined ? { id, fingerprint, destination_account } : { id, fingerprint }) });
 }
 
 export async function makePendingConfirmation(body: string): Promise<PendingBinanceConfirmation> {

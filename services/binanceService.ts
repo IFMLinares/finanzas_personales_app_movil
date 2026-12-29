@@ -35,12 +35,18 @@ interface BinanceVerifyOptions {
   signal?: AbortSignal;
 }
 
+export interface BinanceUsdAccount {
+  id: number;
+  name: string;
+}
+
 export interface BinanceSyncSettings {
   default_destination_account: number | null;
   import_from: string | null;
   revision: number;
   ledger_currency: string;
   source_asset: 'USDT';
+  usd_accounts?: BinanceUsdAccount[];
 }
 
 export interface BinancePreviewEvent {
@@ -289,10 +295,11 @@ export interface BinanceMovementPreview {
 function validSyncSettings(value: unknown): value is BinanceSyncSettings {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const row = value as BinanceSyncSettings;
+  const validUsdAccounts = row.usd_accounts === undefined || Array.isArray(row.usd_accounts);
   return (row.default_destination_account === null || positiveId(row.default_destination_account)) &&
     (row.import_from === null || (typeof row.import_from === 'string' && Number.isFinite(Date.parse(row.import_from)))) &&
     typeof row.revision === 'number' && Number.isSafeInteger(row.revision) && row.revision >= 0 &&
-    typeof row.ledger_currency === 'string' && row.source_asset === 'USDT';
+    typeof row.ledger_currency === 'string' && row.source_asset === 'USDT' && validUsdAccounts;
 }
 
 function validHistoryPreview(value: unknown): value is BinanceMovementPreview {

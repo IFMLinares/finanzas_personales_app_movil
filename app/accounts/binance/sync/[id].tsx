@@ -21,6 +21,7 @@ import {
 } from '@/services/binanceService';
 import { convertBankReconciliation, loadBankReconciliation } from '@/services/binanceBankReconciliationService';
 import { binanceBankImportConflict } from '@/utils/binanceBankReconciliation';
+import { BinanceUsdDestinationPicker } from '@/components/binance/BinanceUsdDestinationPicker';
 
 const accountingDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -63,17 +64,29 @@ const positiveLedgerAmount = (value: string | null) => typeof value === 'string'
 const linked = (event: BinancePreviewEvent) => event.existing_record_status === 'linked';
 const reviewable = (event: BinancePreviewEvent) => !linked(event) && event.status !== 'consumed' && event.existing_record_status !== 'imported';
 
-function eligible(event: BinancePreviewEvent, settings: BinanceSyncSettings) {
+// USD P2P events with sole reason requires_usd_destination_choice are actionable only when the
+// user picks a destination. The backend sends them with status 'review'; once a destination is
+// chosen they become selectable exactly like status 'ready' events.
+function isUsdDestinationChoice(event: BinancePreviewEvent): boolean {
+  return event.source === 'p2p' && event.fiat_currency === 'USD' && event.status === 'review' &&
+    event.reasons.length === 1 && event.reasons[0] === 'requires_usd_destination_choice';
+}
+
+function eligible(event: BinancePreviewEvent, settings: BinanceSyncSettings, destinationChoices?: ReadonlyMap<string, number>) {
   // A bank-first conflict always uses the dedicated reconciliation route; it is never part of
   // ordinary bulk selection or batch confirmation.
-  return Boolean(!binanceBankImportConflict(event) && settings.import_from && event.status === 'ready' && !event.history_only && reviewable(event) &&
-    event.existing_record_status !== 'possible_legacy_duplicate' && event.original_asset === 'USDT' &&
-    positiveLedgerAmount(event.source_amount) && (
-      (event.source === 'p2p' && event.kind === 'transfer' && event.destination_account &&
-        event.destination_account.id === settings.default_destination_account &&
-        event.destination_account.currency === event.fiat_currency && positiveLedgerAmount(event.fiat_amount)) ||
-      (event.source === 'pay' && event.kind === 'expense')
-    ));
+  if (binanceBankImportConflict(event) || !settings.import_from || !reviewable(event) || event.history_only ||
+      event.existing_record_status === 'possible_legacy_duplicate' || event.original_asset !== 'USDT' ||
+      !positiveLedgerAmount(event.source_amount)) return false;
+  // USD P2P sale: actionable only when the sole disqualifying reason is the destination choice
+  // and the user has picked one. No default, no automatic first choice.
+  if (isUsdDestinationChoice(event)) return Boolean(destinationChoices?.has(event.id));
+  return event.status === 'ready' && (
+    (event.source === 'p2p' && event.kind === 'transfer' && event.destination_account &&
+      event.destination_account.id === settings.default_destination_account &&
+      event.destination_account.currency === event.fiat_currency && positiveLedgerAmount(event.fiat_amount)) ||
+    (event.source === 'pay' && event.kind === 'expense')
+  );
 }
 
 export default function BinanceMovementPreviewScreen() {
@@ -102,6 +115,8 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
   const previewEpoch = useRef(0);
   const [expandedEvents, setExpandedEvents] = useState<Set<string>>(new Set());
   const [selectedEvents, setSelectedEvents] = useState<Set<string>>(new Set());
+  const [destinationChoices, setDestinationChoices] = useState<Map<string, number>>(new Map());
+  const [pickerEventId, setPickerEventId] = useState<string | null>(null);
   const [loading, setLoading] = useState(Boolean(serverUrl && !serverUrl.startsWith('http://')));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -182,6 +197,7 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
     setPreview(null);
     setSelectedEvents(new Set());
     setExpandedEvents(new Set());
+    setDestinationChoices(new Map());
     setReviewing(false);
   }, [closeRecordReview, closeIncomeReview, closeBankReview]);
   const editFilter = () => {
@@ -307,7 +323,7 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
   });
 
   const canPostEvent = (event: BinancePreviewEvent, config: BinanceSyncSettings) =>
-    !heldForReview.current.has(event.id) && !linkedHere.current.has(event.id) && eligible(event, config);
+    !heldForReview.current.has(event.id) && !linkedHere.current.has(event.id) && eligible(event, config, destinationChoices);
   const selected = preview?.events.filter(event => selectedEvents.has(event.id) && canPostEvent(event, preview.settings)) ?? [];
   const transportReady = Boolean(serverUrl && (serverUrl.startsWith('https://') ||
     (httpPermission?.accountId === accountId && httpPermission.serverUrl === serverUrl && httpPermission.purpose === 'movement_preview')));
@@ -533,7 +549,10 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
     const scope = { accountId, serverUrl, userId };
     try {
       const body = retry || !preview ? null : { settings_revision: preview.settings.revision,
-        events: selected.map(({ id, fingerprint }) => ({ id, fingerprint })) };
+        events: selected.map(({ id, fingerprint }) => {
+          const destination = destinationChoices.get(id);
+          return destination !== undefined ? { id, fingerprint, destination_account: destination } : { id, fingerprint };
+        }) };
       const result = await binanceService.confirmMovements(scope, body, httpPermission, request.signal);
       if (!active(gen)) return;
       clearPreview();
@@ -662,21 +681,31 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
             const selectable = !conflict && canPostEvent(event, preview.settings);
             const historical = event.status === 'history' || event.history_only;
             const income = !conflict && !isLinked && reviewable(event) && Boolean(binanceNewIncome(event));
+            const needsDestination = isUsdDestinationChoice(event);
+            const hasValidUsdAccounts = preview.settings.usd_accounts?.some(a => typeof a.id === 'number' && typeof a.name === 'string') ?? false;
+            const chosenDestinationId = destinationChoices.get(event.id);
+            const chosenDestination = chosenDestinationId !== undefined
+              ? preview.settings.usd_accounts?.find(a => a.id === chosenDestinationId)?.name ?? null
+              : null;
             const status = isLinked ? 'Vinculado a un registro existente' :
               event.existing_record_status === 'imported' ? 'Ya importado' : event.status === 'consumed' ? 'Ya procesado' :
                 conflict ? 'Coincide con un ingreso de Bancamiga · revisa la conciliación bancaria' :
-                  selectable ? 'Disponible para revisar como nuevo' : historical ?
-                    'Solo historial · no se puede registrar como nuevo' : 'Requiere revisión';
+                  needsDestination ? (chosenDestination ? `Destino: ${chosenDestination}` : 'Selecciona cuenta destino USD') :
+                    selectable ? 'Disponible para revisar como nuevo' : historical ?
+                      'Solo historial · no se puede registrar como nuevo' : 'Requiere revisión';
             const dialogBusy = busy || saving || reviewing || pending !== 'none' || confirming ||
               Boolean(recordReview) || Boolean(incomeReview) || Boolean(bankReview);
             return { isLinked, selectable, status,
               selectionDisabled: dialogBusy,
-              showReview: !conflict && !isLinked && reviewable(event),
+              showReview: !conflict && !isLinked && reviewable(event) && !needsDestination,
               reviewDisabled: !canOpenRecordReview || Boolean(recordReview) || Boolean(incomeReview) || Boolean(bankReview),
               showIncome: income,
               incomeDisabled: !canOpenRecordReview || Boolean(recordReview) || Boolean(incomeReview) || Boolean(bankReview),
               showBankReconciliation: Boolean(conflict) && !isLinked && reviewable(event),
-              bankReconciliationDisabled: !canOpenRecordReview || Boolean(recordReview) || Boolean(incomeReview) || Boolean(bankReview) };
+              bankReconciliationDisabled: !canOpenRecordReview || Boolean(recordReview) || Boolean(incomeReview) || Boolean(bankReview),
+              showDestinationPicker: needsDestination && !isLinked && !conflict && hasValidUsdAccounts,
+              onChooseDestination: needsDestination && !isLinked && !conflict && hasValidUsdAccounts ? () => setPickerEventId(event.id) : undefined,
+              chosenDestination };
           }}
           onSelect={event => {
             if (currentPreview() && !recordSession.current && !confirmationInFlight.current && canPostEvent(event, preview.settings)) toggleEvent(event.id);
@@ -694,6 +723,11 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
           <Typography className="text-white mb-2">Se registrarán {selected.length} movimientos seleccionados. Verifica los importes antes de confirmar.</Typography>
           {selected.map(event => <View key={event.id} className="mb-2">
             <Typography className="text-white">{event.title ?? event.source}</Typography>
+            {isUsdDestinationChoice(event) && destinationChoices.get(event.id) && (
+              <Typography className="text-indigo-300">
+                {`Destino: ${preview.settings.usd_accounts?.find(a => a.id === destinationChoices.get(event.id))?.name ?? ''}`}
+              </Typography>
+            )}
             {postedAmounts(event, preview.settings.ledger_currency)}
           </View>)}
           <Button title="Confirmar registro" disabled={!canReview} loading={confirming} onPress={() => submitConfirmation(false)} />
@@ -735,6 +769,19 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
           if (!bankInFlight.current) setBankReview(current => (current && !current.busy ? { ...current, selected: candidate } : current));
         }}
         onConfirm={submitBankConversion} />}
+      {pickerEventId && preview?.settings.usd_accounts && (
+        <BinanceUsdDestinationPicker
+          visible={pickerEventId !== null}
+          accounts={preview.settings.usd_accounts.filter(a => typeof a.id === 'number' && typeof a.name === 'string')}
+          onClose={() => setPickerEventId(null)}
+          onSelect={accountId => {
+            if (pickerEventId) {
+              setDestinationChoices(prev => new Map(prev).set(pickerEventId, accountId));
+            }
+            setPickerEventId(null);
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }
