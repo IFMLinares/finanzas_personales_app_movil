@@ -96,6 +96,27 @@ test('unchanged liters omitted from payload', () => {
   assert.equal('liters' in p, false);
 });
 
+test('estimated liters preserved when blank input with odometer change', () => {
+  const previous = makePrevious({ liters: '100.000', liters_estimated: true, full_tank: true });
+  const p = history.buildEventPayload(makeInput({ liters: '', odometer_km: '2000' }), previous);
+  assert.equal('liters' in p, false, 'estimated liters should be omitted to preserve estimate');
+  assert.equal(p.odometer_km, 2000, 'odometer change should be carried');
+});
+
+test('measured liters reject blank input', () => {
+  const previous = makePrevious({ liters: '50.000', liters_estimated: false, full_tank: true });
+  assert.throws(() => {
+    history.buildEventPayload(makeInput({ liters: '' }), previous);
+  }, /borrar los litros medidos/);
+});
+
+test('legacy unknown estimated status with known value rejects blank input', () => {
+  const previous = makePrevious({ liters: '50.000', full_tank: true });
+  assert.throws(() => {
+    history.buildEventPayload(makeInput({ liters: '' }), previous);
+  }, /borrar los litros medidos/);
+});
+
 test('VehicleEvent type includes liters_estimated field', () => {
   const event = {
     id: 1,

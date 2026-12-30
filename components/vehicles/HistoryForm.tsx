@@ -414,8 +414,10 @@ export function HistoryForm({ parent, kind, previous, launch }: { parent: number
           {category === 'fuel' && <>
             <Input label="Litros (opcional)" value={litersFocused || !liters ? liters : formatLitersDisplay(liters)} onChangeText={setLiters} onFocus={() => setLitersFocused(true)} onBlur={() => setLitersFocused(false)} keyboardType="decimal-pad" editable={!disabled} />
             <Typography variant="caption">
-              {event?.liters
+              {event?.liters && !event?.liters_estimated
                 ? 'Hasta tres decimales. Se admite coma o punto decimal. No se puede borrar un valor de litros medido; ingrese un nuevo valor o cancele la edición.'
+                : event?.liters_estimated
+                ? 'Hasta tres decimales. Se admite coma o punto decimal. Si se deja vacío, se conservará el valor estimado actual.'
                 : 'Hasta tres decimales. Se admite coma o punto decimal. Si se deja vacío en un registro nuevo elegible, el servidor estimará los litros con el precio configurado y la tasa BCV de la fecha.'}
             </Typography>
             {fuelPriceConfig.loading ? (

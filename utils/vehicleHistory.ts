@@ -139,10 +139,11 @@ export function buildEventPayload(input: Record<string, unknown>, previous?: Veh
     if ('liters' in input) {
       // Empty liters means omit from payload on create (backend estimates).
       // On edit: if previous had measured liters and user cleared, reject.
+      // Estimated liters can be omitted to preserve the estimate.
       if (typeof input.liters === 'string' && input.liters !== '') {
         const liters = parseLiters(input.liters);
         if (liters !== previous?.liters) payload.liters = liters;
-      } else if (input.liters === '' && previous?.liters) {
+      } else if (input.liters === '' && previous?.liters && !previous.liters_estimated) {
         throw new VehicleValidationError('No se puede borrar los litros medidos de un registro existente. Ingrese un nuevo valor o cancele la edición.');
       }
     }
