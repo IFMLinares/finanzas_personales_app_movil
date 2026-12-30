@@ -62,6 +62,7 @@ function createHarness() {
     '@/hooks/useVehicleFinanceResources': { useVehicleFinanceResources: () => ({ resources: { accounts: [], categories: [], expenses: [] }, loading: false, error: '', next: null, loadExpenses() {}, loadMore() {}, retry() {}, refreshResources: async () => ({ accounts: [], categories: [], expenses: [] }), cancel() {}, includeExpense() {} }) },
     '@/hooks/useVehicleOfficialRate': { useVehicleOfficialRate: () => ({ rate: null, publicationDate: null, providerUpdatedAt: null, fetchedAt: null, loading: false, error: '', refresh() {}, markTouched() {} }) },
     '@/utils/vehicleExpenseReturn': { beginVehicleExpenseReturn: () => 'return-1', clearVehicleExpenseReturns() {}, discardVehicleExpenseReturn() {}, takeVehicleExpenseReturn: () => null },
+    '@/utils/vehicleExpenseLinkEntry': { consumeExpenseLinkEntry: () => null },
   };
   const cache = new Map();
   function load(relative) {

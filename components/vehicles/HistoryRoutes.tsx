@@ -12,6 +12,9 @@ import { HistoryForm } from './HistoryForm';
 import { FinancialDetail } from './FinancialDetail';
 import { useVehicleProfile, useVehicleRequest } from '@/hooks/useVehicleRequest';
 import { parseVehicleId } from '@/utils/vehicleProfiles';
+import { useAuth } from '@/contexts/AuthContext';
+import { API_BASE_URL } from '@/api/apiBaseUrl';
+import { claimExpenseLinkEntry, ExpenseLinkLaunch } from '@/utils/vehicleExpenseLinkEntry';
 import { eventLabels, EventCategory, financialNote, MaintenanceTarget, targetStatus, VehicleEvent, VehicleHistoryFilters, vehicleHistoryFilters } from '@/utils/vehicleHistory';
 import { HistoryKind, HistoryPage } from '@/services/vehicleHistoryApi';
 import { vehicleEvents, vehicleTargets } from '@/services/vehicleService';
@@ -368,18 +371,78 @@ function ExistingRecord({ parent, kind, recordId, edit }: { parent: number; kind
   </VehicleScreen>;
 }
 
-function CreateRecord({ parent, kind }: { parent: number; kind: HistoryKind }) {
-  const { profile, loading, error, refresh } = useVehicleProfile(parent);
-  return <VehicleScreen title={kind === 'events' ? 'Agregar registro' : 'Agregar mantenimiento'}>
-    <VehicleFeedback loading={loading} error={error} retry={refresh} />
-    {profile && <HistoryForm parent={parent} kind={kind} />}
+type LinkGateState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'ready'; launch: ExpenseLinkLaunch }
+  | { status: 'error'; message: string };
+
+function CreateRecord({ parent, kind, linkToken }: { parent: number; kind: HistoryKind; linkToken?: string | null }) {
+  const { profile, loading: profileLoading, error: profileError, refresh } = useVehicleProfile(parent);
+  const { user } = useAuth();
+  const userId = parseVehicleId(user?.id);
+
+  // Route-level gate: validate and claim token BEFORE HistoryForm mounts
+  const [gate, setGate] = useState<LinkGateState>(() => {
+    if (!linkToken || kind !== 'events') return { status: 'idle' };
+    return { status: 'loading' };
+  });
+
+  React.useEffect(() => {
+    if (!linkToken || kind !== 'events') return;
+    if (gate.status !== 'loading') return;
+
+    if (!userId) {
+      setGate({ status: 'error', message: 'Usuario no identificado.' });
+      return;
+    }
+
+    const serverOrigin = API_BASE_URL;
+    if (!serverOrigin) {
+      setGate({ status: 'error', message: 'Servidor no configurado.' });
+      return;
+    }
+
+    const claimed = claimExpenseLinkEntry(linkToken, userId, parent, serverOrigin);
+    if (!claimed) {
+      setGate({ status: 'error', message: 'El enlace de vinculación no es válido o ha expirado.' });
+      return;
+    }
+
+    setGate({ status: 'ready', launch: claimed });
+  }, [linkToken, kind, userId, parent, gate.status]);
+
+  const title = kind === 'events' ? 'Agregar registro' : 'Agregar mantenimiento';
+
+  return <VehicleScreen title={title}>
+    <VehicleFeedback loading={profileLoading} error={profileError} retry={refresh} />
+    {profile && !profileLoading && (() => {
+      if (!linkToken || kind !== 'events') {
+        return <HistoryForm parent={parent} kind={kind} />;
+      }
+
+      if (gate.status === 'loading') {
+        return <VehicleFeedback loading />;
+      }
+
+      if (gate.status === 'error') {
+        return <VehicleFeedback error={gate.message} />;
+      }
+
+      if (gate.status === 'ready') {
+        return <HistoryForm parent={parent} kind={kind} launch={gate.launch} />;
+      }
+
+      return null;
+    })()}
   </VehicleScreen>;
 }
 
 export function HistoryRoute({ kind, mode }: { kind: HistoryKind; mode: Mode }) {
-  const params = useLocalSearchParams<{ id?: string | string[]; recordId?: string | string[] }>();
+  const params = useLocalSearchParams<{ id?: string | string[]; recordId?: string | string[]; linkToken?: string }>();
   const parent = parseVehicleId(params.id);
   const recordId = parseVehicleId(params.recordId);
+  const linkToken = typeof params.linkToken === 'string' ? params.linkToken : undefined;
   if (parent === null || ((mode === 'detail' || mode === 'edit') && recordId === null)) {
     return <VehicleScreen title="Vehículo"><VehicleFeedback error="El identificador del vehículo o del registro no es válido." /></VehicleScreen>;
   }
@@ -387,6 +450,6 @@ export function HistoryRoute({ kind, mode }: { kind: HistoryKind; mode: Mode }) 
   if (mode === 'list') return kind === 'events'
     ? <EventHistoryList key={key} parent={parent} />
     : <HistoryList key={key} parent={parent} kind={kind} />;
-  if (mode === 'create') return <CreateRecord key={key} parent={parent} kind={kind} />;
+  if (mode === 'create') return <CreateRecord key={key} parent={parent} kind={kind} linkToken={linkToken} />;
   return <ExistingRecord key={key} parent={parent} kind={kind} recordId={recordId!} edit={mode === 'edit'} />;
 }

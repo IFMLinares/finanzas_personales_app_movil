@@ -70,6 +70,9 @@ function harness(initial = page()) {
     '@/components/ui/BaseBottomSheet': { BaseBottomSheet: 'BaseBottomSheet' },
     '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' }, '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
     './VehicleScreen': { VehicleScreen: 'VehicleScreen', VehicleFeedback: 'VehicleFeedback' }, './HistoryForm': {}, './FinancialDetail': { FinancialDetail: 'FinancialDetail' },
+    'expo-local-authentication': { authenticateAsync: async () => ({ success: true }), isEnrolledAsync: async () => true, hasHardwareAsync: async () => true },
+    '@/contexts/AuthContext': { useAuth: () => ({ user: { id: 5 } }) },
+    '@/api/apiBaseUrl': { API_BASE_URL: 'https://offline.invalid/api' },
   };
   const cache = new Map();
   function load(relative) {

@@ -15,7 +15,7 @@ import { buildEventPayload, buildTargetPayload, EventCategory, eventLabels, fina
 import { vehicleEvents, vehicleTargets } from '@/services/vehicleService';
 import { HistoryKind } from '@/services/vehicleHistoryApi';
 import { FinancialFields } from './FinancialFields';
-import { buildFinancial, ExpenseOption, FinancialDraft, linkableExpense } from '@/utils/vehicleFinance';
+import { buildFinancial, ExpenseOption, FinancialDraft, formatMoneyAmount, linkableExpense } from '@/utils/vehicleFinance';
 import { PendingFinancial } from './PendingFinancial';
 import { useVehicleFinancialOperation } from '@/hooks/useVehicleFinancialOperation';
 import { useVehicleFinanceResources } from '@/hooks/useVehicleFinanceResources';
@@ -23,6 +23,7 @@ import { useVehicleOfficialRate } from '@/hooks/useVehicleOfficialRate';
 import { ExpenseConfirmationButton } from '@/components/finance/ExpenseCreationSections';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { beginVehicleExpenseReturn, discardVehicleExpenseReturn, takeVehicleExpenseReturn } from '@/utils/vehicleExpenseReturn';
+import { ExpenseLinkLaunch, pendingMatchesLinkIntent } from '@/utils/vehicleExpenseLinkEntry';
 
 function CalendarInput({ value, onChange, optional, disabled }: { value: string; onChange: (value: string) => void; optional?: boolean; disabled: boolean }) {
   const [visible, setVisible] = useState(false);
@@ -95,15 +96,20 @@ function CalendarInput({ value, onChange, optional, disabled }: { value: string;
   </>;
 }
 
-export function HistoryForm({ parent, kind, previous }: { parent: number; kind: HistoryKind; previous?: VehicleEvent | MaintenanceTarget }) {
+export function HistoryForm({ parent, kind, previous, launch }: { parent: number; kind: HistoryKind; previous?: VehicleEvent | MaintenanceTarget; launch?: ExpenseLinkLaunch }) {
   const router = useRouter();
   const { user } = useAuth();
   const userId = parseVehicleId(user?.id);
   const isEvent = kind === 'events';
   const event = isEvent ? previous as VehicleEvent | undefined : undefined;
   const target = !isEvent ? previous as MaintenanceTarget | undefined : undefined;
+
+  // Use launch directly - token already consumed at route level
+  const linkedExpenseData = launch?.expense ?? null;
+  const linkOnly = !!linkedExpenseData;
+
   const [category, setCategory] = useState<EventCategory>(event?.category || 'maintenance');
-  const [date, setDate] = useState(event?.date || target?.due_date || '');
+  const [date, setDate] = useState(event?.date || target?.due_date || linkedExpenseData?.date || '');
   const [km, setKm] = useState(String(previous?.odometer_km ?? ''));
   const [name, setName] = useState(target?.name || '');
   const [description, setDescription] = useState(event?.description || '');
@@ -116,22 +122,29 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
   const [categoryPicker, setCategoryPicker] = useState(false);
   const [tankPicker, setTankPicker] = useState(false);
   const [validationError, setValidationError] = useState('');
-  const [financial, setFinancial] = useState<FinancialDraft>({ mode: 'no_cost' });
+  const [financial, setFinancial] = useState<FinancialDraft>(
+    linkedExpenseData ? { mode: 'existing_expense', expense: linkedExpenseData.id, ves_per_usd: '' } : { mode: 'no_cost' }
+  );
   const [returnedExpense, setReturnedExpense] = useState<ExpenseOption | null>(null);
   const [returnError, setReturnError] = useState('');
   const [returnPendingUi, setReturnPendingUi] = useState(false);
-  const [acceptedReturnExpenseId, setAcceptedReturnExpenseId] = useState<number | null>(null);
+  const [acceptedReturnExpenseId, setAcceptedReturnExpenseId] = useState<number | null>(linkedExpenseData?.id ?? null);
   const returnToken = useRef<string | null>(null);
   const returnGeneration = useRef(0);
   const returnSaveLock = useRef(false);
-  const acceptedReturnExpense = useRef<number | null>(null);
+  const acceptedReturnExpense = useRef<number | null>(linkedExpenseData?.id ?? null);
   const payment = useVehicleFinancialOperation(parent, null, isEvent && !event);
   const mutation = useVehicleRequest();
   const disabled = mutation.loading || payment.blocked;
+
+  if (linkedExpenseData) {
+    acceptedReturnExpense.current = linkedExpenseData.id;
+  }
   const completed = () => {
     if (router.canGoBack()) router.back();
     else router.replace({ pathname: isEvent ? '/vehicles/[id]/history' : '/vehicles/[id]/targets', params: { id: parent } });
   };
+
   const eventFields = () => ({ category, date, odometer_km: km, description, notes, workshop, liters, full_tank: full });
   const next = () => {
     if (disabled) return;
@@ -146,6 +159,23 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
   };
   const save = () => {
     if (disabled) return;
+
+    // Validate link context before allowing save
+    if (linkOnly && linkedExpenseData) {
+      // Forbid writes if financial fields don't match linked expense exactly
+      if (financial.mode !== 'existing_expense' || financial.expense !== linkedExpenseData.id) {
+        return;
+      }
+      // Forbid writes if date was changed from linked expense date
+      if (date !== linkedExpenseData.date) {
+        return;
+      }
+      // Re-check that pending operation matches this intent (not unrelated)
+      if (payment.pending && payment.pending.vehicle !== parent) {
+        return;
+      }
+    }
+
     if (creatingEvent && step === 'expense' && (
       returnSaveLock.current || returnedExpense !== null || !!returnError ||
       (acceptedReturnExpense.current !== null && (financial.mode !== 'existing_expense' || financial.expense !== acceptedReturnExpense.current))
@@ -186,6 +216,13 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
   const rateEnabled = resourcesEnabled && (financial.mode === 'new_expense' || financial.mode === 'existing_expense') && !payment.blocked;
   const controller = useVehicleFinanceResources(parent, resourcesEnabled);
   const rateState = useVehicleOfficialRate(parent, financial, setFinancial, rateEnabled);
+
+  // Include linked expense in controller resources when available (stable dependency)
+  useEffect(() => {
+    if (linkedExpenseData && resourcesEnabled) {
+      controller.includeExpense(linkedExpenseData);
+    }
+  }, [linkedExpenseData, resourcesEnabled]);
   const returnBlocksSave = creatingEvent && step === 'expense' && (
     returnPendingUi || returnedExpense !== null || !!returnError ||
     (acceptedReturnExpenseId !== null && (financial.mode !== 'existing_expense' || financial.expense !== acceptedReturnExpenseId))
@@ -248,7 +285,32 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
     <VehicleFeedback error={mutation.error} />
     <VehicleFeedback error={validationError} />
     {creatingEvent && <VehicleFeedback error={payment.error} loading={payment.pending === undefined && !payment.error} retry={() => void payment.check()} />}
-    {creatingEvent && payment.pending && <PendingFinancial pending={payment.pending} busy={mutation.loading} retry={() => void mutation.run(signal => payment.perform('retry', {}, signal), completed)} correct={() => void mutation.run(() => payment.correctRejected(), () => {})} />}
+    {creatingEvent && payment.pending && (() => {
+      const matches = pendingMatchesLinkIntent(payment.pending, linkedExpenseData);
+      if (!matches) {
+        return (
+          <View className="gap-3">
+            <Typography weight="semibold" className="text-rose-400">Operación pendiente incompatible</Typography>
+            <Typography>Hay una operación pendiente que no coincide con el gasto vinculado. Debe resolverla desde el historial del vehículo antes de continuar.</Typography>
+            <Button title="Ir al historial" variant="outline" onPress={() => router.replace({ pathname: '/vehicles/[id]/history', params: { id: parent } })} />
+          </View>
+        );
+      }
+      return (
+        <PendingFinancial
+          pending={payment.pending}
+          busy={mutation.loading}
+          retry={() => {
+            if (!pendingMatchesLinkIntent(payment.pending, linkedExpenseData)) return;
+            void mutation.run(signal => payment.perform('retry', {}, signal), completed);
+          }}
+          correct={() => {
+            if (!pendingMatchesLinkIntent(payment.pending, linkedExpenseData)) return;
+            void mutation.run(() => payment.correctRejected(), () => {});
+          }}
+        />
+      );
+    })()}
     {!mutation.inaccessible && <>
       {creatingEvent && <View className="gap-3 mb-2">
         <View className="flex-row gap-2">{['data', 'expense'].map((value, index) => <View key={value} className={`h-1 flex-1 rounded-full ${step === value || step === 'expense' ? 'bg-brand-500' : 'bg-white/10'}`} />)}</View>
@@ -267,7 +329,7 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
           }} />
           {category === 'purchase' && <Typography variant="caption">Registre la compra aquí. Su uso o instalación se registra por separado como mantenimiento.</Typography>}
         </> : <Input label="Nombre *" value={name} onChangeText={setName} maxLength={100} editable={!disabled} />}
-        <CalendarInput value={date} onChange={setDate} optional={!isEvent} disabled={disabled} />
+        <CalendarInput value={date} onChange={setDate} optional={!isEvent} disabled={disabled || linkOnly} />
         {(!isEvent || category === 'fuel') && <>
           <Input label={isEvent ? 'Kilometraje *' : 'Kilometraje objetivo (opcional)'} value={km} onChangeText={setKm} keyboardType="number-pad" editable={!disabled} />
           <Typography variant="caption">{isEvent ? 'Este kilometraje se guarda solo en el historial; no cambia el kilometraje del perfil.' : 'Indique fecha o kilometraje, o ambos. El estado se calcula con el kilometraje manual del perfil y la fecha local del servidor.'}</Typography>
@@ -294,17 +356,44 @@ export function HistoryForm({ parent, kind, previous }: { parent: number; kind: 
           </GlassCard>
         </>}
       </>}
-      {creatingEvent && step === 'expense' && !payment.blocked && <>
-        {returnError ? <VehicleFeedback error={returnError} /> : null}
-        {returnedExpense && <Button title="Reintentar cargar el gasto creado" variant="outline" disabled={disabled || controller.loading || returnPendingUi} onPress={() => void applyReturnedExpense(returnedExpense)} />}
-        <FinancialFields draft={financial} onChange={draft => {
-          if (acceptedReturnExpense.current !== null && (draft.mode !== 'existing_expense' || draft.expense !== acceptedReturnExpense.current)) {
-            acceptedReturnExpense.current = null;
-            setAcceptedReturnExpenseId(null);
-          }
-          setFinancial(draft);
-        }} controller={controller} rateState={rateState} disabled={disabled} onCreateExpense={createExpense} />
-      </>}
+      {creatingEvent && step === 'expense' && (
+        <>
+          {linkedExpenseData && (
+            <GlassCard intensity="low" className="p-4 gap-2 border border-brand-500/30">
+              <View className="flex-row items-center gap-2">
+                <Ionicons name="link-outline" size={20} color="#465fff" />
+                <Typography weight="semibold">Gasto vinculado</Typography>
+              </View>
+              {linkedExpenseData.title && <Typography weight="semibold">{linkedExpenseData.title}</Typography>}
+              <Typography variant="caption">
+                Fecha: {new Intl.DateTimeFormat('es-ES', { dateStyle: 'long' }).format(new Date(linkedExpenseData.date))}
+              </Typography>
+              <Typography variant="caption">
+                Monto: {formatMoneyAmount(linkedExpenseData.amount, 'USD')}
+              </Typography>
+            </GlassCard>
+          )}
+          {!payment.blocked && !linkOnly && <>
+            {returnError ? <VehicleFeedback error={returnError} /> : null}
+            {returnedExpense && <Button title="Reintentar cargar el gasto creado" variant="outline" disabled={disabled || controller.loading || returnPendingUi} onPress={() => void applyReturnedExpense(returnedExpense)} />}
+          </>}
+          <FinancialFields
+            draft={financial}
+            onChange={draft => {
+              if (acceptedReturnExpense.current !== null && (draft.mode !== 'existing_expense' || draft.expense !== acceptedReturnExpense.current)) {
+                acceptedReturnExpense.current = null;
+                setAcceptedReturnExpenseId(null);
+              }
+              setFinancial(draft);
+            }}
+            controller={controller}
+            rateState={rateState}
+            disabled={disabled}
+            linkOnly={linkOnly}
+            onCreateExpense={linkOnly ? undefined : createExpense}
+          />
+        </>
+      )}
       {creatingEvent && step === 'data' && <Button title="Siguiente" disabled={disabled} onPress={next} />}
       {creatingEvent && step === 'expense' && <Button title="Atrás" variant="outline" disabled={disabled} onPress={() => setStep('data')} />}
       {creatingEvent && step === 'expense' && financial.mode === 'new_expense'
