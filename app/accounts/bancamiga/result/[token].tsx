@@ -77,6 +77,12 @@ export default function BancamigaPreviewResultScreen() {
   const [confirmationError, setConfirmationError] = useState('');
   const [individualToken, setIndividualToken] = useState<string | null>(null);
   const [, setIndividualTick] = useState(0);
+  // Locally resolved lines are keyed to the flow identity to prevent cross-preview leakage.
+  // When the route token changes (CSV A → CSV B), the old evidence is ignored immediately.
+  const [locallyResolved, setLocallyResolved] = useState<{
+    identity: string | null;
+    lines: ReadonlySet<number>;
+  }>(() => ({ identity: null, lines: new Set() }));
   const confirmationEpoch = useRef(0);
   const confirmInFlight = useRef(false);
   const confirmAbort = useRef<AbortController | null>(null);
@@ -109,6 +115,8 @@ export default function BancamigaPreviewResultScreen() {
     setConfirmation(null);
     setConfirmationError('');
     setPendingFilter('todos');
+    // Reset locally resolved evidence when the route token changes
+    setLocallyResolved({ identity: null, lines: new Set() });
   }, [token]);
 
   useEffect(() => () => {
@@ -168,6 +176,11 @@ export default function BancamigaPreviewResultScreen() {
   }, []);
 
   const acceptedRows = preview?.rows ?? [];
+  // Compute the flow identity for scoping locally resolved evidence.
+  // Mismatched identities are ignored immediately, not only after an effect.
+  const previewIdentity = token && previewDigest && scope
+    ? `${token}::${previewDigest}::${scope.accountId}`
+    : null;
   // S4: confirmed receipt rows are hidden completely — no extra card, no counts, no queue.
   // The hiding is driven by the server's current-line mapping (confirmedRows) and the
   // individual session's resolved keys (status: created/linked), never by amount or candidate.
@@ -176,12 +189,24 @@ export default function BancamigaPreviewResultScreen() {
   const individualSession = individualToken
     ? getBancamigaIndividualSession(individualToken)
     : null;
+  // Validate that the individual session belongs to the current preview.
+  // Mismatched sessions are ignored immediately.
+  const sessionMatchesPreview = individualSession
+    && previewDigest && scope
+    && individualSession.statementSha256 === previewDigest
+    && individualSession.scope.accountId === scope.accountId;
   const resolvedLines = new Set<number>();
   if (preview?.confirmedRows) {
     for (const item of preview.confirmedRows) resolvedLines.add(item.line);
   }
-  if (individualSession) {
+  if (sessionMatchesPreview && individualSession) {
     for (const line of Object.keys(individualSession.resolved)) resolvedLines.add(Number(line));
+  }
+  // Preserve resolved line evidence from closed sessions to prevent confirmed rows from
+  // reappearing when switching filters before server refresh.
+  // Only use evidence if the identity matches the current preview.
+  if (locallyResolved.identity && previewIdentity && locallyResolved.identity === previewIdentity) {
+    for (const line of locallyResolved.lines) resolvedLines.add(line);
   }
   const actionableRows = acceptedRows.filter(row => !resolvedLines.has(row.line));
   const comparisonComplete = preview?.reconciliation?.complete === true;
@@ -197,16 +222,13 @@ export default function BancamigaPreviewResultScreen() {
   const currentPage = clampPendingPage(page, totalPages);
   const pageStart = (currentPage - 1) * PAGE_SIZE;
   const pageRows = filteredRows.slice(pageStart, pageStart + PAGE_SIZE);
-  // The individual queue is exclusively unresolved debit rows without existing matches from the
+  // The individual queue is exclusively unresolved rows without existing matches from the
   // current filter. A matched row (P2P or otherwise) keeps its explicit link decision here and
-  // is never registered as new. Credits never enter the individual queue because they are
-  // already registered as income.
+  // is never registered as new. The filter semantics determine visibility: Gastos excludes
+  // unmatched credits from the visible list, but the individual queue itself accepts any
+  // unmatched row (credit or debit) from the visible set.
   const individualRows = comparisonComplete
-    ? filteredRows.filter(row => {
-      const isDebit = row.debit !== null;
-      const hasCandidates = (reconciliationByLine.get(row.line)?.candidates.length ?? 0) > 0;
-      return isDebit && !hasCandidates;
-    })
+    ? filteredRows.filter(row => (reconciliationByLine.get(row.line)?.candidates.length ?? 0) === 0)
     : [];
   const matchedPendingRows = filteredRows.length - individualRows.length;
   const toggleCandidates = (line: number) => setExpandedLines(current => {
@@ -253,7 +275,9 @@ export default function BancamigaPreviewResultScreen() {
   const handleStartIndividual = useCallback(() => {
     if (!confirmationAvailable || !scope || !previewDigest || !picked || !individualRows.length) return;
     const existing = individualToken ? getBancamigaIndividualSession(individualToken) : null;
-    let nextToken = existing?.token ?? null;
+    // S1–S3: never reuse a session whose token/statement/account don't match this preview.
+    const existingMatches = !!existing && sessionMatchesPreview;
+    let nextToken = existingMatches ? existing.token : null;
     if (!nextToken) {
       const candidates: Record<string, BancamigaReconciliationRow['candidates']> = {};
       for (const row of individualRows) {
@@ -278,13 +302,32 @@ export default function BancamigaPreviewResultScreen() {
     }
     router.push({ pathname: '/transaction/new', params: { bancamigaIndividual: nextToken } } as any);
   }, [confirmationAvailable, scope, previewDigest, picked, individualRows, individualToken,
-    reconciliationByLine, currency, preview, flow, router]);
+    sessionMatchesPreview, reconciliationByLine, currency, preview, flow, router]);
 
   const changePendingFilter = useCallback((filter: BancamigaPendingFilter) => {
+    if (filter === pendingFilter) return;
     setPendingFilter(filter);
     setPage(1);
     setExpandedLines(new Set());
-  }, []);
+    // T2: the individual queue is scoped to the current filter. When the filter changes, the
+    // existing session is closed and a new one will be created with the new filter's eligible rows.
+    // Preserve resolved line evidence before closing to prevent confirmed rows from reappearing.
+    // S1–S3: evidence is keyed to the current preview identity so it never leaks across CSV flows.
+    if (individualToken) {
+      const session = getBancamigaIndividualSession(individualToken);
+      if (session) {
+        const resolved = new Set<number>();
+        for (const line of Object.keys(session.resolved)) resolved.add(Number(line));
+        setLocallyResolved(prev => {
+          const next = new Set(prev.lines);
+          for (const line of resolved) next.add(line);
+          return { identity: previewIdentity ?? prev.identity, lines: next };
+        });
+      }
+      closeBancamigaIndividualSession(individualToken);
+      setIndividualToken(null);
+    }
+  }, [individualToken, pendingFilter, previewIdentity]);
 
   const handleConfirm = useCallback(async () => {
     if (confirmInFlight.current || !confirmationAvailable || !scope || !previewDigest || !picked) return;

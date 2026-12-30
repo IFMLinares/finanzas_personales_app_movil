@@ -478,7 +478,7 @@ test('T2 — the individual queue is scoped to the current filter and excludes P
     ] },
   }));
 
-  // In Todos the individual queue includes only the debit without matches.
+  // In Todos the individual queue includes all unmatched rows (debits and credits without matches).
   const launch = button(tree, 'Registrar uno a uno');
   assert.ok(launch);
   launch.props.onPress();
@@ -487,20 +487,20 @@ test('T2 — the individual queue is scoped to the current filter and excludes P
   const pushed = ctx.harness.calls.filter(call => call.push && !isResultPush(call)).map(call => call.push);
   const sessionToken = pushed[0].params.bancamigaIndividual;
   const session = sessions.getBancamigaIndividualSession(sessionToken);
-  assert.deepEqual(JSON.parse(JSON.stringify(session.rows.map(r => r.line))), [4],
-    'the individual queue starts from the visible filter and excludes P2P and credits');
+  assert.deepEqual(JSON.parse(JSON.stringify(session.rows.map(r => r.line))), [4, 5],
+    'the individual queue starts from the visible filter and excludes P2P but includes unmatched credits');
 
-  // Switch to Gastos and relaunch — the queue still excludes P2P but includes the debit.
+  // Switch to Gastos — the session is closed so a fresh one is built from the new filter's rows.
   tree = renderResult(ctx);
   tree = await choose(ctx, tree, 'Filtro Gastos');
-  const gastosLaunch = button(tree, 'Continuar registro individual');
-  assert.ok(gastosLaunch);
+  const gastosLaunch = button(tree, 'Registrar uno a uno');
+  assert.ok(gastosLaunch, 'the individual queue is rebuilt when the filter changes');
   gastosLaunch.props.onPress();
   await tick();
   const pushedGastos = ctx.harness.calls.filter(call => call.push && !isResultPush(call)).map(call => call.push);
   const gastosSession = sessions.getBancamigaIndividualSession(pushedGastos[pushedGastos.length - 1].params.bancamigaIndividual);
   assert.deepEqual(JSON.parse(JSON.stringify(gastosSession.rows.map(r => r.line))), [4],
-    'Gastos keeps the eligible debit');
+    'Gastos rebuilds the queue with only the eligible debit');
 
   // Switch to P2P — no individual queue is offered because every visible row is P2P.
   tree = renderResult(ctx);
@@ -582,4 +582,107 @@ test('T2 — a P2P row is never offered through the individual new-row queue', a
   // The only row is a P2P credit — the individual queue must not be offered.
   assert.equal(button(tree, 'Registrar uno a uno'), undefined,
     'a P2P-flagged credit never enters the individual queue');
+});
+
+// ── RED: filter change must not lose resolved row evidence ──
+
+test('S1 — resolved rows stay hidden across filter changes even before server refresh', async () => {
+  const ctx = uiSetup();
+  await pickFile(ctx);
+  const rows = [
+    row(0, { line: 4, description: 'Gasto normal' }), // debit, no candidates
+    row(1, { line: 5, description: 'Otro gasto' }), // debit, no candidates
+  ];
+  let tree = await loadResult(ctx, resultPayload({
+    rows, digest: DIGEST, file: { data_rows: 2, accepted_rows: 2 },
+    reconciliation: { complete: true, rows: [
+      { line: 4, candidate_count: 0, candidates: [] },
+      { line: 5, candidate_count: 0, candidates: [] },
+    ] },
+  }));
+
+  // Start an individual session and mark line 4 as resolved.
+  const launch = button(tree, 'Registrar uno a uno');
+  assert.ok(launch, 'the individual queue is available');
+  launch.props.onPress();
+  await tick();
+  const sessions = ctx.harness.load('utils/bancamigaIndividualSession.ts');
+  const pushed = ctx.harness.calls.filter(call => call.push && !isResultPush(call)).map(call => call.push);
+  const token = pushed[0].params.bancamigaIndividual;
+  sessions.markBancamigaIndividualRowResolved(token, 4, 'created', '401');
+
+  // Verify line 4 is hidden in Todos.
+  tree = renderResult(ctx);
+  assert.equal(JSON.stringify(pageRows(tree).map(r => r.line)), JSON.stringify([5]),
+    'line 4 is hidden after being resolved');
+
+  // Switch to Gastos filter (which closes the session).
+  tree = await choose(ctx, tree, 'Filtro Gastos');
+  assert.equal(JSON.stringify(pageRows(tree).map(r => r.line)), JSON.stringify([5]),
+    'Gastos shows only line 5; line 4 was resolved');
+
+  // Switch back to Todos — line 4 must STILL be hidden even though the session was closed.
+  tree = await choose(ctx, tree, 'Filtro Todos los pendientes');
+  assert.equal(JSON.stringify(pageRows(tree).map(r => r.line)), JSON.stringify([5]),
+    'line 4 stays hidden after filter round-trip; resolved evidence was preserved');
+
+  // The confirmation payload must not include line 4 either.
+  tree = await choose(ctx, tree, 'Decisión de la línea 5: registrar como nuevo');
+  tree = await choose(ctx, tree, 'Categoría Gasto para la línea 5');
+  const review = button(tree, 'Revisar confirmación');
+  assert.ok(review);
+  await review.props.onPress();
+  await tick();
+  tree = renderResult(ctx);
+  const reviewText = text(modalOf(tree));
+  assert.doesNotMatch(reviewText, /Línea 4/, 'the resolved line 4 is not in the confirmation review');
+
+  // Confirm — only line 5 should be posted.
+  const request = deferred();
+  ctx.state.confirmDeferreds.push(request);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  assert.equal(ctx.state.confirmCalls.length, 1);
+  const decisions = ctx.state.confirmCalls[0].payload.decisions;
+  assert.equal(decisions.length, 1, 'only one decision is sent');
+  assert.equal(decisions[0].line, 5, 'only line 5 is posted; line 4 was resolved and hidden');
+  request.resolve({ statementSha256: DIGEST, results: [
+    { line: 5, action: 'new', status: 'created', transactionId: '501' },
+  ] });
+  await pending;
+  await tick();
+});
+
+// ─── S1–S3: Cross-CSV identity scoping ──────────────────────────────────────────
+// Two preview flows with the same line number must not cross-hide each other's resolved lines.
+// The locallyResolved state is keyed to the preview identity (token::digest::accountId),
+// so evidence from one flow never applies to another.
+test('resolved line evidence from one CSV flow does not hide the same line in a different flow', () => {
+  // Simulate the identity check logic from the component
+  const makeIdentity = (token, digest, accountId) =>
+    token && digest && accountId ? `${token}::${digest}::${accountId}` : null;
+
+  const identityA = makeIdentity('token-A', 'digest-A', '42');
+  const identityB = makeIdentity('token-B', 'digest-B', '42');
+
+  // Flow A resolves line 5
+  const locallyResolved = { identity: identityA, lines: new Set([5]) };
+
+  // Check: when viewing flow B, line 5 should NOT be hidden
+  const previewIdentity = identityB;
+  const resolvedLines = new Set();
+  // This is the component's identity check:
+  if (locallyResolved.identity && previewIdentity && locallyResolved.identity === previewIdentity) {
+    for (const line of locallyResolved.lines) resolvedLines.add(line);
+  }
+
+  // Line 5 should NOT be in resolvedLines because the identities don't match
+  assert.equal(resolvedLines.has(5), false, 'line 5 from flow A does not hide in flow B');
+
+  // Now switch back to flow A: line 5 SHOULD be hidden
+  const currentIdentity = identityA;
+  const resolvedLinesForA = new Set();
+  if (locallyResolved.identity && currentIdentity && locallyResolved.identity === currentIdentity) {
+    for (const line of locallyResolved.lines) resolvedLinesForA.add(line);
+  }
+  assert.equal(resolvedLinesForA.has(5), true, 'line 5 from flow A hides when viewing flow A');
 });

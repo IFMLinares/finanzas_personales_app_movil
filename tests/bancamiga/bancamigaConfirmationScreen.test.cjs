@@ -844,9 +844,21 @@ test('the one-by-one queue is only unresolved rows without matches and keeps mat
   // The matched first row keeps its explicit link decision in the preview.
   tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
   assert.ok(byLabel(tree, 'Vincular la línea 3 con el movimiento 812'), 'the matched row stays linkable');
-  // The individual queue only includes debit rows without candidates. Line 4 is a credit, so no queue is offered.
-  assert.equal(button(tree, 'Registrar uno a uno'), undefined, 'no individual queue when no eligible debit rows');
-  assert.equal(ctx.state.confirmCalls.length, 0, 'no confirmation calls made');
+  // The individual queue includes any unmatched row (debit or credit) without candidates.
+  // Line 4 is a credit with no candidates, so it enters the queue.
+  const launch = button(tree, 'Registrar uno a uno');
+  assert.ok(launch, 'the individual queue is offered for unmatched credits');
+  launch.props.onPress();
+  await tick();
+  const pushed = ctx.state.routerCalls.filter(call => call.push && !isResultPush(call)).map(call => call.push);
+  assert.equal(pushed.length, 1);
+  assert.deepEqual(Object.keys(pushed[0].params), ['bancamigaIndividual']);
+
+  const sessions = ctx.harness.load('utils/bancamigaIndividualSession.ts');
+  const session = sessions.getBancamigaIndividualSession(pushed[0].params.bancamigaIndividual);
+  assert.deepEqual(JSON.parse(JSON.stringify(session.rows.map(item => item.line))), [4],
+    'only the unmatched credit enters the queue; the matched row stays linkable but does not enter');
+  assert.equal(ctx.state.confirmCalls.length, 0, 'skipping the matched row never posts for it');
 });
 
 test('without an eligible row the preview explains the state instead of opening the form', async () => {
