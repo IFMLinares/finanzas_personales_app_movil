@@ -29,8 +29,20 @@ export function useVehicleFinanceResources(parent: number, enabled: boolean): Fi
   const initialized = useRef(false);
   const expensesLoaded = useRef(false);
   const seen = useRef(new Set<string>());
+  const pendingExpense = useRef<ExpenseOption | null>(null);
 
-  const publish = useCallback((value: FinanceResources) => { setResources(value); }, []);
+  const publish = useCallback((value: FinanceResources) => {
+    setResources(previous => {
+      // If there's a pending expense that can now be linked, merge it
+      const pending = pendingExpense.current;
+      if (pending && !value.expenses?.some(e => e.id === pending.id)) {
+        if (linkableExpense(pending, value)) {
+          return { ...value, expenses: [...(value.expenses || []), pending] };
+        }
+      }
+      return value;
+    });
+  }, []);
 
   const refresh = useCallback(() => {
     gate.cancel();
@@ -166,6 +178,7 @@ export function useVehicleFinanceResources(parent: number, enabled: boolean): Fi
   }, [gate]));
 
   const includeExpense = useCallback((expense: ExpenseOption) => {
+    pendingExpense.current = expense;
     setResources(previous => linkableExpense(expense, previous)
       ? { ...previous, expenses: [...new Map([...(previous.expenses || []), expense].map(item => [item.id, item])).values()] }
       : previous);
