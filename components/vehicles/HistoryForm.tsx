@@ -210,9 +210,20 @@ export function HistoryForm({ parent, kind, previous, launch }: { parent: number
         return;
       }
     }
+    let editPayload: ReturnType<typeof buildEventPayload> | undefined;
+    if (isEvent && event) {
+      try {
+        editPayload = buildEventPayload(eventFields(), event);
+        setValidationError('');
+      } catch (cause) {
+        setDetailsOpen(true);
+        setValidationError(vehicleError(cause));
+        return;
+      }
+    }
     void mutation.run(async signal => {
       if (isEvent) {
-        const payload = createPayload || buildEventPayload(eventFields(), event);
+        const payload = createPayload || editPayload || buildEventPayload(eventFields(), event);
         const api = vehicleEvents(parent);
         if (event) { if (Object.keys(payload).length) await api.update(event.id, payload, signal); }
         else {
@@ -402,7 +413,11 @@ export function HistoryForm({ parent, kind, previous, launch }: { parent: number
         {isEvent && <>
           {category === 'fuel' && <>
             <Input label="Litros (opcional)" value={litersFocused || !liters ? liters : formatLitersDisplay(liters)} onChangeText={setLiters} onFocus={() => setLitersFocused(true)} onBlur={() => setLitersFocused(false)} keyboardType="decimal-pad" editable={!disabled} />
-            <Typography variant="caption">Hasta tres decimales. Se admite coma o punto decimal. Si se deja vacío, el servidor estimará los litros con el precio configurado y la tasa BCV de la fecha.</Typography>
+            <Typography variant="caption">
+              {event?.liters
+                ? 'Hasta tres decimales. Se admite coma o punto decimal. No se puede borrar un valor de litros medido; ingrese un nuevo valor o cancele la edición.'
+                : 'Hasta tres decimales. Se admite coma o punto decimal. Si se deja vacío en un registro nuevo elegible, el servidor estimará los litros con el precio configurado y la tasa BCV de la fecha.'}
+            </Typography>
             {fuelPriceConfig.loading ? (
               <Typography variant="caption">Cargando configuración de precio…</Typography>
             ) : fuelPriceConfig.error ? (

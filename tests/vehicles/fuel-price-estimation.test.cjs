@@ -77,15 +77,14 @@ test('fuel event with both odometer and liters provided validates and includes t
   assert.equal(payload.full_tank, true);
 });
 
-test('fuel event with empty liters omits from payload even when editing', () => {
+test('fuel event with empty liters omits from payload when previous had no liters', () => {
   const previous = {
     id: 1,
     vehicle: 1,
     category: 'fuel',
     date: '2025-01-15',
     odometer_km: 1000,
-    liters: '100.000',
-    liters_estimated: true,
+    liters: null,
     full_tank: null,
     description: '',
     notes: '',
@@ -104,8 +103,126 @@ test('fuel event with empty liters omits from payload even when editing', () => 
     },
     previous
   );
-  assert.equal('liters' in payload, false, 'empty liters should be omitted even when editing');
+  assert.equal('liters' in payload, false, 'empty liters should be omitted when previous had no liters');
   assert.equal(payload.odometer_km, null);
+});
+
+test('fuel event rejects clearing measured liters on existing record', () => {
+  const previous = {
+    id: 1,
+    vehicle: 1,
+    category: 'fuel',
+    date: '2025-01-15',
+    odometer_km: 1000,
+    liters: '50.000',
+    full_tank: true,
+    description: '',
+    notes: '',
+    workshop: '',
+  };
+  assert.throws(() => {
+    history.buildEventPayload(
+      {
+        category: 'fuel',
+        date: '2025-01-15',
+        odometer_km: '',
+        liters: '',
+        description: '',
+        notes: '',
+        workshop: '',
+        full_tank: null,
+      },
+      previous
+    );
+  }, /borrar los litros medidos/);
+});
+
+test('fuel event rejects clearing measured liters even when changing odometer', () => {
+  const previous = {
+    id: 1,
+    vehicle: 1,
+    category: 'fuel',
+    date: '2025-01-15',
+    odometer_km: 1000,
+    liters: '50.000',
+    full_tank: true,
+    description: '',
+    notes: '',
+    workshop: '',
+  };
+  assert.throws(() => {
+    history.buildEventPayload(
+      {
+        category: 'fuel',
+        date: '2025-01-15',
+        odometer_km: '2000',
+        liters: '',
+        description: '',
+        notes: '',
+        workshop: '',
+        full_tank: null,
+      },
+      previous
+    );
+  }, /borrar los litros medidos/);
+});
+
+test('fuel event allows replacing measured liters with new value', () => {
+  const previous = {
+    id: 1,
+    vehicle: 1,
+    category: 'fuel',
+    date: '2025-01-15',
+    odometer_km: 1000,
+    liters: '50.000',
+    full_tank: true,
+    description: '',
+    notes: '',
+    workshop: '',
+  };
+  const payload = history.buildEventPayload(
+    {
+      category: 'fuel',
+      date: '2025-01-15',
+      odometer_km: '',
+      liters: '60.5',
+      description: '',
+      notes: '',
+      workshop: '',
+      full_tank: null,
+    },
+    previous
+  );
+  assert.equal(payload.liters, '60.5', 'should allow replacing measured liters with new value');
+});
+
+test('fuel event omits unchanged liters from payload', () => {
+  const previous = {
+    id: 1,
+    vehicle: 1,
+    category: 'fuel',
+    date: '2025-01-15',
+    odometer_km: 1000,
+    liters: '50.000',
+    full_tank: true,
+    description: '',
+    notes: '',
+    workshop: '',
+  };
+  const payload = history.buildEventPayload(
+    {
+      category: 'fuel',
+      date: '2025-01-15',
+      odometer_km: '',
+      liters: '50.000',
+      description: '',
+      notes: '',
+      workshop: '',
+      full_tank: null,
+    },
+    previous
+  );
+  assert.equal('liters' in payload, false, 'unchanged liters should be omitted from payload');
 });
 
 test('VehicleEvent type includes liters_estimated field', () => {
