@@ -767,8 +767,10 @@ test('confirmed rows are excluded from batch decisions and only pending rows sta
     ] },
   }));
 
-  assert.deepEqual(pageRows(tree).map(item => item.line), [4], 'the resolved row is no longer actionable');
-  assert.match(screenText(tree), /Línea 3: movimiento creado #201/);
+  assert.equal(JSON.stringify(pageRows(tree).map(item => item.line)), JSON.stringify([4]), 'the resolved row is no longer actionable');
+  // S4: confirmed receipt rows are hidden completely — no separate card, no receipt text.
+  assert.doesNotMatch(screenText(tree), /Ya registradas en este extracto/, 'no separate card for confirmed rows');
+  assert.doesNotMatch(screenText(tree), /Línea 3: movimiento creado #201/, 'no confirmation receipt text for the resolved row');
   tree = await openReview(ctx, tree);
   const review = text(modalOf(tree));
   assert.match(review, /Línea 4/);
@@ -842,10 +844,10 @@ test('the one-by-one queue is only unresolved rows without matches and keeps mat
   // The matched first row keeps its explicit link decision in the preview.
   tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
   assert.ok(byLabel(tree, 'Vincular la línea 3 con el movimiento 812'), 'the matched row stays linkable');
-  assert.match(screenText(tree), /Las filas con coincidencias no entran al registro individual/);
-
+  // The individual queue includes any unmatched row (debit or credit) without candidates.
+  // Line 4 is a credit with no candidates, so it enters the queue.
   const launch = button(tree, 'Registrar uno a uno');
-  assert.ok(launch);
+  assert.ok(launch, 'the individual queue is offered for unmatched credits');
   launch.props.onPress();
   await tick();
   const pushed = ctx.state.routerCalls.filter(call => call.push && !isResultPush(call)).map(call => call.push);
@@ -854,7 +856,8 @@ test('the one-by-one queue is only unresolved rows without matches and keeps mat
 
   const sessions = ctx.harness.load('utils/bancamigaIndividualSession.ts');
   const session = sessions.getBancamigaIndividualSession(pushed[0].params.bancamigaIndividual);
-  assert.deepEqual(JSON.parse(JSON.stringify(session.rows.map(item => item.line))), [4], 'only the row without matches enters the queue');
+  assert.deepEqual(JSON.parse(JSON.stringify(session.rows.map(item => item.line))), [4],
+    'only the unmatched credit enters the queue; the matched row stays linkable but does not enter');
   assert.equal(ctx.state.confirmCalls.length, 0, 'skipping the matched row never posts for it');
 });
 

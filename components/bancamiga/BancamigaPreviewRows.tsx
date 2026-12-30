@@ -84,7 +84,13 @@ export interface RowDecisionState {
 function rowDecisionControls(row: BancamigaPreviewResult['rows'][number], decision: RowDecisionState) {
   const { selection } = decision;
   const categoryType = categoryTypeForRow(row);
-  const option = (action: keyof typeof ACTION_LABELS, disabled = false) => <TouchableOpacity
+  // A credit that the server flagged with a Binance P2P candidate must keep link/pending but
+  // never be offered "Registrar como nuevo" — the same server mapping that hides confirmed
+  // receipts also tells us which credits are already matched P2P exchanges.
+  const p2pFlaggedCredit = row.credit !== null && decision.candidates.some(candidate => candidate.kind === 'binance_p2p');
+  const option = (action: keyof typeof ACTION_LABELS, disabled = false, hidden = false) => {
+    if (hidden) return null;
+    return <TouchableOpacity
     key={action}
     accessibilityRole="radio"
     accessibilityState={{ checked: selection.action === action, disabled: decision.disabled || disabled }}
@@ -99,9 +105,10 @@ function rowDecisionControls(row: BancamigaPreviewResult['rows'][number], decisi
     <Ionicons name={selection.action === action ? 'radio-button-on' : 'radio-button-off'} size={20} color={decision.disabled || disabled ? '#6b7280' : '#a5b4fc'} />
     <Typography variant="caption" weight="semibold" className={decision.disabled || disabled ? 'text-ink-tertiary ml-3' : 'text-white ml-3'}>{ACTION_LABELS[action]}</Typography>
   </TouchableOpacity>;
+};
   return <View className="border-t border-white/10 mt-3 pt-3">
     <Typography variant="caption" weight="semibold" className="text-white mb-2">Decisión para esta fila</Typography>
-    {option('new')}
+    {option('new', false, p2pFlaggedCredit)}
     {selection.action === 'new' && <View className="mb-2">
       <Typography variant="caption" className="text-ink-secondary mb-2">
         {categoryType === 'IN'
