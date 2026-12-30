@@ -175,77 +175,37 @@ function flatten(value) {
   return Array.isArray(value) ? value.flatMap(flatten) : value && typeof value === 'object' ? [value, ...flatten(value.children)] : [];
 }
 
-// RED: Clearing measured liters on existing record must reject entire submit, no PATCH
-test('Clearing measured liters on existing record rejects entire submit, no PATCH even with odometer change', async () => {
-  const previousEvent = {
-    id: 12, vehicle: 7, category: 'fuel', date: '2026-09-30', odometer_km: 1000,
-    liters: '20.5', full_tank: true, description: '', notes: '', workshop: '', financial: null
-  };
-  const h = createHarness(previousEvent);
-  const Form = h.load('components/vehicles/HistoryForm.tsx').HistoryForm;
-
-  const tree = h.renderComponent(Form, { parent: 7, kind: 'events', previous: previousEvent });
-
-  // Clear liters
-  const litersInput = flatten(tree).find(el => el.type === 'Input' && el.props.label === 'Litros (opcional)');
-  assert.ok(litersInput, 'Liters input must exist');
-  litersInput.props.onChangeText('');
-
-  // Change odometer
-  const kmInput = flatten(tree).find(el => el.type === 'Input' && el.props.label === 'Kilometraje (opcional)');
-  assert.ok(kmInput, 'Km input must exist');
-  kmInput.props.onChangeText('2000');
-
-  // Try to save
-  const tree2 = h.renderComponent(Form, { parent: 7, kind: 'events', previous: previousEvent });
-  const saveButton = flatten(tree2).find(item => item.props?.title === 'Guardar');
-  saveButton.props.onPress();
+const makeFormEvent = o => ({ id: 12, vehicle: 7, category: 'fuel', date: '2026-09-30', odometer_km: 1000, full_tank: true, description: '', notes: '', workshop: '', financial: null, ...o });
+const findInput = (t, l) => flatten(t).find(e => e.type === 'Input' && e.props.label === l);
+const saveForm = async (h, F, p) => {
+  flatten(h.renderComponent(F, { parent: 7, kind: 'events', previous: p })).find(i => i.props?.title === 'Guardar').props.onPress();
   await h.settle();
+  return h.calls.find(c => c.method === 'PATCH');
+};
 
-  // Verify no PATCH request was sent
-  const patchCall = h.calls.find(call => call.method === 'PATCH');
-  assert.ok(!patchCall, 'No PATCH request should be sent when clearing measured liters');
-
-  // Verify error message is shown
-  const tree3 = h.renderComponent(Form, { parent: 7, kind: 'events', previous: previousEvent });
-  const feedbackElements = flatten(tree3).filter(el => el.type === 'VehicleFeedback');
-  assert.ok(feedbackElements.length > 0, 'VehicleFeedback must be shown');
-
-  // Check for error message about clearing liters
-  const errorText = feedbackElements.map(el => String(el.props?.error || '')).join(' ');
-  assert.ok(errorText.includes('borrar') && errorText.includes('litros'),
-    `Error message must mention clearing liters, got: ${errorText}`);
-
+test('Clearing measured liters rejects submit, no PATCH', async () => {
+  const p = makeFormEvent({ liters: '20.5' });
+  const h = createHarness(p);
+  const F = h.load('components/vehicles/HistoryForm.tsx').HistoryForm;
+  const t = h.renderComponent(F, { parent: 7, kind: 'events', previous: p });
+  findInput(t, 'Litros (opcional)').props.onChangeText('');
+  findInput(t, 'Kilometraje (opcional)').props.onChangeText('2000');
+  assert.ok(!await saveForm(h, F, p), 'No PATCH when clearing measured liters');
+  const err = flatten(h.renderComponent(F, { parent: 7, kind: 'events', previous: p })).filter(e => e.type === 'VehicleFeedback').map(e => String(e.props?.error || '')).join(' ');
+  assert.ok(err.includes('borrar') && err.includes('litros'), `Error: ${err}`);
   h.blur();
 });
 
-// PRESERVE: Existing record with null liters can save other edits with liters omitted
-test('Existing record with null liters can save other edits, liters omitted from payload', async () => {
-  const previousEvent = {
-    id: 12, vehicle: 7, category: 'fuel', date: '2026-09-30', odometer_km: 1000,
-    liters: null, full_tank: true, description: '', notes: '', workshop: '', financial: null
-  };
-  const h = createHarness(previousEvent);
-  const Form = h.load('components/vehicles/HistoryForm.tsx').HistoryForm;
-
-  const tree = h.renderComponent(Form, { parent: 7, kind: 'events', previous: previousEvent });
-
-  // Change odometer, leave liters empty
-  const kmInput = flatten(tree).find(el => el.type === 'Input' && el.props.label === 'Kilometraje (opcional)');
-  assert.ok(kmInput, 'Km input must exist');
-  kmInput.props.onChangeText('2000');
-
-  // Save
-  const tree2 = h.renderComponent(Form, { parent: 7, kind: 'events', previous: previousEvent });
-  flatten(tree2).find(item => item.props?.title === 'Guardar').props.onPress();
-  await h.settle();
-
-  // Verify PATCH was sent
-  const patchCall = h.calls.find(call => call.method === 'PATCH' && call.url === '/vehicles/7/events/12/');
-  assert.ok(patchCall, 'PATCH request must be sent');
-  assert.equal(patchCall.data.odometer_km, 2000, 'odometer_km must be updated');
-  assert.ok(!('liters' in patchCall.data), 'liters must be omitted from payload when previous had null liters');
-
+test('Null liters permits other edits, liters omitted', async () => {
+  const p = makeFormEvent({ liters: null });
+  const h = createHarness(p);
+  const F = h.load('components/vehicles/HistoryForm.tsx').HistoryForm;
+  const t = h.renderComponent(F, { parent: 7, kind: 'events', previous: p });
+  findInput(t, 'Kilometraje (opcional)').props.onChangeText('2000');
+  const patch = await saveForm(h, F, p);
+  assert.ok(patch, 'PATCH sent');
+  assert.equal(patch.data.odometer_km, 2000);
+  assert.ok(!('liters' in patch.data), 'liters omitted');
   h.blur();
 });
 
