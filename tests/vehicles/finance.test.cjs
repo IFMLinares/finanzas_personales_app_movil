@@ -313,7 +313,11 @@ function node(tree, predicate) {
   assert.ok(found, 'Expected element must exist');
   return found;
 }
-const button = (tree, title) => node(tree, element => element.props.title === title || element.props.accessibilityLabel === title);
+const button = (tree, title) => node(tree, element => {
+  const t = element.props.title || element.props.accessibilityLabel || '';
+  if (title instanceof RegExp) return title.test(t);
+  return t === title;
+});
 async function createForm(h) {
   const Form = h.load('components/vehicles/HistoryForm.tsx').HistoryForm;
   const props = { parent: 7, kind: 'events' };
@@ -324,7 +328,12 @@ function choose(tree, title) {
   button(tree, title).props.onPress();
 }
 function selectModal(tree, title, id) {
-  node(tree, element => element.type === 'SelectModal' && element.props.title === title).props.onSelect({ id, label: String(id) });
+  node(tree, element => {
+    if (element.type !== 'SelectModal') return false;
+    const t = element.props.title || '';
+    if (title instanceof RegExp) return title.test(t);
+    return t === title;
+  }).props.onSelect({ id, label: String(id) });
 }
 function selectCalendarDate(tree, year, month, day) {
   const calendar = node(tree, element => element.type?.name === 'CalendarInput');
@@ -342,9 +351,9 @@ function enterValidEventData(form, category = 'maintenance') {
   }
   if (category === 'fuel') {
     tree = form.render(); node(tree, element => element.props.label?.startsWith('Kilometraje')).props.onChangeText('123');
-    tree = form.render(); node(tree, element => element.props.label === 'Litros *').props.onChangeText('5,125');
-    tree = form.render(); choose(tree, 'Tanque lleno: Sin especificar');
-    tree = form.render(); selectModal(tree, 'Tanque lleno', 'false');
+    tree = form.render(); node(tree, element => element.props.label === 'Litros (opcional)').props.onChangeText('5,125');
+    tree = form.render(); choose(tree, /Tanque\s+lleno:/);
+    tree = form.render(); selectModal(tree, /Tanque\s+lleno/, 'false');
   }
 }
 function advanceToExpense(form) {
@@ -352,13 +361,15 @@ function advanceToExpense(form) {
   button(tree, 'Siguiente').props.onPress();
   return form.render();
 }
+// Fuel records read the shared price per liter; that read is the only request these flows may add.
+const withoutFuelPriceReads = calls => calls.filter(call => !(call.method === 'GET' && call.url === '/vehicles/fuel-price-config/'));
 test('Datos validates locally, preserves drafts and optional details, and reaches Gasto without writes', async () => {
   const h = uiHarness(), form = await createForm(h);
   let tree = form.render();
   button(tree, 'Siguiente').props.onPress();
   tree = form.render();
   assert.match(node(tree, element => element.type === 'VehicleFeedback' && element.props.error).props.error, /fecha es obligatoria/i);
-  assert.equal(h.calls.length, 0);
+  assert.deepEqual(withoutFuelPriceReads(h.calls), []);
   assert.equal(h.storage.values.size, 0);
   assert.equal(button(tree, 'Ocultar detalles opcionales').props.accessibilityState.expanded, true);
 
@@ -370,7 +381,7 @@ test('Datos validates locally, preserves drafts and optional details, and reache
   tree = form.render(); assert.equal(node(tree, element => element.props.label === 'Notas (opcional)').props.value, 'Conservar nota');
   tree = advanceToExpense(form);
   assert.match(text(tree), /2\. Gasto/);
-  assert.equal(h.calls.length, 0);
+  assert.deepEqual(withoutFuelPriceReads(h.calls), []);
   assert.equal(h.storage.values.size, 0);
   const fields = node(tree, element => element.type?.name === 'FinancialFields');
   assert.equal(fields.props.draft.mode, 'no_cost');
@@ -378,8 +389,8 @@ test('Datos validates locally, preserves drafts and optional details, and reache
   form.controller.resources = { ...resources, expenses: [expense] };
   tree = form.render(); button(tree, 'Atrás').props.onPress(); tree = form.render();
   assert.equal(node(tree, element => element.props.label === 'Notas (opcional)').props.value, 'Conservar nota');
-  assert.equal(node(tree, element => element.props.label === 'Litros *').props.value, '5,125');
-  assert.match(button(tree, 'Tanque lleno: No').props.title, /No/);
+  assert.equal(node(tree, element => element.props.label === 'Litros (opcional)').props.value, '5,125');
+  assert.match(button(tree, /Tanque\s+lleno:\s+No/).props.title, /No/);
   tree = advanceToExpense(form);
   assert.equal(node(tree, element => element.type?.name === 'FinancialFields').props.draft.ves_per_usd, '40');
   h.blur();
@@ -483,7 +494,7 @@ test('actual metadata fuel switch clears fuel fields and targets keep their sing
   choose(tree, 'Tipo de registro: Combustible');
   tree = h.render(Form, props); selectModal(tree, 'Tipo de registro', 'cleaning');
   tree = h.render(Form, props); button(tree, 'Guardar').props.onPress(); await settle();
-  assert.deepEqual(h.calls[0], { method: 'PATCH', url: '/vehicles/7/events/12/', data: { category: 'cleaning', liters: null, full_tank: null } });
+  assert.deepEqual(withoutFuelPriceReads(h.calls)[0], { method: 'PATCH', url: '/vehicles/7/events/12/', data: { category: 'cleaning', liters: null, full_tank: null } });
   h.blur();
 
   const targetHarness = uiHarness();

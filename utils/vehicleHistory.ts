@@ -27,6 +27,7 @@ export interface VehicleEvent {
   notes: string;
   workshop: string;
   liters: string | null;
+  liters_estimated?: boolean;
   full_tank: boolean | null;
   financial?: FinancialSnapshot;
 }
@@ -136,16 +137,21 @@ export function buildEventPayload(input: Record<string, unknown>, previous?: Veh
   }
   if (category === 'fuel') {
     if ('liters' in input) {
-      const liters = parseLiters(input.liters);
-      if (liters !== previous?.liters) payload.liters = liters;
+      // Empty liters means omit from payload on create (backend estimates).
+      // On edit: if previous had measured liters and user cleared, reject.
+      // Estimated liters can be omitted to preserve the estimate.
+      if (typeof input.liters === 'string' && input.liters !== '') {
+        const liters = parseLiters(input.liters);
+        if (liters !== previous?.liters) payload.liters = liters;
+      } else if (input.liters === '' && previous?.liters && !previous.liters_estimated) {
+        throw new VehicleValidationError('No se puede borrar los litros medidos de un registro existente. Ingrese un nuevo valor o cancele la edición.');
+      }
     }
     if ('full_tank' in input) {
       const full = input.full_tank;
       if (full !== null && typeof full !== 'boolean') throw new VehicleValidationError('Seleccione lleno, parcial o sin especificar.');
       if (full !== previous?.full_tank) payload.full_tank = full;
     }
-    const merged = { ...previous, ...payload };
-    if (merged.odometer_km == null || merged.liters == null) throw new VehicleValidationError('El combustible requiere kilometraje y litros.');
   } else if (previous?.category === 'fuel') {
     payload.liters = null;
     payload.full_tank = null;

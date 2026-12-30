@@ -2,6 +2,34 @@ import { Transport, vehiclePagePath } from './vehicleApi';
 import { parseVehicleId, VehicleValidationError } from '../utils/vehicleProfiles';
 import { EventPayload, MaintenanceTarget, TargetPayload, VehicleEvent, VehicleHistoryFilters, vehicleHistoryFilters } from '../utils/vehicleHistory';
 
+export interface FuelPriceConfig {
+  id: number;
+  price_usd_per_liter: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export function createFuelPriceApi(transport: Transport) {
+  const path = '/vehicles/fuel-price-config/';
+  const request = async <R>(method: string, url: string, signal?: AbortSignal, data?: object): Promise<R> =>
+    (await transport.request<R>({ method, url, data, signal })).data;
+
+  return {
+    async get(signal?: AbortSignal): Promise<FuelPriceConfig | null> {
+      try {
+        return await request<FuelPriceConfig>('GET', path, signal);
+      } catch (error) {
+        const status = (error as { response?: { status?: number } })?.response?.status;
+        if (status === 404) return null;
+        throw error;
+      }
+    },
+    async upsert(price_usd_per_liter: string, signal?: AbortSignal): Promise<FuelPriceConfig> {
+      return request<FuelPriceConfig>('PUT', path, signal, { price_usd_per_liter });
+    },
+  };
+}
+
 export type HistoryKind = 'events' | 'maintenance-targets';
 export interface HistoryPage<T> { count: number; next: string | null; previous: string | null; results: T[] }
 export interface HistoryListRequest { filters: VehicleHistoryFilters; link?: string }
