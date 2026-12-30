@@ -12,7 +12,7 @@ import { VehicleFeedback } from './VehicleScreen';
 import { useVehicleRequest } from '@/hooks/useVehicleRequest';
 import { parsePurchaseDate, parseVehicleId, vehicleError } from '@/utils/vehicleProfiles';
 import { buildEventPayload, buildTargetPayload, EventCategory, eventLabels, financialNote, MaintenanceTarget, VehicleEvent } from '@/utils/vehicleHistory';
-import { vehicleEvents, vehicleTargets } from '@/services/vehicleService';
+import { vehicleEvents, vehicleTargets, fuelPriceService } from '@/services/vehicleService';
 import { HistoryKind } from '@/services/vehicleHistoryApi';
 import { FinancialFields } from './FinancialFields';
 import { buildFinancial, ExpenseOption, FinancialDraft, formatMoneyAmount, linkableExpense } from '@/utils/vehicleFinance';
@@ -24,6 +24,20 @@ import { ExpenseConfirmationButton } from '@/components/finance/ExpenseCreationS
 import { GlassCard } from '@/components/ui/GlassCard';
 import { beginVehicleExpenseReturn, discardVehicleExpenseReturn, takeVehicleExpenseReturn } from '@/utils/vehicleExpenseReturn';
 import { ExpenseLinkLaunch, pendingMatchesLinkIntent } from '@/utils/vehicleExpenseLinkEntry';
+
+// Format liters for display: at least 2 decimals with comma separator, preserve extra decimals, no rounding
+function formatLitersDisplay(raw: string): string {
+  if (!raw) return raw;
+  // Normalize: replace comma with dot for splitting
+  const normalized = raw.replace(',', '.');
+  const parts = normalized.split('.');
+  if (parts.length === 1) {
+    return `${parts[0]},00`;
+  }
+  const [whole, fraction] = parts;
+  const padded = fraction.padEnd(2, '0');
+  return `${whole},${padded}`;
+}
 
 function CalendarInput({ value, onChange, optional, disabled }: { value: string; onChange: (value: string) => void; optional?: boolean; disabled: boolean }) {
   const [visible, setVisible] = useState(false);
@@ -116,7 +130,11 @@ export function HistoryForm({ parent, kind, previous, launch }: { parent: number
   const [notes, setNotes] = useState(event?.notes || '');
   const [workshop, setWorkshop] = useState(event?.workshop || '');
   const [liters, setLiters] = useState(event?.liters || '');
+  const [litersFocused, setLitersFocused] = useState(false);
   const [full, setFull] = useState<boolean | null>(event?.full_tank ?? null);
+  const [fuelPriceConfig, setFuelPriceConfig] = useState<{ price: string | null; loading: boolean; error: string | null }>({ price: null, loading: true, error: null });
+  const [fuelPriceEdit, setFuelPriceEdit] = useState('');
+  const [fuelPriceOpen, setFuelPriceOpen] = useState(false);
   const [step, setStep] = useState<'data' | 'expense'>('data');
   const [detailsOpen, setDetailsOpen] = useState(Boolean(event && (event.description || event.workshop || event.notes)));
   const [categoryPicker, setCategoryPicker] = useState(false);
@@ -239,6 +257,35 @@ export function HistoryForm({ parent, kind, previous, launch }: { parent: number
     const token = returnToken.current;
     if (token && userId) discardVehicleExpenseReturn(token, userId, parent);
   }, [parent, userId]);
+
+  const needsFuelPrice = isEvent && category === 'fuel';
+  useEffect(() => {
+    if (!needsFuelPrice) return;
+    let cancelled = false;
+    setFuelPriceConfig({ price: null, loading: true, error: null });
+    fuelPriceService.get()
+      .then(config => {
+        if (!cancelled) {
+          if (config) {
+            setFuelPriceConfig({ price: config.price_usd_per_liter, loading: false, error: null });
+            setFuelPriceEdit(config.price_usd_per_liter);
+          } else {
+            setFuelPriceConfig({ price: null, loading: false, error: null });
+          }
+        }
+      })
+      .catch(err => {
+        if (!cancelled) {
+          const status = (err as { response?: { status?: number } })?.response?.status;
+          if (status === 404) {
+            setFuelPriceConfig({ price: null, loading: false, error: null });
+          } else {
+            setFuelPriceConfig({ price: null, loading: false, error: vehicleError(err) });
+          }
+        }
+      });
+    return () => { cancelled = true; };
+  }, [needsFuelPrice]);
   const applyReturnedExpense = useCallback(async (expense: ExpenseOption) => {
     const generation = returnGeneration.current;
     const scopedUser = userId;
@@ -278,8 +325,26 @@ export function HistoryForm({ parent, kind, previous, launch }: { parent: number
     returnToken.current = token;
     router.push({ pathname: '/transaction/new', params: { type: 'EX', vehicleExpenseReturn: token } } as any);
   };
+
+  const saveFuelPrice = async () => {
+    const price = fuelPriceEdit.trim().replace(',', '.');
+    if (!price || !/^\d+(\.\d+)?$/.test(price) || parseFloat(price) <= 0) {
+      setFuelPriceConfig(prev => ({ ...prev, error: 'Ingrese un precio válido mayor a cero.' }));
+      return;
+    }
+    setFuelPriceConfig(prev => ({ ...prev, loading: true, error: null }));
+    try {
+      const config = await fuelPriceService.upsert(price);
+      setFuelPriceConfig({ price: config.price_usd_per_liter, loading: false, error: null });
+      setFuelPriceEdit(config.price_usd_per_liter);
+      setFuelPriceOpen(false);
+    } catch (err) {
+      setFuelPriceConfig(prev => ({ ...prev, loading: false, error: vehicleError(err) }));
+    }
+  };
   const showingData = !creatingEvent || step === 'data';
-  const tankLabel = full === null ? 'Sin especificar' : full ? 'Sí' : 'No';
+  const tankValue = full === null ? 'Sin especificar' : full ? 'Sí' : 'No';
+  const tankLabel = full === null ? 'Sin\u00a0especificar' : full ? 'Sí' : 'No';
   return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <View className="gap-3">
     <VehicleFeedback error={mutation.error} />
@@ -331,14 +396,60 @@ export function HistoryForm({ parent, kind, previous, launch }: { parent: number
         </> : <Input label="Nombre *" value={name} onChangeText={setName} maxLength={100} editable={!disabled} />}
         <CalendarInput value={date} onChange={setDate} optional={!isEvent} disabled={disabled || linkOnly} />
         {(!isEvent || category === 'fuel') && <>
-          <Input label={isEvent ? 'Kilometraje *' : 'Kilometraje objetivo (opcional)'} value={km} onChangeText={setKm} keyboardType="number-pad" editable={!disabled} />
+          <Input label={isEvent ? 'Kilometraje (opcional)' : 'Kilometraje objetivo (opcional)'} value={km} onChangeText={setKm} keyboardType="number-pad" editable={!disabled} />
           <Typography variant="caption">{isEvent ? 'Este kilometraje se guarda solo en el historial; no cambia el kilometraje del perfil.' : 'Indique fecha o kilometraje, o ambos. El estado se calcula con el kilometraje manual del perfil y la fecha local del servidor.'}</Typography>
         </>}
         {isEvent && <>
           {category === 'fuel' && <>
-            <Input label="Litros *" value={liters} onChangeText={setLiters} keyboardType="decimal-pad" editable={!disabled} />
-            <Typography variant="caption">Hasta tres decimales. Se admite coma o punto decimal.</Typography>
-            <Button title={`Tanque lleno: ${tankLabel}`} variant="outline" disabled={disabled} onPress={() => setTankPicker(true)} accessibilityLabel="Seleccionar estado de tanque lleno" />
+            <Input label="Litros (opcional)" value={litersFocused || !liters ? liters : formatLitersDisplay(liters)} onChangeText={setLiters} onFocus={() => setLitersFocused(true)} onBlur={() => setLitersFocused(false)} keyboardType="decimal-pad" editable={!disabled} />
+            <Typography variant="caption">Hasta tres decimales. Se admite coma o punto decimal. Si se deja vacío, el servidor estimará los litros con el precio configurado y la tasa BCV de la fecha.</Typography>
+            {fuelPriceConfig.loading ? (
+              <Typography variant="caption">Cargando configuración de precio…</Typography>
+            ) : fuelPriceConfig.error ? (
+              <Typography variant="caption" className="text-rose-400">{fuelPriceConfig.error}</Typography>
+            ) : !fuelPriceOpen ? (
+              <View className="gap-2">
+                <Typography variant="caption">
+                  {fuelPriceConfig.price
+                    ? `Precio configurado: USD ${fuelPriceConfig.price} por litro`
+                    : 'No hay precio de combustible configurado. Configure uno para habilitar la estimación automática de litros.'}
+                </Typography>
+                <Button
+                  title={fuelPriceConfig.price ? 'Editar precio de combustible' : 'Configurar precio de combustible'}
+                  variant="outline"
+                  disabled={disabled}
+                  onPress={() => setFuelPriceOpen(true)}
+                />
+              </View>
+            ) : (
+              <View className="gap-2">
+                <Input
+                  label="Precio USD por litro"
+                  value={fuelPriceEdit}
+                  onChangeText={setFuelPriceEdit}
+                  keyboardType="decimal-pad"
+                  editable={!disabled && !fuelPriceConfig.loading}
+                  placeholder="0.50"
+                />
+                <View className="flex-row gap-2">
+                  <Button
+                    title="Guardar"
+                    disabled={disabled || fuelPriceConfig.loading}
+                    onPress={saveFuelPrice}
+                  />
+                  <Button
+                    title="Cancelar"
+                    variant="outline"
+                    disabled={fuelPriceConfig.loading}
+                    onPress={() => {
+                      setFuelPriceOpen(false);
+                      setFuelPriceEdit(fuelPriceConfig.price || '');
+                    }}
+                  />
+                </View>
+              </View>
+            )}
+            <Button title={`Tanque\u00a0lleno:\u00a0${tankLabel}`} variant="outline" disabled={disabled} onPress={() => setTankPicker(true)} accessibilityLabel={`Tanque lleno: ${tankValue}`} />
             <SelectModal isVisible={tankPicker && !disabled} title="Tanque lleno" options={[{ id: 'unspecified', label: 'Sin especificar' }, { id: 'true', label: 'Sí' }, { id: 'false', label: 'No' }]} selectedValue={full === null ? 'unspecified' : String(full)} onClose={() => setTankPicker(false)} onSelect={option => {
               if (!disabled) setFull(option.id === 'unspecified' ? null : option.id === 'true');
               setTankPicker(false);

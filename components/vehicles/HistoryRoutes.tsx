@@ -49,10 +49,16 @@ function RecordContent({ item }: { item: RecordItem }) {
       <Typography weight="bold">{eventLabels[item.category]}</Typography>
       <Typography>Fecha: {item.date}</Typography>
       <Typography>Kilometraje: {item.odometer_km === null ? 'Sin registrar' : `${item.odometer_km} km`}</Typography>
-      {!!item.description && <Typography>{item.description}</Typography>}
-      {!!item.workshop && <Typography>Taller: {item.workshop}</Typography>}
-      {!!item.notes && <Typography>Notas: {item.notes}</Typography>}
-      {item.category === 'fuel' && <Typography>{formatLiters(item.liters)} litros · Tanque lleno: {item.full_tank === null ? 'Sin especificar' : item.full_tank ? 'Sí' : 'No'}</Typography>}
+      {item.category === 'fuel' && <>
+        {item.liters_estimated ? (
+          <Typography>Litros estimados: {formatLiters(item.liters)} L</Typography>
+        ) : item.liters ? (
+          <Typography>Litros: {formatLiters(item.liters)} L</Typography>
+        ) : (
+          <Typography>Litros no registrados</Typography>
+        )}
+        {item.full_tank !== null && <Typography>{'Tanque\u00a0lleno:\u00a0'}{item.full_tank ? 'Sí' : 'No'}</Typography>}
+      </>}
       {paidAmount && isValidCurrency && (
         <>
           <Typography>Pago: {formatMoneyAmount(paidAmount, paidCurrency)}</Typography>
@@ -61,6 +67,9 @@ function RecordContent({ item }: { item: RecordItem }) {
           )}
         </>
       )}
+      {!!item.description && <Typography>{item.description}</Typography>}
+      {!!item.workshop && <Typography>Taller: {item.workshop}</Typography>}
+      {!!item.notes && <Typography>Notas: {item.notes}</Typography>}
       {liveTransactionId && (
         <Button
           title="Gasto registrado"
@@ -220,29 +229,34 @@ function EventHistoryList({ parent }: { parent: number }) {
     : selecting === 'account'
       ? [{ id: 'all', label: 'Todas' }, ...accounts.map(item => ({ id: item.id, label: item.name }))]
       : [{ id: 'all', label: 'Todas' }, ...categories.map(item => ({ id: item.id, label: item.name }))];
+  const appliedAccount = applied.current.account;
+  const appliedCategory = applied.current.finance_category;
   const appliedSummary = [
-    applied.current.search && `Texto: ${applied.current.search}`,
     applied.current.start_date && `${applied.current.start_date} — ${applied.current.end_date}`,
     applied.current.event_category && eventLabels[applied.current.event_category],
     page?.selectedTypesLabel,
     applied.current.expense_link === 'linked' && 'Con gasto vinculado',
     applied.current.expense_link === 'unlinked' && 'Sin gasto vinculado',
-    applied.current.account && `Cuenta #${applied.current.account}`,
-    applied.current.finance_category && `Categoría #${applied.current.finance_category}`,
+    appliedAccount && `Cuenta: ${accounts.find(item => Number(item.id) === appliedAccount)?.name || `#${appliedAccount}`}`,
+    appliedCategory && `Categoría: ${categories.find(item => Number(item.id) === appliedCategory)?.name || `#${appliedCategory}`}`,
   ].filter(Boolean).join(' · ');
 
   const applyVisible = (value: VehicleHistoryFilters) => {
     setDraft(value);
     if (!filtersOpen) {
-      try { load(vehicleHistoryFilters(value), undefined, 1, true); }
-      catch (cause) { setDraftError(cause instanceof Error ? cause.message : 'Revise los filtros.'); }
+      try {
+        const filters = vehicleHistoryFilters(value);
+        setDraftError('');
+        load(filters, undefined, 1, true);
+      } catch (cause) { setDraftError(cause instanceof Error ? cause.message : 'Revise los filtros.'); }
     }
   };
   return <VehicleScreen title="Historial" refreshControl={<RefreshControl refreshing={loading && !!page} onRefresh={refresh} />} action={!inaccessible && <FAB onPress={() => router.push({ pathname: '/vehicles/[id]/history/create', params: { id: parent } })} />}>
       <View className="flex-row items-center bg-white/5 border border-white/10 px-4 h-12 rounded-2xl">
         <Ionicons name="search" size={18} color="#64748b" />
-        <TextInput accessibilityLabel="Buscar en el historial" placeholder="Buscar por descripción, notas o taller" placeholderTextColor="#4b5563" className="flex-1 ml-3 text-white" value={draft.search || ''} onChangeText={search => applyVisible({ ...draft, search: search || undefined })} />
+        <TextInput accessibilityLabel="Buscar en el historial" placeholder="Buscar por descripción, notas o taller" placeholderTextColor="#4b5563" className="flex-1 ml-3 text-white" value={draft.search || ''} onChangeText={search => applyVisible({ ...draft, search: (filtersOpen ? search : search.trim()) ? search : undefined })} />
       </View>
+      {!filtersOpen && !!draftError && <Typography accessibilityRole="alert" className="text-rose-400">{draftError}</Typography>}
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Seleccionar rango de fechas" onPress={() => setDateOpen(true)} className="flex-row items-center bg-white/5 border border-white/10 px-4 py-3 rounded-2xl">
         <View className="w-10 h-10 bg-brand-500/10 rounded-xl items-center justify-center mr-3"><Ionicons name="calendar-outline" size={20} color="#465fff" /></View>
         <View className="flex-1"><Typography variant="caption" className="text-gray-500">Rango de fechas</Typography><Typography weight="semibold">{draft.start_date ? `${draft.start_date} — ${draft.end_date || 'Seleccione fin'}` : 'Todas las fechas'}</Typography></View>

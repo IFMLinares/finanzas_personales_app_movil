@@ -27,6 +27,7 @@ export interface VehicleEvent {
   notes: string;
   workshop: string;
   liters: string | null;
+  liters_estimated?: boolean;
   full_tank: boolean | null;
   financial?: FinancialSnapshot;
 }
@@ -136,16 +137,17 @@ export function buildEventPayload(input: Record<string, unknown>, previous?: Veh
   }
   if (category === 'fuel') {
     if ('liters' in input) {
-      const liters = parseLiters(input.liters);
-      if (liters !== previous?.liters) payload.liters = liters;
+      // Empty liters means omit from payload (backend estimates on create; no-op on edit).
+      if (typeof input.liters === 'string' && input.liters !== '') {
+        const liters = parseLiters(input.liters);
+        if (liters !== previous?.liters) payload.liters = liters;
+      }
     }
     if ('full_tank' in input) {
       const full = input.full_tank;
       if (full !== null && typeof full !== 'boolean') throw new VehicleValidationError('Seleccione lleno, parcial o sin especificar.');
       if (full !== previous?.full_tank) payload.full_tank = full;
     }
-    const merged = { ...previous, ...payload };
-    if (merged.odometer_km == null || merged.liters == null) throw new VehicleValidationError('El combustible requiere kilometraje y litros.');
   } else if (previous?.category === 'fuel') {
     payload.liters = null;
     payload.full_tank = null;
