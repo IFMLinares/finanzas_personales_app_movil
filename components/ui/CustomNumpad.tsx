@@ -9,6 +9,7 @@ interface CustomNumpadProps {
   onConfirm?: () => void;
   confirmColor?: string;
   confirmLabel?: string;
+  compact?: boolean;
 }
 
 export const CustomNumpad: React.FC<CustomNumpadProps> = ({ 
@@ -17,7 +18,8 @@ export const CustomNumpad: React.FC<CustomNumpadProps> = ({
   onClear, 
   onConfirm,
   confirmColor = '#12b76a',
-  confirmLabel
+  confirmLabel,
+  compact = false
 }) => {
   const numpadKeys = [
     ['1', '2', '3'],
@@ -81,17 +83,19 @@ export const CustomNumpad: React.FC<CustomNumpadProps> = ({
         ))}
       </View>
 
-      {/* Actions Column (1 column wide - Shared 50/50 vertically) */}
-      <View className="flex-1 gap-y-2">
-        {/* Clear Button (Top Half) */}
-        <ActionButton 
-          onPress={onClear} 
-          className="flex-1 bg-error-500/10 border-error-500/20"
-        >
-          <Ionicons name="trash-outline" size={26} color="#f04438" />
-        </ActionButton>
+      {/* Actions Column (1 column wide) */}
+      <View className={`flex-1 ${compact ? '' : 'gap-y-2'}`}>
+        {/* Clear Button (Top Half) - Hidden in compact mode */}
+        {!compact && (
+          <ActionButton
+            onPress={onClear}
+            className="flex-1 bg-error-500/10 border-error-500/20"
+          >
+            <Ionicons name="trash-outline" size={26} color="#f04438" />
+          </ActionButton>
+        )}
 
-        {/* Confirm Button (Bottom Half) */}
+        {/* Confirm Button */}
         <TouchableOpacity
           onPress={onConfirm}
           activeOpacity={0.8}

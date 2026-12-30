@@ -131,7 +131,7 @@ export default function AccountDetailScreen() {
         <View className="gap-4">
            <Button 
             title="Nuevo Movimiento" 
-            onPress={() => router.push(`/transaction/new?account_id=${id}`)}
+            onPress={() => router.push(`/transaction/new?account=${id}`)}
           />
            <Button
             title="Vista previa CSV Bancamiga"
