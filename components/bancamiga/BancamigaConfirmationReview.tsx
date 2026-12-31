@@ -20,6 +20,11 @@ export interface BancamigaConfirmationReceipt {
   transactionId: string | null;
 }
 
+export interface BancamigaConfirmationErrorLine {
+  line: number;
+  message: string;
+}
+
 interface Props {
   visible: boolean;
   items: BancamigaConfirmationItem[];
@@ -27,9 +32,11 @@ interface Props {
   busy: boolean;
   done: boolean;
   error?: string;
+  errorLines?: BancamigaConfirmationErrorLine[];
   confirmation?: BancamigaConfirmationReceipt[] | null;
   onClose: () => void;
   onConfirm: () => void;
+  onNavigateToLine?: (line: number) => void;
 }
 
 // Full-screen review with the same presentation as the Binance selection review: a full-screen
@@ -37,7 +44,7 @@ interface Props {
 // It is purely presentational: the result screen keeps the only owner of selections, the
 // single-flight request and the return to the account. Opening or closing never posts.
 export function BancamigaConfirmationReview({ visible, items, totalDelta, busy, done,
-  error = '', confirmation = null, onClose, onConfirm }: Props) {
+  error = '', errorLines = [], confirmation = null, onClose, onConfirm, onNavigateToLine }: Props) {
   const count = items.length;
   const countLabel = count === 1 ? '1 fila para confirmar' : `${count} filas para confirmar`;
   const close = () => {
@@ -80,6 +87,29 @@ export function BancamigaConfirmationReview({ visible, items, totalDelta, busy, 
           {`Cambio total en la cuenta: ${totalDelta}`}
         </Typography>
         {error !== '' && <Typography accessibilityRole="alert" accessibilityLiveRegion="polite" className="text-red-400 mt-3">{error}</Typography>}
+        {errorLines.length > 0 && <View className="mt-3">
+          <Typography accessibilityRole="header" weight="semibold" className="text-red-400 mb-2">
+            Filas con conflictos
+          </Typography>
+          {errorLines.map((errorLine) => (
+            <GlassCard key={errorLine.line} intensity="low" className="p-3 mb-2 border border-red-500/30">
+              <Typography weight="semibold" className="text-red-400 mb-1">
+                Línea {errorLine.line}
+              </Typography>
+              <Typography className="text-ink-secondary mb-2">
+                {errorLine.message}
+              </Typography>
+              {onNavigateToLine && (
+                <Button
+                  title={`Ir a la línea ${errorLine.line}`}
+                  accessibilityLabel={`Ir a la línea ${errorLine.line}`}
+                  onPress={() => onNavigateToLine(errorLine.line)}
+                  variant="outline"
+                />
+              )}
+            </GlassCard>
+          ))}
+        </View>}
         {!!confirmation && <View className="mt-3">
           <Typography accessibilityLiveRegion="polite" weight="semibold" className="text-emerald-400">Confirmación registrada</Typography>
           {confirmation.map(receipt => <Typography key={receipt.line} variant="caption" className="text-ink-secondary">

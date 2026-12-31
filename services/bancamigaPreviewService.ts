@@ -23,6 +23,7 @@ const SYNTHETIC_STATEMENT = [
 const SESSION_TOKEN = /^[A-Za-z0-9_.-]+$/;
 const POSITIVE_ID = /^[1-9]\d*$/;
 const DECIMAL = /^\d+(?:\.\d+)?$/;
+const SIGNED_DECIMAL = /^-?\d+(?:\.\d+)?$/;
 const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const CANDIDATE_KINDS = new Set(['binance_p2p', 'transfer', 'income', 'expense']);
@@ -359,6 +360,10 @@ function decimal(value: unknown): string | null {
   return typeof value === 'string' && value.length <= 64 && DECIMAL.test(value) ? value : null;
 }
 
+function signedDecimal(value: unknown): string | null {
+  return typeof value === 'string' && value.length <= 64 && SIGNED_DECIMAL.test(value) ? value : null;
+}
+
 function parseRow(value: unknown): BancamigaPreviewRow | null {
   if (!isRecord(value)) return null;
   const line = safeInteger(value.line, 1);
@@ -367,7 +372,7 @@ function parseRow(value: unknown): BancamigaPreviewRow | null {
   const description = text(value.description, 512);
   const debit = value.debit === null ? null : decimal(value.debit);
   const credit = value.credit === null ? null : decimal(value.credit);
-  const balance = decimal(value.balance);
+  const balance = signedDecimal(value.balance);
   if (line === null || reference === null || occurredAt === null || description === null || balance === null) return null;
   if (value.debit !== null && debit === null) return null;
   if (value.credit !== null && credit === null) return null;

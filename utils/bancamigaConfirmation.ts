@@ -229,3 +229,107 @@ export function bancamigaTotalDelta(
   }
   return formatExact(total, currency, true);
 }
+
+// ---------------------------------------------------------------------------
+// Per-line error parsing and pre-review duplicate detection
+// ---------------------------------------------------------------------------
+
+/**
+ * Parse optional `lines: number[]` from a server error response.
+ * Returns validated line numbers that are in the submitted set, or null if absent/invalid.
+ * Never trusts line numbers from another account or old file.
+ */
+export function parseBancamigaErrorLines(
+  payload: unknown,
+  submittedLines: ReadonlySet<number>,
+): number[] | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const record = payload as Record<string, unknown>;
+  const lines = record.lines;
+  if (!Array.isArray(lines) || lines.length === 0) return null;
+  const valid: number[] = [];
+  for (const line of lines) {
+    if (typeof line !== 'number' || !Number.isSafeInteger(line) || line < 1) continue;
+    if (!submittedLines.has(line)) continue;
+    valid.push(line);
+  }
+  return valid.length > 0 ? valid : null;
+}
+
+/**
+ * Find lines in the current decision set that share the same reconciliation candidate
+ * AND have both selected link to that candidate.
+ * Returns a map: line → [other lines sharing a candidate with actual link conflict].
+ * Only considers lines in the submitted set with actual link selections.
+ */
+export function findPreReviewDuplicates(
+  reconciliation: readonly { line: number; candidates: readonly { id: string }[] }[] | null | undefined,
+  submittedLines: ReadonlySet<number>,
+  selections?: BancamigaSelectionMap,
+): Map<number, number[]> {
+  if (!reconciliation || reconciliation.length === 0) return new Map();
+  // If selections not provided, fall back to old behavior (for backward compatibility)
+  if (selections === undefined) {
+    const candidateToLines = new Map<string, number[]>();
+    for (const row of reconciliation) {
+      if (!submittedLines.has(row.line)) continue;
+      for (const candidate of row.candidates) {
+        const list = candidateToLines.get(candidate.id) ?? [];
+        list.push(row.line);
+        candidateToLines.set(candidate.id, list);
+      }
+    }
+    const duplicates = new Map<number, number[]>();
+    for (const list of candidateToLines.values()) {
+      if (list.length < 2) continue;
+      for (const line of list) {
+        const others = list.filter(other => other !== line);
+        const existing = duplicates.get(line) ?? [];
+        const merged = Array.from(new Set([...existing, ...others])).sort((a, b) => a - b);
+        duplicates.set(line, merged);
+      }
+    }
+    return duplicates;
+  }
+  // New behavior: only flag lines that have both selected link to the same candidate
+  const lineToSelectedCandidate = new Map<number, string>();
+  for (const [lineStr, selection] of Object.entries(selections)) {
+    if (selection?.action === 'link' && selection.transactionId) {
+      const line = Number(lineStr);
+      if (submittedLines.has(line)) {
+        lineToSelectedCandidate.set(line, selection.transactionId);
+      }
+    }
+  }
+  const candidateToLines = new Map<string, number[]>();
+  for (const [line, candidateId] of lineToSelectedCandidate.entries()) {
+    const list = candidateToLines.get(candidateId) ?? [];
+    list.push(line);
+    candidateToLines.set(candidateId, list);
+  }
+  const duplicates = new Map<number, number[]>();
+  for (const list of candidateToLines.values()) {
+    if (list.length < 2) continue;
+    for (const line of list) {
+      const others = list.filter(other => other !== line);
+      const existing = duplicates.get(line) ?? [];
+      const merged = Array.from(new Set([...existing, ...others])).sort((a, b) => a - b);
+      duplicates.set(line, merged);
+    }
+  }
+  return duplicates;
+}
+
+/**
+ * Compute the 1-based page number where a line lives within filtered rows.
+ * Returns null if the line is not in the filtered set.
+ */
+export function computeLinePage(
+  line: number,
+  filteredLines: readonly number[],
+  pageSize: number,
+): number | null {
+  const index = filteredLines.indexOf(line);
+  if (index === -1) return null;
+  return Math.floor(index / pageSize) + 1;
+}

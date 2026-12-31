@@ -14,7 +14,7 @@ import {
   encodingLabel,
   formatFileSize,
 } from '@/components/bancamiga/BancamigaPreviewRows';
-import { BancamigaConfirmationReview, type BancamigaConfirmationItem } from '@/components/bancamiga/BancamigaConfirmationReview';
+import { BancamigaConfirmationReview, type BancamigaConfirmationItem, type BancamigaConfirmationErrorLine } from '@/components/bancamiga/BancamigaConfirmationReview';
 import { financeService, type Category } from '@/services/financeService';
 import {
   BancamigaConfirmationError,
@@ -33,6 +33,8 @@ import {
   bancamigaTotalDelta,
   buildBancamigaDecisions,
   categoryTypeForRow,
+  computeLinePage,
+  findPreReviewDuplicates,
   isBancamigaStatementSha256,
   selectionFor,
   type BancamigaDecision,
@@ -75,6 +77,7 @@ export default function BancamigaPreviewResultScreen() {
   const [confirming, setConfirming] = useState(false);
   const [confirmation, setConfirmation] = useState<BancamigaConfirmationResult | null>(null);
   const [confirmationError, setConfirmationError] = useState('');
+  const [confirmationErrorLines, setConfirmationErrorLines] = useState<BancamigaConfirmationErrorLine[]>([]);
   const [individualToken, setIndividualToken] = useState<string | null>(null);
   const [, setIndividualTick] = useState(0);
   // Locally resolved lines are keyed to the flow identity to prevent cross-preview leakage.
@@ -114,6 +117,7 @@ export default function BancamigaPreviewResultScreen() {
     setNotice('');
     setConfirmation(null);
     setConfirmationError('');
+    setConfirmationErrorLines([]);
     setPendingFilter('todos');
     // Reset locally resolved evidence when the route token changes
     setLocallyResolved({ identity: null, lines: new Set() });
@@ -161,6 +165,7 @@ export default function BancamigaPreviewResultScreen() {
   const updateSelection = useCallback((line: number, selection: BancamigaSelection) => {
     setSelections(current => ({ ...current, [String(line)]: selection }));
     setConfirmationError('');
+    setConfirmationErrorLines(current => current.filter(errorLine => errorLine.line !== line));
   }, []);
 
   // Search and page live per statement line, so paging or searching one row never moves another.
@@ -401,9 +406,16 @@ export default function BancamigaPreviewResultScreen() {
       }
     } catch (err) {
       if (confirmationEpoch.current !== epoch) return;
-      setConfirmationError(err instanceof BancamigaConfirmationError
-        ? err.message
-        : 'No se pudo confirmar la importación. No se confirmó el resultado.');
+      if (err instanceof BancamigaConfirmationError) {
+        const errorLines = Array.isArray(err.lines) && err.lines.length > 0
+          ? err.lines.map(line => ({ line, message: err.message }))
+          : [];
+        setConfirmationErrorLines(errorLines);
+        setConfirmationError(err.message);
+      } else {
+        setConfirmationErrorLines([]);
+        setConfirmationError('No se pudo confirmar la importación. No se confirmó el resultado.');
+      }
     } finally {
       if (confirmationEpoch.current === epoch) {
         setConfirming(false);
@@ -436,6 +448,45 @@ export default function BancamigaPreviewResultScreen() {
     };
   });
   const totalDelta = bancamigaTotalDelta(filteredRows, selections, currency) ?? 'No disponible';
+
+  // Per-line error indicators for rows the server rejected, and pre-review duplicate warnings
+  // for rows that share reconciliation candidates with other filtered rows.
+  const erroredLineMap = new Map<number, string>();
+  for (const errorLine of confirmationErrorLines) erroredLineMap.set(errorLine.line, errorLine.message);
+  const preReviewDuplicates = findPreReviewDuplicates(
+    preview?.reconciliation?.rows ?? null,
+    new Set(filteredRows.map(r => r.line)),
+    selections,
+  );
+
+  // Navigate to a specific line from the review modal: switch to 'todos', set the correct
+  // page, and scroll to the target row without posting or losing prior decisions.
+  const flatListRef = useRef<FlatList>(null);
+  const [scrollTargetLine, setScrollTargetLine] = useState<number | null>(null);
+  const navigateToLine = useCallback((line: number) => {
+    setPendingFilter('todos');
+    setExpandedLines(new Set());
+    const todosRows = applyPendingFilter(actionableRows, reconciliationByLine, 'todos');
+    const todosLines = todosRows.map(r => r.line);
+    const targetPage = computeLinePage(line, todosLines, PAGE_SIZE);
+    if (targetPage !== null) {
+      setPage(targetPage);
+      setScrollTargetLine(line);
+    }
+    setReviewing(false);
+  }, [actionableRows, reconciliationByLine]);
+
+  // Scroll to the target line after the page changes
+  useEffect(() => {
+    if (scrollTargetLine === null || !pageRows.some(r => r.line === scrollTargetLine)) return;
+    const indexInPage = pageRows.findIndex(r => r.line === scrollTargetLine);
+    if (indexInPage >= 0) {
+      try {
+        flatListRef.current?.scrollToIndex?.({ index: indexInPage, animated: true, viewPosition: 0.5 });
+      } catch {}
+      setScrollTargetLine(null);
+    }
+  }, [scrollTargetLine, pageRows]);
 
   const goBack = useCallback(() => router.back(), [router]);
 
@@ -574,24 +625,37 @@ export default function BancamigaPreviewResultScreen() {
 
   return <SafeAreaView className="flex-1 bg-gray-950">
     <FlatList
+      ref={flatListRef}
       className="flex-1 px-6"
       data={pageRows}
       keyExtractor={item => `${item.line}`}
-      renderItem={({ item }) => <AcceptedRow row={item} currency={currency}
-        showComparison={comparisonComplete} reconciliation={reconciliationByLine.get(item.line)}
-        expandedCandidates={expandedLines.has(item.line)} onToggleCandidates={() => toggleCandidates(item.line)}
-        decision={confirmationAvailable ? {
-          selection: selectionFor(selections, item.line),
-          categories,
-          candidates: reconciliationByLine.get(item.line)?.candidates ?? [],
-          disabled: confirming || !!confirmation,
-          categoryQuery: categoryPickers[String(item.line)]?.query ?? '',
-          categoryPage: categoryPickers[String(item.line)]?.page ?? 1,
-          onCategoryQueryChange: query => updateCategoryQuery(item.line, query),
-          onCategoryPageChange: pageNumber => updateCategoryPage(item.line, pageNumber),
-          onChange: selection => updateSelection(item.line, selection),
-          onOpenMovement: openMovement,
-        } : undefined} />}
+      renderItem={({ item }) => {
+        const duplicateLines = preReviewDuplicates.get(item.line);
+        return <View>
+          <AcceptedRow row={item} currency={currency}
+            showComparison={comparisonComplete} reconciliation={reconciliationByLine.get(item.line)}
+            expandedCandidates={expandedLines.has(item.line)} onToggleCandidates={() => toggleCandidates(item.line)}
+            isErrored={erroredLineMap.has(item.line)} errorMessage={erroredLineMap.get(item.line)}
+            decision={confirmationAvailable ? {
+              selection: selectionFor(selections, item.line),
+              categories,
+              candidates: reconciliationByLine.get(item.line)?.candidates ?? [],
+              disabled: confirming || !!confirmation,
+              categoryQuery: categoryPickers[String(item.line)]?.query ?? '',
+              categoryPage: categoryPickers[String(item.line)]?.page ?? 1,
+              onCategoryQueryChange: query => updateCategoryQuery(item.line, query),
+              onCategoryPageChange: pageNumber => updateCategoryPage(item.line, pageNumber),
+              onChange: selection => updateSelection(item.line, selection),
+              onOpenMovement: openMovement,
+            } : undefined} />
+          {duplicateLines && duplicateLines.length > 0 && <Typography variant="caption"
+            className="text-amber-300 mb-3 ml-4"
+            accessibilityLiveRegion="polite"
+            accessibilityLabel={`Línea ${item.line} comparte candidatos con las líneas ${duplicateLines.join(', ')}`}>
+            {`Comparte candidatos con la${duplicateLines.length > 1 ? 's' : ''} línea${duplicateLines.length > 1 ? 's' : ''} ${duplicateLines.join(', ')}`}
+          </Typography>}
+        </View>;
+      }}
       ListHeaderComponent={header}
       ListFooterComponent={footer ?? undefined}
       initialNumToRender={PAGE_SIZE}
@@ -607,9 +671,11 @@ export default function BancamigaPreviewResultScreen() {
       busy={confirming}
       done={!!confirmation}
       error={confirmationError}
+      errorLines={confirmationErrorLines}
       confirmation={confirmation?.results ?? null}
       onClose={() => { if (!confirming) setReviewing(false); }}
       onConfirm={() => { void handleConfirm(); }}
+      onNavigateToLine={navigateToLine}
     />}
   </SafeAreaView>;
 }

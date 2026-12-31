@@ -368,3 +368,87 @@ test('the additive confirmed rows expose owned receipts and ignore old or malfor
     assert.equal(parsed.rows.length, 2, 'the bank preview stays valid');
   }
 });
+
+test('a negative balance is accepted and preserves its exact signed decimal transport string', async () => {
+  const h = harness({ responses: [{
+    status: 200,
+    payload: payload({
+      rows: [
+        { line: 3, reference: 'REF-1', occurred_at: '2025-01-31T14:05:06', description: 'Pago', debit: '1234.5600', credit: null, balance: '-12.34' },
+        { line: 4, reference: 'REF-2', occurred_at: '2025-02-01T09:00:00', description: 'Abono', debit: null, credit: '25.50', balance: '10000.00' },
+      ],
+      file: { name: 'statement.csv', size: 184, encoding: 'utf-8', data_rows: 2, accepted_rows: 2, rejected_rows: 0, truncated: false },
+    }),
+  }] });
+  const result = await h.service.fetchBancamigaPreview(scope(), nativePick());
+  assert.equal(h.fetchCalls.length, 1, 'exactly one request');
+  assert.equal(result.rows[0].balance, '-12.34', 'the signed transport string is preserved');
+  assert.equal(result.rows[1].balance, '10000.00', 'positive balances are still preserved');
+});
+
+test('a negative balance keeps its full transport precision', async () => {
+  const h = harness({ responses: [{
+    status: 200,
+    payload: payload({
+      rows: [{ line: 3, reference: 'REF-1', occurred_at: '2025-01-31T14:05:06', description: 'Pago', debit: '1.00', credit: null, balance: '-1234.5600' }],
+      file: { name: 'statement.csv', size: 184, encoding: 'utf-8', data_rows: 2, accepted_rows: 1, rejected_rows: 1, truncated: false },
+    }),
+  }] });
+  const result = await h.service.fetchBancamigaPreview(scope(), nativePick());
+  assert.equal(result.rows[0].balance, '-1234.5600', 'the signed transport precision is preserved');
+});
+
+test('a malformed signed balance still invalidates the whole preview', async () => {
+  const cases = [
+    ['-', 'lone minus'],
+    ['--1.00', 'double minus'],
+    ['+1.00', 'explicit positive sign'],
+    ['1.00-', 'trailing minus'],
+    ['- 1.00', 'space after minus'],
+    ['-.', 'minus and dot'],
+    ['-1.2.3', 'multiple dots'],
+  ];
+  for (const [badBalance, label] of cases) {
+    const h = harness({ responses: [{
+      status: 200,
+      payload: payload({
+        rows: [{ line: 3, reference: 'REF-1', occurred_at: '2025-01-31T14:05:06', description: 'Pago', debit: '1.00', credit: null, balance: badBalance }],
+        file: { name: 'statement.csv', size: 184, encoding: 'utf-8', data_rows: 2, accepted_rows: 1, rejected_rows: 1, truncated: false },
+      }),
+    }] });
+    await assert.rejects(
+      () => h.service.fetchBancamigaPreview(scope(), nativePick()),
+      error => error.code === 'invalid_response',
+      `${label}: ${badBalance}`,
+    );
+    assert.equal(h.fetchCalls.length, 1, `${label}: the request was made`);
+  }
+});
+
+test('debit and credit keep their unsigned validation even when balance is signed', async () => {
+  const negativeDebit = harness({ responses: [{
+    status: 200,
+    payload: payload({
+      rows: [{ line: 3, reference: 'REF-1', occurred_at: '2025-01-31T14:05:06', description: 'Pago', debit: '-12.34', credit: null, balance: '-12.34' }],
+      file: { name: 'statement.csv', size: 184, encoding: 'utf-8', data_rows: 2, accepted_rows: 1, rejected_rows: 1, truncated: false },
+    }),
+  }] });
+  await assert.rejects(
+    () => negativeDebit.service.fetchBancamigaPreview(scope(), nativePick()),
+    error => error.code === 'invalid_response',
+    'a negative debit is rejected',
+  );
+
+  const negativeCredit = harness({ responses: [{
+    status: 200,
+    payload: payload({
+      rows: [{ line: 3, reference: 'REF-1', occurred_at: '2025-01-31T14:05:06', description: 'Pago', debit: null, credit: '-12.34', balance: '-12.34' }],
+      file: { name: 'statement.csv', size: 184, encoding: 'utf-8', data_rows: 2, accepted_rows: 1, rejected_rows: 1, truncated: false },
+    }),
+  }] });
+  await assert.rejects(
+    () => negativeCredit.service.fetchBancamigaPreview(scope(), nativePick()),
+    error => error.code === 'invalid_response',
+    'a negative credit is rejected',
+  );
+});

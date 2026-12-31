@@ -74,9 +74,23 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
     constructor(code, message) { super(message); this.code = code; }
   }
   class FakeConfirmationError extends Error {
-    constructor(code, message) { super(message); this.code = code; }
+    constructor(code, message, lines) {
+      super(message);
+      this.code = code;
+      this.name = 'BancamigaConfirmationError';
+      if (lines !== undefined) this.lines = lines;
+    }
   }
-  const boundaries = {
+function Button({ title, label, children, ...props }) {
+  const text = title || label || (Array.isArray(children) && children.length > 0 ? children[0] : '') || '';
+  return {
+    type: 'Button',
+    props: { ...props, title, label },
+    children: [text]
+  };
+}
+
+const boundaries = {
     '@/contexts/AuthContext': { useAuth: () => state.auth },
     'react-native': {
       View: 'View',
@@ -139,10 +153,11 @@ function setup({ accountId = '42', user = { id: 7, authenticated: true }, isLoad
       },
       BancamigaConfirmationError: FakeConfirmationError,
     },
+    '@/components/ui/Button': { Button },
   };
   const harness = previewHarness({
     accountId,
-    expand: ['AcceptedRow', 'RowReconciliation', 'HistoryPagination', 'BancamigaCategoryPicker', 'BancamigaConfirmationReview'],
+    expand: ['AcceptedRow', 'RowReconciliation', 'HistoryPagination', 'BancamigaCategoryPicker', 'BancamigaConfirmationReview', 'Button'],
     confirmation: { boundaries },
   });
   // Router calls share the harness log so both the navigation assertions and the
@@ -877,4 +892,296 @@ test('without an eligible row the preview explains the state instead of opening 
   assert.match(screenText(tree), /Vincular a un movimiento existente/, 'the row keeps its explicit link decision');
   assert.deepEqual(ctx.state.routerCalls.filter(call => call.push && !isResultPush(call)), []);
   assert.equal(ctx.state.confirmCalls.length, 0);
+});
+
+// Per-line error identification after server 409
+// Note: Tests use ctx.FakeConfirmationError (the injected class) with lines parameter
+
+test('a server 409 with per-line error lines highlights affected rows and shows error cards in review', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [
+    row(0, { debit: null, credit: '25.50' }),
+    row(1, { line: 4, description: 'Pago servicio', debit: '100.00' }),
+    row(2, { line: 5, description: 'Otro pago', debit: '50.00' }),
+  ];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 0, candidates: [] },
+      { line: 4, candidate_count: 0, candidates: [] },
+      { line: 5, candidate_count: 0, candidates: [] },
+    ] },
+  }));
+
+  // Select "new" for all rows
+  tree = await selectNewWithCategory(ctx, tree, 3, 'Ingreso');
+  tree = await selectNewWithCategory(ctx, tree, 4, 'Gasto');
+  tree = await selectNewWithCategory(ctx, tree, 5, 'Gasto');
+
+  tree = await openReview(ctx, tree);
+  assert.equal(ctx.state.confirmCalls.length, 0);
+
+  const failed = deferred();
+  ctx.state.confirmDeferreds.push(failed);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  failed.reject(new ctx.FakeConfirmationError(
+    'binance_p2p_recorded',
+    'Un P2P de Binance ya registra este crédito',
+    [3, 5]
+  ));
+  await pending;
+  await tick();
+  tree = render(ctx);
+
+  // Error message is shown
+  assert.match(screenText(tree), /Un P2P de Binance ya registra este crédito/);
+
+  // Reopen review to see error cards
+  tree = await openReview(ctx, tree);
+  const reviewText = screenText(tree);
+  assert.match(reviewText, /Filas con conflictos/);
+  assert.match(reviewText, /Línea 3/);
+  assert.match(reviewText, /Línea 5/);
+  assert.match(reviewText, /Ir a la línea 3/);
+  assert.match(reviewText, /Ir a la línea 5/);
+
+  // Affected rows have error indicators
+  const row0Text = text(renderedRow(tree, 0));
+  assert.match(row0Text, /con error/, 'first row shows error indicator');
+  const row2Text = text(renderedRow(tree, 2));
+  assert.match(row2Text, /con error/, 'third row shows error indicator');
+
+  // Non-affected row does not have error indicator
+  const row1Text = text(renderedRow(tree, 1));
+  assert.doesNotMatch(row1Text, /con error/, 'second row does not show error');
+});
+
+test('"Ir a la línea" navigates to correct page and filter without posting', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  // Create 25 rows so line 23 is on page 2
+  const rows = Array.from({ length: 25 }, (_, index) => row(index, index % 2 ? { debit: null, credit: '10.00' } : {}));
+  const reconciliation = { complete: true, rows: rows.map(entry => ({
+    line: entry.line,
+    candidate_count: 0,
+    candidates: [],
+  })) };
+  let tree = await loadPreview(ctx, result({ rows, digest: DIGEST, reconciliation }));
+
+  // Select "new" for all rows on page 1
+  tree = await selectNewWithCategory(ctx, tree, 3, 'Gasto');
+
+  // Go to page 2 and select line 23
+  byLabel(tree, 'Página siguiente').props.onPress();
+  tree = render(ctx);
+  assert.equal(pageRows(tree)[0].line, 23);
+  tree = await selectNewWithCategory(ctx, tree, 23, 'Gasto');
+
+  tree = await openReview(ctx, tree);
+  assert.equal(ctx.state.confirmCalls.length, 0);
+
+  const failed = deferred();
+  ctx.state.confirmDeferreds.push(failed);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  failed.reject(new ctx.FakeConfirmationError(
+    'already_confirmed',
+    'La línea ya se confirmó con otra decisión',
+    [23]
+  ));
+  await pending;
+  await tick();
+  tree = render(ctx);
+
+  // We're still on page 2 after the error
+  assert.equal(pageRows(tree)[0].line, 23);
+
+  // Reopen review and click "Ir a la línea 23"
+  tree = await openReview(ctx, tree);
+  const irButton = button(tree, 'Ir a la línea 23');
+  assert.ok(irButton, 'jump button is available');
+  assert.equal(ctx.state.confirmCalls.length, 1, 'only one POST was made');
+
+  await irButton.props.onPress();
+  await tick();
+  tree = render(ctx);
+
+  // Review modal is closed
+  const modal = modalOf(tree);
+  assert.ok(modal, 'review modal exists');
+  assert.equal(modal.props.visible, false, 'review modal is closed');
+
+  // Filter is 'todos' and page is set to page 2 (where line 23 is)
+  assert.equal(pageRows(tree)[0].line, 23, 'navigated to the correct page');
+
+  // No new POST was made
+  assert.equal(ctx.state.confirmCalls.length, 1, 'navigation does not trigger a new POST');
+});
+
+test('a server error without per-line lines shows generic fallback without error cards', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  let tree = await loadPreview(ctx, result({ rows: [row(0)], digest: DIGEST }));
+  tree = await selectNewWithCategory(ctx, tree, 3, 'Gasto');
+  tree = await openReview(ctx, tree);
+
+  const failed = deferred();
+  ctx.state.confirmDeferreds.push(failed);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  // Error without lines field (old backend)
+  failed.reject(new ctx.FakeConfirmationError('statement_digest_mismatch', 'El archivo no coincide con la vista previa. Vuelve a leerlo.'));
+  await pending;
+  await tick();
+  tree = render(ctx);
+
+  // Error message is shown
+  assert.match(screenText(tree), /no coincide con la vista previa/i);
+
+  // No per-line error cards
+  tree = await openReview(ctx, tree);
+  const reviewText = screenText(tree);
+  assert.doesNotMatch(reviewText, /Filas con conflictos/, 'no error cards section');
+  assert.doesNotMatch(reviewText, /Ir a la línea/, 'no jump buttons');
+});
+
+test('error lines are cleared after editing a selection', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [row(0), row(1, { line: 4 })];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 0, candidates: [] },
+      { line: 4, candidate_count: 0, candidates: [] },
+    ] },
+  }));
+
+  tree = await selectNewWithCategory(ctx, tree, 3, 'Gasto');
+  tree = await selectNewWithCategory(ctx, tree, 4, 'Gasto');
+  tree = await openReview(ctx, tree);
+
+  const failed = deferred();
+  ctx.state.confirmDeferreds.push(failed);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  failed.reject(new ctx.FakeConfirmationError('already_confirmed', 'Conflicto', [3]));
+  await pending;
+  await tick();
+  tree = render(ctx);
+
+  // Error indicator is shown on line 3
+  const row0TextBefore = text(renderedRow(tree, 0));
+  assert.match(row0TextBefore, /con error/, 'error indicator shown');
+
+  // Edit the selection for line 3
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: dejar pendiente');
+  tree = render(ctx);
+
+  // Error indicator is cleared
+  const row0TextAfter = text(renderedRow(tree, 0));
+  assert.doesNotMatch(row0TextAfter, /con error/, 'error indicator cleared after edit');
+});
+
+test('editing one row clears only its error indicator, not others from the same 409', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [row(0), row(1, { line: 4 })];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 0, candidates: [] },
+      { line: 4, candidate_count: 0, candidates: [] },
+    ] },
+  }));
+
+  tree = await selectNewWithCategory(ctx, tree, 3, 'Gasto');
+  tree = await selectNewWithCategory(ctx, tree, 4, 'Gasto');
+  tree = await openReview(ctx, tree);
+
+  const failed = deferred();
+  ctx.state.confirmDeferreds.push(failed);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  // 409 with TWO error lines
+  failed.reject(new ctx.FakeConfirmationError('already_confirmed', 'Conflicto', [3, 4]));
+  await pending;
+  await tick();
+  tree = render(ctx);
+
+  // Both rows show error indicators
+  const row0TextBefore = text(renderedRow(tree, 0));
+  assert.match(row0TextBefore, /con error/, 'line 3 shows error indicator');
+  const row1TextBefore = text(renderedRow(tree, 1));
+  assert.match(row1TextBefore, /con error/, 'line 4 shows error indicator');
+
+  // Edit only line 3
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: dejar pendiente');
+  tree = render(ctx);
+
+  // Line 3 indicator clears, line 4 persists
+  const row0TextAfter = text(renderedRow(tree, 0));
+  assert.doesNotMatch(row0TextAfter, /con error/, 'line 3 indicator cleared after edit');
+  const row1TextAfter = text(renderedRow(tree, 1));
+  assert.match(row1TextAfter, /con error/, 'line 4 indicator persists');
+
+  // Selections retained and only one POST made
+  assert.equal(ctx.state.confirmCalls.length, 1, 'only one POST after editing a row');
+});
+
+test('pre-review duplicate lines show warnings when both select link to same candidate', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const sharedCandidate = candidate({ id: '91', kind: 'expense', amount: '1234.5600' });
+  const rows = [row(0), row(1, { line: 4 })];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 1, candidates: [sharedCandidate] },
+      { line: 4, candidate_count: 1, candidates: [sharedCandidate] },
+    ] },
+  }));
+
+  // Both rows select link to the same candidate 91
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
+  tree = await choose(ctx, tree, 'Vincular la línea 3 con el movimiento 91');
+  tree = await choose(ctx, tree, 'Decisión de la línea 4: vincular a un movimiento existente');
+  tree = await choose(ctx, tree, 'Vincular la línea 4 con el movimiento 91');
+  tree = render(ctx);
+
+  const row0Text = text(renderedRow(tree, 0));
+  assert.match(row0Text, /Comparte candidatos con la línea 4/, 'first row shows duplicate warning');
+
+  const row1Text = text(renderedRow(tree, 1));
+  assert.match(row1Text, /Comparte candidatos con la línea 3/, 'second row shows duplicate warning');
+});
+
+test('shared suggestions but distinct or nonlink selections do NOT cause duplicate warning', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const sharedCandidate = candidate({ id: '91', kind: 'expense', amount: '1234.5600' });
+  const rows = [row(0), row(1, { line: 4 })];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 1, candidates: [sharedCandidate] },
+      { line: 4, candidate_count: 1, candidates: [sharedCandidate] },
+    ] },
+  }));
+
+  // Both rows share candidate 91 but neither selects link (both remain pending)
+  const row0Text = text(renderedRow(tree, 0));
+  assert.doesNotMatch(row0Text, /Comparte candidatos/, 'no duplicate warning when both are pending');
+
+  const row1Text = text(renderedRow(tree, 1));
+  assert.doesNotMatch(row1Text, /Comparte candidatos/, 'no duplicate warning when both are pending');
+
+  // One selects link, other selects new — still no conflict
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
+  tree = await choose(ctx, tree, 'Vincular la línea 3 con el movimiento 91');
+  tree = await selectNewWithCategory(ctx, tree, 4, 'Gasto');
+  tree = render(ctx);
+
+  const row0TextAfter = text(renderedRow(tree, 0));
+  assert.doesNotMatch(row0TextAfter, /Comparte candidatos/, 'no warning when only one links');
+
+  const row1TextAfter = text(renderedRow(tree, 1));
+  assert.doesNotMatch(row1TextAfter, /Comparte candidatos/, 'no warning when only one links');
 });
