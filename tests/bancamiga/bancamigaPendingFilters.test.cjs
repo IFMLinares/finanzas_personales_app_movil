@@ -391,9 +391,19 @@ test('T2 — the three filters are visible and scope the paginated rows before p
     ] },
   }));
 
-  assert.ok(button(tree, 'Todos los pendientes'), 'the default filter label is visible');
-  assert.ok(button(tree, 'P2P'), 'the P2P filter is visible');
-  assert.ok(button(tree, 'Gastos'), 'the Gastos filter is visible');
+  // RED: compact chips show short labels and count badges
+  const visible = screenText(tree);
+  assert.match(visible, /Todos/, 'the Todos chip shows short label');
+  assert.match(visible, /P2P/, 'the P2P chip shows short label');
+  assert.match(visible, /Gastos/, 'the Gastos chip shows short label');
+
+  // RED: count badges show filtered counts
+  assert.match(visible, /3/, 'Todos chip shows count 3');
+  assert.match(visible, /1/, 'P2P chip shows count 1');
+  assert.match(visible, /1/, 'Gastos chip shows count 1');
+
+  // RED: helper text shows pending count
+  assert.match(visible, /3 filas pendientes/, 'helper text shows total pending count');
 
   // Todos shows all three rows.
   assert.equal(JSON.stringify(pageRows(tree).map(r => r.line)), JSON.stringify([3, 4, 5]));
@@ -404,13 +414,27 @@ test('T2 — the three filters are visible and scope the paginated rows before p
   assert.equal(JSON.stringify(pageRows(tree).map(r => r.line)), JSON.stringify([3]));
   assert.match(screenText(tree), /Mostrando 1–1 de 1 filas aceptadas/);
 
+  // RED: helper text changes when filter changes
+  const p2pVisible = screenText(tree);
+  assert.match(p2pVisible, /1 de 3/, 'helper text shows 1 of 3 for P2P filter');
+  assert.match(p2pVisible, /pendientes con coincidencia P2P/, 'helper text shows P2P suffix');
+
   // Gastos shows the debit without P2P.
   tree = await choose(ctx, tree, 'Filtro Gastos');
   assert.equal(JSON.stringify(pageRows(tree).map(r => r.line)), JSON.stringify([4]));
 
+  // RED: helper text shows gastos suffix
+  const gastosVisible = screenText(tree);
+  assert.match(gastosVisible, /1 de 3/, 'helper text shows 1 of 3 for Gastos filter');
+  assert.match(gastosVisible, /gastos pendientes/, 'helper text shows Gastos suffix');
+
   // Back to Todos.
   tree = await choose(ctx, tree, 'Filtro Todos los pendientes');
   assert.equal(JSON.stringify(pageRows(tree).map(r => r.line)), JSON.stringify([3, 4, 5]));
+
+  // RED: helper text back to todos format
+  const todosVisible2 = screenText(tree);
+  assert.match(todosVisible2, /3 filas pendientes/, 'helper text shows 3 filas pendientes for Todos filter');
 });
 
 test('T2 — the confirmation only sends decisions for the currently visible filtered rows', async () => {

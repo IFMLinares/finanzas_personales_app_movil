@@ -54,6 +54,20 @@ import {
   BancamigaReconciliationRow,
 } from '@/services/bancamigaPreviewService';
 
+// Visual chip labels are shorter than the full accessibility labels.
+// The screen reader gets the full label via accessibilityLabel; the chip face stays compact.
+const CHIP_SHORT_LABELS: Record<BancamigaPendingFilter, string> = {
+  todos: 'Todos',
+  p2p: 'P2P',
+  gastos: 'Gastos',
+};
+
+const PENDING_FILTER_HELPER_SUFFIX: Record<BancamigaPendingFilter, string> = {
+  todos: 'filas pendientes',
+  p2p: 'pendientes con coincidencia P2P',
+  gastos: 'gastos pendientes',
+};
+
 const ACCOUNT_ID = /^[1-9]\d*$/;
 const PAGE_SIZE = 20;
 
@@ -567,19 +581,65 @@ export default function BancamigaPreviewResultScreen() {
     </GlassCard>
     {!acceptedRows.length && <Typography className="text-ink-secondary mb-3">No se encontraron filas aceptadas en el archivo.</Typography>}
     {!!acceptedRows.length && !actionableRows.length && <Typography className="text-ink-secondary mb-3">No hay filas aceptadas pendientes en el archivo.</Typography>}
-    {!!actionableRows.length && confirmationAvailable && comparisonComplete && <View className="flex-row gap-2 mb-4">
-      {BANCAMIGA_PENDING_FILTERS.map(filter => {
-        const active = pendingFilter === filter;
-        return <Button
-          key={filter}
-          title={BANCAMIGA_PENDING_FILTER_LABELS[filter]}
-          accessibilityRole="button"
-          accessibilityLabel={`Filtro ${BANCAMIGA_PENDING_FILTER_LABELS[filter]}`}
-          accessibilityState={{ selected: active }}
-          onPress={() => changePendingFilter(filter)}
-          variant={active ? 'primary' : 'outline'}
-        />;
-      })}
+    {!!actionableRows.length && confirmationAvailable && comparisonComplete && <View className="mb-4">
+      <View
+        accessibilityRole="none"
+        accessibilityLabel="Filtrar filas pendientes"
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 12 }}
+      >
+        {BANCAMIGA_PENDING_FILTERS.map(filter => {
+          const active = pendingFilter === filter;
+          const count = applyPendingFilter(actionableRows, reconciliationByLine, filter).length;
+          return <TouchableOpacity
+            key={filter}
+            accessibilityRole="button"
+            accessibilityLabel={`Filtro ${BANCAMIGA_PENDING_FILTER_LABELS[filter]}`}
+            accessibilityState={{ selected: active }}
+            onPress={() => changePendingFilter(filter)}
+            style={{
+              height: 44,
+              paddingHorizontal: 16,
+              borderRadius: 22,
+              borderWidth: 1,
+              borderColor: active ? '#465fff' : 'rgba(255,255,255,0.1)',
+              backgroundColor: active ? '#465fff' : 'transparent',
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <Typography
+              weight="semibold"
+              style={{ fontSize: 13, color: active ? '#ffffff' : '#94a3b8' }}
+            >
+              {CHIP_SHORT_LABELS[filter]}
+            </Typography>
+            <View style={{
+              paddingHorizontal: 6,
+              paddingVertical: 1,
+              borderRadius: 8,
+              backgroundColor: active ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.08)',
+            }}>
+              <Typography
+                weight="bold"
+                style={{ fontSize: 11, color: active ? '#ffffff' : '#64748b' }}
+              >
+                {String(count)}
+              </Typography>
+            </View>
+          </TouchableOpacity>;
+        })}
+      </View>
+      <Typography
+        variant="caption"
+        className="text-ink-tertiary"
+        accessibilityLiveRegion="polite"
+      >
+        {pendingFilter === 'todos'
+          ? `${actionableRows.length === 1 ? '1 fila pendiente' : `${actionableRows.length} filas pendientes`}`
+          : `${filteredRows.length} de ${actionableRows.length} ${PENDING_FILTER_HELPER_SUFFIX[pendingFilter]}`}
+      </Typography>
+      <View style={{ height: 1, backgroundColor: 'rgba(255,255,255,0.04)', marginTop: 8 }} />
     </View>}
   </View>;
 
