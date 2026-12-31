@@ -252,7 +252,7 @@ function reconciliationBadge(entry: BancamigaReconciliationRow | undefined, dire
 }
 
 // Accepted movement card: the same compact structure as the normal Historial and Binance rows.
-export function AcceptedRow({ row, currency, showComparison, reconciliation, expandedCandidates, onToggleCandidates, decision }: {
+export function AcceptedRow({ row, currency, showComparison, reconciliation, expandedCandidates, onToggleCandidates, decision, isErrored, errorMessage }: {
   row: BancamigaPreviewResult['rows'][number];
   currency: string;
   showComparison: boolean;
@@ -260,14 +260,17 @@ export function AcceptedRow({ row, currency, showComparison, reconciliation, exp
   expandedCandidates: boolean;
   onToggleCandidates: () => void;
   decision?: RowDecisionState;
+  isErrored?: boolean;
+  errorMessage?: string;
 }) {
   const isCredit = row.credit !== null;
   const amount = amountLabel((isCredit ? row.credit : row.debit) ?? '', currency, isCredit ? '+' : '-');
   const debit = row.debit === null ? '—' : moneyLabel(row.debit, currency);
   const credit = row.credit === null ? '—' : moneyLabel(row.credit, currency);
   const direction = isCredit ? 'Entrada' : 'Salida';
-  return <GlassCard intensity="low" className="p-4 mb-3 border border-white/5" accessible
-    accessibilityLabel={`Línea ${row.line}, ${formatOccurredAt(row.occurred_at)}, ${row.description || 'sin descripción'}, débito ${debit}, crédito ${credit}, saldo ${moneyLabel(row.balance, currency)}`}>
+  const errorSuffix = isErrored ? `, con error: ${errorMessage || 'conflicto detectado'}` : '';
+  return <GlassCard intensity="low" className={`p-4 mb-3 border ${isErrored ? 'border-red-500/50 bg-red-500/5' : 'border-white/5'}`} accessible
+    accessibilityLabel={`Línea ${row.line}, ${formatOccurredAt(row.occurred_at)}, ${row.description || 'sin descripción'}, débito ${debit}, crédito ${credit}, saldo ${moneyLabel(row.balance, currency)}${errorSuffix}`}>
     <View className="flex-row items-center">
       <View className={`w-12 h-12 rounded-2xl justify-center items-center mr-4 ${isCredit ? 'bg-emerald-500/15' : 'bg-rose-500/15'}`}>
         <Ionicons name={isCredit ? 'arrow-down-circle' : 'arrow-up-circle'} size={22} color={isCredit ? '#10b981' : '#f43f5e'} />
@@ -287,5 +290,12 @@ export function AcceptedRow({ row, currency, showComparison, reconciliation, exp
       : <RowReconciliation entry={reconciliation} direction={direction} currency={currency}
         expanded={expandedCandidates} onToggle={onToggleCandidates} />)}
     {decision && rowDecisionControls(row, decision)}
+    {isErrored && (
+      <View className="mt-3 pt-3 border-t border-red-500/30">
+        <Typography variant="caption" weight="semibold" className="text-red-400">
+          {`con error: ${errorMessage || 'conflicto detectado'}`}
+        </Typography>
+      </View>
+    )}
   </GlassCard>;
 }

@@ -13,6 +13,7 @@ import {
   countBancamigaTitle,
   isBancamigaStatementSha256,
   normalizeBancamigaNotes,
+  parseBancamigaErrorLines,
   type BancamigaDecision,
   type BancamigaNewDecision,
 } from '@/utils/bancamigaConfirmation';
@@ -59,16 +60,20 @@ export type BancamigaConfirmationErrorCode =
 
 export class BancamigaConfirmationError extends Error {
   code: BancamigaConfirmationErrorCode;
+  // Optional per-row error identification from the server: validated line numbers
+  // from the current decision set that the server explicitly rejected.
+  lines?: number[];
 
-  constructor(code: BancamigaConfirmationErrorCode, message: string) {
+  constructor(code: BancamigaConfirmationErrorCode, message: string, lines?: number[]) {
     super(message);
     this.name = 'BancamigaConfirmationError';
     this.code = code;
+    if (lines !== undefined) this.lines = lines;
   }
 }
 
-function fail(code: BancamigaConfirmationErrorCode, message: string): never {
-  throw new BancamigaConfirmationError(code, message);
+function fail(code: BancamigaConfirmationErrorCode, message: string, lines?: number[]): never {
+  throw new BancamigaConfirmationError(code, message, lines);
 }
 
 export interface BancamigaConfirmationRequest {
@@ -311,11 +316,14 @@ export async function confirmBancamigaStatement(
       if (response.status === 404) {
         fail('not_found', 'El servidor respondió HTTP 404 para la confirmación. Puede faltar la ruta o la cuenta no existe. No se guardó nada.');
       }
+      // Extract per-line error identification from the server response
+      const submittedLineSet = new Set(decisions.map(d => d.line));
+      const errorLines = parseBancamigaErrorLines(payload, submittedLineSet) ?? undefined;
       if (Object.hasOwn(SERVER_ERRORS, code)) {
         const [mappedCode, message] = SERVER_ERRORS[code]!;
-        fail(mappedCode, message);
+        fail(mappedCode, message, errorLines);
       }
-      throw new BancamigaConfirmationError('http', 'No se pudo confirmar la importación. No se guardó nada. Intenta nuevamente.');
+      throw new BancamigaConfirmationError('http', 'No se pudo confirmar la importación. No se guardó nada. Intenta nuevamente.', errorLines);
     }
     throw new BancamigaConfirmationError('http', 'No se pudo confirmar la importación. No se guardó nada. Intenta nuevamente.');
   } catch (error) {
