@@ -58,3 +58,12 @@ test('money and balance labels append the display currency, never the wire code'
   assert.equal(formatBancamigaBalance('1025.50', 'USD'), 'Saldo: 1.025,50 USD');
   assert.equal(formatBancamigaBalance('x', 'VES'), null);
 });
+
+test('a negative saldo renders with its sign and the same grouping and currency conventions', () => {
+  const { formatBancamigaAmount, formatBancamigaMoney, formatBancamigaBalance } = load();
+  assert.equal(formatBancamigaAmount('-12.34'), '-12,34');
+  assert.equal(formatBancamigaAmount('-1234.5600'), '-1.234,56', 'transport precision is preserved with the sign');
+  assert.equal(formatBancamigaAmount('-0.50'), '-0,50');
+  assert.equal(formatBancamigaMoney('-1234.5600', 'VES'), '-1.234,56 Bs');
+  assert.equal(formatBancamigaBalance('-1234.5600', 'VES'), 'Saldo: -1.234,56 Bs');
+});
