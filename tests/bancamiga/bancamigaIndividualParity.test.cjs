@@ -121,9 +121,11 @@ test('individual mode renders the same movement screen primitives as the normal 
     assert.equal(typography(individual.tree, label).length > 0, true, `individual mode keeps the ${label} field`);
     assert.equal(typography(normal.tree, label).length > 0, true, `normal form shows the ${label} field`);
   }
-  assert.equal(input(individual.tree, 'Concepto (ej. Almuerzo, Gasolina)').props.value, 'Pago 3',
-    'the CSV concept fills the same concept input instead of replacing it');
+  assert.equal(input(individual.tree, 'Concepto (ej. Almuerzo, Gasolina)').props.value, '',
+    'concept starts empty per row');
   assert.equal(input(normal.tree, 'Concepto (ej. Almuerzo, Gasolina)').props.value, '');
+  assert.match(text(individual.tree), /Descripción del CSV/, 'CSV description banner appears in individual mode');
+  assert.match(text(individual.tree), /Pago 3/, 'CSV description text appears');
   assert.notEqual(input(individual.tree, 'Concepto (ej. Almuerzo, Gasolina)').props.editable, false,
     'the concept stays editable so the user can rename the registered title');
   assert.equal(input(individual.tree, 'Concepto (ej. Almuerzo, Gasolina)').props.editable,

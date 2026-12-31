@@ -24,12 +24,10 @@ import { BancamigaConfirmationError, confirmBancamigaStatement } from '@/service
 import {
   BANCAMIGA_CONFIRM_MAX_NOTES,
   BANCAMIGA_CONFIRM_MAX_TITLE,
-  bancamigaStatementTitle,
   buildBancamigaIndividualDecision,
   categoryTypeForRow,
   countBancamigaNotes,
   countBancamigaTitle,
-  limitBancamigaNotes,
 } from '@/utils/bancamigaConfirmation';
 import {
   closeBancamigaIndividualSession,
@@ -189,7 +187,7 @@ export default function NewTransactionScreen() {
     }
     setType(categoryTypeForRow(row));
     setAmount(normalizeMoneyDisplay((row.credit !== null ? row.credit : row.debit) ?? '0'));
-    setTitle(bancamigaStatementTitle(row));
+    setTitle('');
     setNotes('');
     setSelectedCategory(null);
     setErrors({});
@@ -403,27 +401,53 @@ export default function NewTransactionScreen() {
       setErrors(current => ({ ...current, category: 'Selecciona una categoría válida' }));
       return;
     }
-    const notesLength = countBancamigaNotes(notes.trim());
-    if (notesLength > BANCAMIGA_CONFIRM_MAX_NOTES) {
-      setIndividualError(`Las notas admiten como máximo ${BANCAMIGA_CONFIRM_MAX_NOTES} caracteres.`);
-      setErrors(current => ({ ...current, notes: `Máximo ${BANCAMIGA_CONFIRM_MAX_NOTES} caracteres` }));
-      return;
-    }
-    const defaultTitle = bancamigaStatementTitle(row);
     const trimmedTitle = title.trim();
-    if (!trimmedTitle) {
-      setIndividualError('El concepto no puede quedar vacío.');
-      setErrors(current => ({ ...current, title: 'Escribe un concepto para esta fila' }));
-      return;
+    const csvDescription = typeof row.description === 'string' ? row.description.trim() : '';
+    const handwrittenNote = notes.trim();
+
+    // Compute outgoing title and notes based on whether concept is present
+    let outgoingTitle: string | undefined;
+    let outgoingNotes: string | undefined;
+
+    if (trimmedTitle) {
+      // With concept: title travels, notes combine CSV description and handwritten note
+      outgoingTitle = trimmedTitle;
+      if (csvDescription && handwrittenNote) {
+        outgoingNotes = `${csvDescription}\n${handwrittenNote}`;
+      } else if (csvDescription) {
+        outgoingNotes = csvDescription;
+      } else if (handwrittenNote) {
+        outgoingNotes = handwrittenNote;
+      }
+      // else: both empty → no notes
+    } else {
+      // Without concept: no title, only handwritten notes
+      outgoingNotes = handwrittenNote || undefined;
     }
-    if (countBancamigaTitle(trimmedTitle) > BANCAMIGA_CONFIRM_MAX_TITLE) {
+
+    // Validate outgoing title length
+    if (outgoingTitle && countBancamigaTitle(outgoingTitle) > BANCAMIGA_CONFIRM_MAX_TITLE) {
       setIndividualError(`El concepto admite como máximo ${BANCAMIGA_CONFIRM_MAX_TITLE} caracteres.`);
       setErrors(current => ({ ...current, title: `Máximo ${BANCAMIGA_CONFIRM_MAX_TITLE} caracteres` }));
       return;
     }
+
+    // Validate outgoing notes length
+    if (outgoingNotes !== undefined && countBancamigaNotes(outgoingNotes) > BANCAMIGA_CONFIRM_MAX_NOTES) {
+      setIndividualError(`Las notas admiten como máximo ${BANCAMIGA_CONFIRM_MAX_NOTES} caracteres.`);
+      setErrors(current => ({ ...current, notes: `Máximo ${BANCAMIGA_CONFIRM_MAX_NOTES} caracteres` }));
+      return;
+    }
+
     let decision;
     try {
-      decision = buildBancamigaIndividualDecision(individualLine, selectedCategory.id, notes, title, defaultTitle);
+      decision = buildBancamigaIndividualDecision(
+        individualLine,
+        selectedCategory.id,
+        outgoingNotes,
+        outgoingTitle,
+        '',  // defaultTitle: empty so normalizeBancamigaTitle never matches and always sends
+      );
     } catch (error) {
       setIndividualError(error instanceof Error ? error.message : 'Revisa la categoría, el concepto y las notas.');
       return;
@@ -743,6 +767,24 @@ export default function NewTransactionScreen() {
                 {errors.category && <Typography variant="caption" className="text-error-500 mt-1 ml-1">{errors.category}</Typography>}
               </View>
 
+              {/* Individual Bancamiga: show original CSV description as read-only */}
+              {individualMode && individualSession && individualLine !== null && (() => {
+                const currentRow = individualSession.rows.find(item => item.line === individualLine);
+                const csvDescription = typeof currentRow?.description === 'string' ? currentRow.description.trim() : '';
+                return (
+                  <View className="border px-4 py-3 rounded-2xl bg-white/5 border-white/5">
+                    <Typography variant="caption" className="text-gray-500 font-bold uppercase text-[10px] mb-1">
+                      Descripción del CSV
+                    </Typography>
+                    {csvDescription ? (
+                      <Typography className="text-white">{csvDescription}</Typography>
+                    ) : (
+                      <Typography className="text-ink-tertiary">Sin descripción en el extracto</Typography>
+                    )}
+                  </View>
+                );
+              })()}
+
               <View>
                 <View className={`border px-4 h-14 rounded-2xl flex-row items-center transition-colors ${errors.title ? 'border-error-500/50 bg-error-500/5' : 'bg-white/5 border-white/5'}`}>
                   <Ionicons name="pricetag-outline" size={18} color="#64748b" style={{ marginRight: 12 }} />
@@ -764,8 +806,7 @@ export default function NewTransactionScreen() {
                   <TextInput 
                     value={notes}
                     onChangeText={text => {
-                      const next = individualMode ? limitBancamigaNotes(text) : text;
-                      setNotes(next);
+                      setNotes(text);
                       setErrors(prev => ({...prev, notes: ''}));
                     }}
                     placeholder="Notas adicionales (opcional)"
@@ -775,7 +816,18 @@ export default function NewTransactionScreen() {
                   />
                 </View>
                 {individualMode && <Typography variant="caption" className="text-ink-tertiary mt-1 ml-1">
-                  {`${countBancamigaNotes(notes)}/${BANCAMIGA_CONFIRM_MAX_NOTES} caracteres`}
+                  {`${(() => {
+                    if (!individualSession || individualLine === null) return countBancamigaNotes(notes.trim());
+                    const currentRow = individualSession.rows.find(item => item.line === individualLine);
+                    const trimmedConcept = title.trim();
+                    const handwritten = notes.trim();
+                    if (!trimmedConcept) return countBancamigaNotes(handwritten);
+                    const csvDesc = typeof currentRow?.description === 'string' ? currentRow.description.trim() : '';
+                    let combined: string;
+                    if (csvDesc && handwritten) combined = `${csvDesc}\n${handwritten}`;
+                    else combined = csvDesc || handwritten;
+                    return countBancamigaNotes(combined);
+                  })()}/${BANCAMIGA_CONFIRM_MAX_NOTES} caracteres`}
                 </Typography>}
                 {errors.notes && <Typography variant="caption" className="text-error-500 mt-1 ml-1">{errors.notes}</Typography>}
               </View>
