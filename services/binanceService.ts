@@ -2,6 +2,7 @@ import apiClient from '@/api/apiClient';
 import { API_BASE_URL } from '@/api/apiBaseUrl';
 import { ENDPOINTS } from '@/constants/Endpoints';
 import type { BinanceConfirmationBody, BinanceConfirmationScope } from './binancePendingConfirmation';
+import type { P2pConflictDiagnostic } from './binanceP2pConflictReview';
 import type { BinanceBankImportConflict } from '@/utils/binanceBankReconciliation';
 
 export type BinanceConnectionState = 'not_linked' | 'pending' | 'verified' | 'error';
@@ -80,6 +81,9 @@ export interface BinancePreviewEvent {
   // Read-only hint that a Bancamiga-imported income may be this P2P deposit. Such an event is
   // never part of ordinary selection or batch confirmation; it has its own dedicated route.
   bank_import_conflict?: BinanceBankImportConflict | null;
+  // Read-only P2P first-seen conflict diagnostic. Optional and backward-compatible.
+  // If absent or malformed, the UI shows nothing and works as before.
+  first_seen_difference?: P2pConflictDiagnostic | null;
 }
 
 export interface BinanceNewIncome {

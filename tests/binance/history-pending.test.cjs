@@ -1142,3 +1142,72 @@ test('S25 pending cards, comparison sheet and confirmation summary format USD an
   assert.deepStrictEqual(app.h.calls.filter(call => call.url === '/binance/accounts/42/sync/preview/')
     .map(call => plain(call.data)), [{ days: 7 }, { days: 7 }]);
 });
+
+// ── T2 integration: P2P conflict diagnostic display in history ──
+test('P2P conflict diagnostic is shown in history entries with Spanish copy', async () => {
+  const diagnostic = {
+    classification: 'financial_difference',
+    differing_field_names: ['amount', 'takerAmount'],
+    safe_next_action: 'review_required_financial_difference',
+    historical_evidence_verified: true,
+  };
+  const eventWithDiag = { ...ready, id: 'diag-hist-1', first_seen_difference: diagnostic, status: 'review',
+    reasons: ['financial_details_changed_since_first_seen'] };
+  const app = pendingSetup({ preview: previewOf([eventWithDiag]) });
+  await app.open();
+  const rendered = text(app.render());
+  // Diagnostic classification label
+  assert.match(rendered, /Los datos financieros difieren de los vistos antes en Binance/);
+  // Differing fields with Spanish labels
+  assert.match(rendered, /Campos: Importe, Importe taker/);
+  // Actionable copy
+  assert.match(rendered, /Compara con tu registro o recibo y deja el movimiento pendiente/);
+  // No raw provider values
+  assert.doesNotMatch(rendered, /financial_difference|review_required_financial_difference/);
+});
+
+test('P2P conflict diagnostic with insufficient_evidence shows no-evidence copy in history', async () => {
+  const diagnostic = {
+    classification: 'insufficient_evidence',
+    differing_field_names: ['amount'],
+    safe_next_action: 'review_required_insufficient_evidence',
+    historical_evidence_verified: false,
+  };
+  const eventWithDiag = { ...ready, id: 'diag-hist-2', first_seen_difference: diagnostic, status: 'review',
+    reasons: [] };
+  const app = pendingSetup({ preview: previewOf([eventWithDiag]) });
+  await app.open();
+  const rendered = text(app.render());
+  assert.match(rendered, /No hay evidencia suficiente del registro original/);
+  assert.match(rendered, /Verifica el movimiento ya registrado sin registrarlo de nuevo/);
+});
+
+test('P2P conflict diagnostic absent or malformed does not break history', async () => {
+  const eventNoDiag = { ...ready, id: 'no-diag-hist', status: 'review', reasons: [] };
+  const eventBadDiag = { ...ready, id: 'bad-diag-hist', status: 'review', reasons: [],
+    first_seen_difference: { classification: 'invalid', differing_field_names: [], safe_next_action: 'invalid', historical_evidence_verified: 'not_boolean' } };
+  const app = pendingSetup({ preview: previewOf([eventNoDiag, eventBadDiag]) });
+  await app.open();
+  const rendered = text(app.render());
+  // No diagnostic block shown for absent or malformed (check for "Campos:" which is only in diagnostic block)
+  assert.doesNotMatch(rendered, /Campos:/);
+  // History still renders
+  assert.match(rendered, /Requiere revisión|Ambiguo/);
+});
+
+test('P2P conflict diagnostic with no_conflict classification is not shown in history', async () => {
+  const diagnostic = {
+    classification: 'no_conflict',
+    differing_field_names: [],
+    safe_next_action: 'no_conflict_detected',
+    historical_evidence_verified: true,
+  };
+  const eventWithDiag = { ...ready, id: 'no-conflict-hist', first_seen_difference: diagnostic, status: 'ready',
+    reasons: [] };
+  const app = pendingSetup({ preview: previewOf([eventWithDiag]) });
+  await app.open();
+  const rendered = text(app.render());
+  // No diagnostic shown for no_conflict
+  assert.doesNotMatch(rendered, /Campos:/);
+  assert.doesNotMatch(rendered, /Representación numérica|Los datos financieros|No hay evidencia/);
+});
