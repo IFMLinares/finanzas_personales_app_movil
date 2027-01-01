@@ -1161,7 +1161,8 @@ test('P2P conflict diagnostic is shown in history entries with Spanish copy', as
   // Differing fields with Spanish labels
   assert.match(rendered, /Campos: Importe, Importe taker/);
   // Actionable copy
-  assert.match(rendered, /Compara con tu registro o recibo y deja el movimiento pendiente/);
+  assert.doesNotMatch(rendered, /Compara con tu registro|deja el movimiento pendiente/);
+  assert.match(rendered, /Cambió: Importe, Importe taker\. Usa «Resolver revisión» para registrarlo o vincularlo\./);
   // No raw provider values
   assert.doesNotMatch(rendered, /financial_difference|review_required_financial_difference/);
 });

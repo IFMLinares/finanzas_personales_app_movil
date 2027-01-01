@@ -207,6 +207,9 @@ const binanceIncomePath = (accountId: string, eventId: string) =>
 const bankReconciliationPath = (accountId: string, eventId: string) =>
   `/binance/accounts/${accountId}/sync/events/${eventId}/bank-reconciliation/`;
 
+const resolutionPath = (accountId: string, eventId: string, step: 'preview' | 'confirm') =>
+  `/binance/accounts/${accountId}/sync/events/${eventId}/resolution/${step}/`;
+
 export type BinanceIncomeResult = 'created' | 'already_consumed' | 'stale' | 'unverified';
 
 const incomeAmount = (value: unknown): value is string =>
@@ -233,7 +236,8 @@ export function binanceNewIncome(event: { new_income?: unknown } | null | undefi
 async function associationRequest(scope: BinanceConfirmationScope, permission: BinanceHttpPermission | null,
   signal: AbortSignal, path: string, body?: object,
   purpose: 'movement_preview' | 'history_preview' = 'movement_preview',
-  incomeResponse = false): Promise<{ status: number; payload: unknown }> {
+  incomeResponse = false,
+  resolution?: { idempotencyKey?: string }): Promise<{ status: number; payload: unknown }> {
   const check = () => {
     checkConfirmationScope(scope);
     if (signal.aborted || authorizeBinanceRequest(scope.accountId, permission, purpose) !== scope.serverUrl) {
@@ -266,14 +270,16 @@ async function associationRequest(scope: BinanceConfirmationScope, permission: B
     if (controller.signal.aborted) throw new Error('Review cancelled');
     const url = `${scope.serverUrl}${path}`;
     const response = await fetch(url, body ? { ...options, method: 'POST', body: JSON.stringify(body),
-      headers: { ...headers, 'Content-Type': 'application/json' } } : options);
+      headers: { ...headers, 'Content-Type': 'application/json',
+        ...(resolution?.idempotencyKey ? { 'Idempotency-Key': resolution.idempotencyKey } : {}) } } : options);
     if (response.url !== url) throw new Error('Review backend changed');
     // Legacy candidates/association parsing stays byte-for-byte unchanged: a 200 body is
     // required and propagates JSON errors, any other status keeps a null payload. Only the
     // separate income flow opts in to reading its 201 receipt or 409 conflict reason.
     let payload: unknown = null;
     if (response.status === 200) payload = await response.json();
-    else if (incomeResponse && (response.status === 201 || response.status === 409)) {
+    else if ((incomeResponse && (response.status === 201 || response.status === 409)) ||
+        (resolution && [400, 404, 409, 502, 503].includes(response.status))) {
       payload = await response.json().catch(() => null);
     }
     await checkSession();
@@ -693,6 +699,24 @@ class BinanceService {
     } finally {
       conversions.delete(key);
     }
+  }
+
+  async previewP2pResolution(scope: BinanceConfirmationScope, eventId: string,
+    permission: BinanceHttpPermission | null, signal: AbortSignal,
+    purpose: 'movement_preview' | 'history_preview' = 'movement_preview'): Promise<{ status: number; payload: unknown }> {
+    const { isConfirmationId } = await import('./binancePendingConfirmation');
+    if (!isConfirmationId(eventId)) throw new Error('Invalid event ID');
+    return associationRequest(scope, permission, signal, resolutionPath(scope.accountId, eventId, 'preview'), {},
+      purpose, false, {});
+  }
+
+  async confirmP2pResolution(scope: BinanceConfirmationScope, eventId: string, body: object, idempotencyKey: string,
+    permission: BinanceHttpPermission | null, signal: AbortSignal,
+    purpose: 'movement_preview' | 'history_preview' = 'movement_preview'): Promise<{ status: number; payload: unknown }> {
+    const { isConfirmationId } = await import('./binancePendingConfirmation');
+    if (!isConfirmationId(eventId)) throw new Error('Invalid event ID');
+    return associationRequest(scope, permission, signal, resolutionPath(scope.accountId, eventId, 'confirm'), body,
+      purpose, false, { idempotencyKey });
   }
 
   // One explicit verified Pay credit. Never part of selection or batch confirmation.
