@@ -25,6 +25,12 @@ import {
   isUsdDestinationActionable, isUsdDestinationChoice,
   type HistoryAccountView, type HistoryDestinationChoice, type HistoryPendingEntry, type HistoryPendingView,
 } from '@/services/binanceHistoryPending';
+import {
+  parseP2pConflictDiagnostic,
+  p2pConflictDiagnosticLabel,
+  p2pConflictDiagnosticAction,
+  formatDifferingFields,
+} from '@/services/binanceP2pConflictReview';
 
 interface Props {
   // Optional explicit scope for tests; Historial resolves the session and backend itself.
@@ -632,6 +638,21 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
         {(!componentSelectable || conflict) && !usdChoice && <Typography variant="caption" className="text-ink-secondary mt-1">
           {conflict ? 'Revisa la conciliación bancaria para reemplazar el ingreso ya acreditado.' : entry.explanation}
         </Typography>}
+        {/* P2P conflict diagnostic - shows classification, action, and differing fields */}
+        {(() => {
+          const diagnostic = parseP2pConflictDiagnostic(entry.event.first_seen_difference);
+          if (!diagnostic || diagnostic.classification === 'no_conflict') return null;
+          const label = p2pConflictDiagnosticLabel(diagnostic.classification);
+          const action = p2pConflictDiagnosticAction(diagnostic.classification, diagnostic.historical_evidence_verified);
+          const fields = formatDifferingFields(diagnostic.differing_field_names);
+          return (
+            <View className="mt-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/30">
+              {label && <Typography variant="caption" weight="semibold" className="text-amber-300">{label}</Typography>}
+              {fields ? <Typography variant="caption" className="text-ink-secondary mt-1">{`Campos: ${fields}`}</Typography> : null}
+              {action && <Typography variant="caption" className="text-ink-secondary mt-1">{action}</Typography>}
+            </View>
+          );
+        })()}
       </View>
     </View>;
     if (componentSelectable) {

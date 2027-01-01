@@ -2,7 +2,7 @@
   "expo": {
     "name": "finanzas-mobile",
     "slug": "finanzas-mobile",
-    "version": "1.0.0",
+    "version": "1.1.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "finanzasmobile",
@@ -19,6 +19,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "package": "com.ifmlinares.finanzas",
+      "versionCode": 3,
       "googleServicesFile": "./google-services.json",
       "predictiveBackGestureEnabled": false
     },

@@ -391,3 +391,109 @@ test('S25 preview cards, details and balances show formatted money and keep the 
   assert.equal(event.source_amount, '14.06');
   assert.equal(event.fiat_amount, '15000.0000');
 });
+
+// ── T2 integration: P2P conflict diagnostic display ──
+test('P2P conflict diagnostic is shown in preview cards with Spanish copy and allowlisted labels', async () => {
+  const diagnostic = {
+    classification: 'financial_difference',
+    differing_field_names: ['amount', 'totalPrice'],
+    safe_next_action: 'review_required_financial_difference',
+    historical_evidence_verified: true,
+  };
+  const { render, refresh } = await rangeScreen(async () => ({ data: {
+    warnings: [], balances: [], events: [
+      { id: 'diag-1', provider_id: 'p2p-diag', source: 'p2p', kind: 'transfer', status: 'review',
+        history_only: false, existing_record_status: 'not_checked', reasons: ['financial_details_changed_since_first_seen'],
+        first_seen_difference: diagnostic },
+    ],
+  } }));
+  await refresh();
+  const rendered = text(render());
+  // Diagnostic classification label
+  assert.match(rendered, /Los datos financieros difieren de los vistos antes en Binance/);
+  // Differing fields with Spanish labels
+  assert.match(rendered, /Campos: Importe, Precio total/);
+  // Actionable copy
+  assert.match(rendered, /Compara con tu registro o recibo y deja el movimiento pendiente/);
+  // No raw provider values
+  assert.doesNotMatch(rendered, /financial_difference|review_required_financial_difference/);
+});
+
+test('P2P conflict diagnostic with equivalent_representation shows different copy', async () => {
+  const diagnostic = {
+    classification: 'equivalent_representation',
+    differing_field_names: ['amount'],
+    safe_next_action: 'review_required_equivalent_representation',
+    historical_evidence_verified: true,
+  };
+  const { render, refresh } = await rangeScreen(async () => ({ data: {
+    warnings: [], balances: [], events: [
+      { id: 'diag-2', provider_id: 'p2p-eq', source: 'p2p', kind: 'transfer', status: 'review',
+        history_only: false, existing_record_status: 'not_checked', reasons: [],
+        first_seen_difference: diagnostic },
+    ],
+  } }));
+  await refresh();
+  const rendered = text(render());
+  assert.match(rendered, /Representación numérica equivalente/);
+  assert.match(rendered, /Campos: Importe/);
+  assert.match(rendered, /Puedes ayudar a confirmar este movimiento/);
+});
+
+test('P2P conflict diagnostic with insufficient_evidence shows no-evidence copy', async () => {
+  const diagnostic = {
+    classification: 'insufficient_evidence',
+    differing_field_names: ['amount'],
+    safe_next_action: 'review_required_insufficient_evidence',
+    historical_evidence_verified: false,
+  };
+  const { render, refresh } = await rangeScreen(async () => ({ data: {
+    warnings: [], balances: [], events: [
+      { id: 'diag-3', provider_id: 'p2p-insuf', source: 'p2p', kind: 'transfer', status: 'review',
+        history_only: false, existing_record_status: 'not_checked', reasons: [],
+        first_seen_difference: diagnostic },
+    ],
+  } }));
+  await refresh();
+  const rendered = text(render());
+  assert.match(rendered, /No hay evidencia suficiente del registro original/);
+  assert.match(rendered, /Verifica el movimiento ya registrado sin registrarlo de nuevo/);
+});
+
+test('P2P conflict diagnostic absent or malformed does not break preview', async () => {
+  const { render, refresh } = await rangeScreen(async () => ({ data: {
+    warnings: [], balances: [], events: [
+      { id: 'no-diag', provider_id: 'p2p-no', source: 'p2p', kind: 'transfer', status: 'review',
+        history_only: false, existing_record_status: 'not_checked', reasons: [] },
+      { id: 'bad-diag', provider_id: 'p2p-bad', source: 'p2p', kind: 'transfer', status: 'review',
+        history_only: false, existing_record_status: 'not_checked', reasons: [],
+        first_seen_difference: { classification: 'invalid_classification', differing_field_names: [], safe_next_action: 'invalid', historical_evidence_verified: 'not_boolean' } },
+    ],
+  } }));
+  await refresh();
+  const rendered = text(render());
+  // No diagnostic block shown for absent or malformed (check for "Campos:" which is only in diagnostic block)
+  assert.doesNotMatch(rendered, /Campos:/);
+  // Preview still renders
+  assert.match(rendered, /Requiere revisión/);
+});
+
+test('P2P conflict diagnostic with no_conflict classification is not shown', async () => {
+  const diagnostic = {
+    classification: 'no_conflict',
+    differing_field_names: [],
+    safe_next_action: 'no_conflict_detected',
+    historical_evidence_verified: true,
+  };
+  const { render, refresh } = await rangeScreen(async () => ({ data: {
+    warnings: [], balances: [], events: [
+      { id: 'no-conflict', provider_id: 'p2p-nc', source: 'p2p', kind: 'transfer', status: 'ready',
+        history_only: false, existing_record_status: 'no_match', reasons: [],
+        first_seen_difference: diagnostic },
+    ],
+  } }));
+  await refresh();
+  const rendered = text(render());
+  // No diagnostic shown for no_conflict
+  assert.doesNotMatch(rendered, /Representación numérica|Los datos financieros|No hay evidencia/);
+});
