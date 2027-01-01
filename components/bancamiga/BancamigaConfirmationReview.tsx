@@ -34,9 +34,12 @@ interface Props {
   error?: string;
   errorLines?: BancamigaConfirmationErrorLine[];
   confirmation?: BancamigaConfirmationReceipt[] | null;
+  hasRemainingActionableRows?: boolean;
   onClose: () => void;
   onConfirm: () => void;
   onNavigateToLine?: (line: number) => void;
+  onContinueReviewing?: () => void;
+  onExit?: () => void;
 }
 
 // Full-screen review with the same presentation as the Binance selection review: a full-screen
@@ -44,7 +47,8 @@ interface Props {
 // It is purely presentational: the result screen keeps the only owner of selections, the
 // single-flight request and the return to the account. Opening or closing never posts.
 export function BancamigaConfirmationReview({ visible, items, totalDelta, busy, done,
-  error = '', errorLines = [], confirmation = null, onClose, onConfirm, onNavigateToLine }: Props) {
+  error = '', errorLines = [], confirmation = null, hasRemainingActionableRows = false,
+  onClose, onConfirm, onNavigateToLine, onContinueReviewing, onExit }: Props) {
   const count = items.length;
   const countLabel = count === 1 ? '1 fila para confirmar' : `${count} filas para confirmar`;
   const close = () => {
@@ -126,6 +130,19 @@ export function BancamigaConfirmationReview({ visible, items, totalDelta, busy, 
             accessibilityState={{ disabled: busy || done, busy }}
             onPress={onConfirm} disabled={busy || done} loading={busy} />
         </View>
+        {done && hasRemainingActionableRows && onContinueReviewing && onExit && <View className="mt-3 gap-2">
+          <Typography variant="caption" className="text-ink-secondary mb-2">
+            Quedan filas pendientes por revisar en este extracto.
+          </Typography>
+          <Button title="Seguir revisando" accessibilityRole="button"
+            accessibilityLabel="Continuar revisando las filas pendientes"
+            accessibilityHint="Cierra la revisión y permanece en la vista previa para revisar las filas restantes."
+            onPress={onContinueReviewing} variant="outline" />
+          <Button title="Salir" accessibilityRole="button"
+            accessibilityLabel="Salir y volver a la cuenta"
+            accessibilityHint="Cierra la revisión y vuelve a la cuenta."
+            onPress={onExit} variant="outline" />
+        </View>}
         {busy && <Typography accessibilityLiveRegion="polite" variant="caption" className="text-ink-secondary mt-2">
           Confirmando la importación. No cierres esta pantalla.
         </Typography>}

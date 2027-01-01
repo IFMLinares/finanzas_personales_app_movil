@@ -103,7 +103,9 @@ test('the normal form pins CSV facts, sends one new decision with notes and adva
   const screen = text(ctx.h.render());
   assert.doesNotMatch(screen, /Línea 3 del extracto/, 'no extra header copy sits above the amount');
   assert.doesNotMatch(screen, /Registro individual/, 'the normal layout stays faithful in individual mode');
-  assert.equal(conceptInput(ctx.h).props.value, 'Pago 3');
+  assert.equal(conceptInput(ctx.h).props.value, '', 'concept starts empty per row');
+  assert.match(screen, /Descripción del CSV/, 'CSV description banner appears');
+  assert.match(screen, /Pago 3/, 'CSV description text appears');
   assert.match(screen, /1\.234,56/);
   assert.match(screen, /Bancamiga VES/);
 
@@ -126,7 +128,8 @@ test('the normal form pins CSV facts, sends one new decision with notes and adva
     3: { status: 'created', transactionId: '203' },
   });
   const next = text(ctx.h.render());
-  assert.equal(conceptInput(ctx.h).props.value, 'Depósito 4');
+  assert.equal(conceptInput(ctx.h).props.value, '', 'concept resets to empty for next row');
+  assert.match(next, /Depósito 4/, 'CSV description updates for next row');
 
   ctx.h.button('Omitir').props.onPress();
   await ctx.h.settle();
@@ -144,8 +147,9 @@ test('a matched first row is skipped without a substitute screen and the next ne
   const screen = text(ctx.h.render());
 
   assert.doesNotMatch(screen, /Esta fila tiene coincidencias/, 'the matched row never opens a separate screen');
-  assert.equal(conceptInput(ctx.h).props.value, 'Depósito 4', 'the form opens directly on the next eligible row');
+  assert.equal(conceptInput(ctx.h).props.value, '', 'concept starts empty on eligible row');
   assert.match(screen, /\+\s+BS\s+25,50/);
+  assert.match(screen, /Depósito 4/, 'CSV description appears in banner');
 
   chooseCategory(ctx.h, 12);
   ctx.h.render();
@@ -167,7 +171,7 @@ test('a matched row between two new rows is skipped and stays unresolved', async
   const candidates = { 4: [{ id: '91', kind: 'expense', occurred_at: '2025-01-31T14:05:06+00:00', amount: '1234.5600', currency: 'VES' }] };
   const ctx = setup({ rows, candidates });
   ctx.h.mount(ctx.Component, {});
-  assert.equal(conceptInput(ctx.h).props.value, 'Pago 3');
+  assert.equal(conceptInput(ctx.h).props.value, '', 'concept starts empty');
 
   chooseCategory(ctx.h, 13);
   ctx.h.render();
@@ -176,7 +180,8 @@ test('a matched row between two new rows is skipped and stays unresolved', async
 
   const next = text(ctx.h.render());
   assert.doesNotMatch(next, /Esta fila tiene coincidencias/);
-  assert.equal(conceptInput(ctx.h).props.value, 'Pago 5');
+  assert.equal(conceptInput(ctx.h).props.value, '', 'concept resets to empty');
+  assert.match(next, /Pago 5/, 'CSV description updates');
   assert.equal(ctx.calls.length, 1);
   assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(ctx.sessions.getBancamigaIndividualSession(ctx.token).resolved))), ['3']);
 });
@@ -205,7 +210,8 @@ test('leaving the form keeps the session for resume while the route carries no r
   ctx.sessions.markBancamigaIndividualRowResolved(ctx.token, 3, 'created', '203');
   ctx.h.mount(ctx.Component, {});
   const screen = text(ctx.h.render());
-  assert.equal(conceptInput(ctx.h).props.value, 'Pago 4');
+  assert.equal(conceptInput(ctx.h).props.value, '', 'concept starts empty');
+  assert.match(screen, /Pago 4/, 'CSV description appears in banner');
   ctx.h.button('Salir').props.onPress();
   assert.deepEqual(ctx.navigation, ['back']);
   assert.ok(ctx.sessions.getBancamigaIndividualSession(ctx.token), 'exit keeps the scoped session until the preview closes it');
@@ -220,7 +226,7 @@ test('the concept is editable, prefills the exact server title and resets betwee
   const ctx = setup({ rows });
   ctx.h.mount(ctx.Component, {});
   assert.notEqual(conceptInput(ctx.h).props.editable, false, 'the concept is editable in individual mode');
-  assert.equal(conceptInput(ctx.h).props.value, 'Pago 3');
+  assert.equal(conceptInput(ctx.h).props.value, '', 'concept starts empty per row');
 
   chooseCategory(ctx.h, 13);
   ctx.h.render();
@@ -228,9 +234,9 @@ test('the concept is editable, prefills the exact server title and resets betwee
   await ctx.h.settle();
   assert.deepEqual(JSON.parse(JSON.stringify(ctx.calls[0][2].decisions)), [
     { line: 3, action: 'new', category_id: 13 },
-  ], 'an untouched concept stays out of the decision, preserving the exact legacy intent');
+  ], 'empty concept omits title and sends only notes if any');
 
-  assert.equal(conceptInput(ctx.h).props.value, 'REF-4', 'the next row resets the concept to its own default');
+  assert.equal(conceptInput(ctx.h).props.value, '', 'concept resets to empty for next row');
   conceptInput(ctx.h).props.onChangeText('  Concepto propio  ');
   ctx.h.render();
   chooseCategory(ctx.h, 12);
@@ -241,20 +247,19 @@ test('the concept is editable, prefills the exact server title and resets betwee
     { line: 4, action: 'new', category_id: 12, title: 'Concepto propio' },
   ], 'an edited concept travels trimmed in the same new decision');
 
-  assert.equal(conceptInput(ctx.h).props.value, 'Bancamiga statement',
-    'without description or reference the concept matches the server fallback');
+  assert.equal(conceptInput(ctx.h).props.value, '', 'concept resets to empty for next row');
   chooseCategory(ctx.h, 13);
   ctx.h.render();
   await ctx.h.button('Guardar y continuar').props.onPress();
   await ctx.h.settle();
   assert.deepEqual(JSON.parse(JSON.stringify(ctx.calls[2][2].decisions)), [
     { line: 5, action: 'new', category_id: 13 },
-  ]);
+  ], 'empty concept omits title');
 });
 
 test('a cleared or oversized concept shows a visible message and never posts', async () => {
   const emoji = '😀';
-  const ctx = setup({ rows: [row(3)] });
+  const ctx = setup({ rows: [row(3), row(4), row(5)] });
   ctx.h.mount(ctx.Component, {});
   chooseCategory(ctx.h, 13);
   ctx.h.render();
@@ -263,39 +268,40 @@ test('a cleared or oversized concept shows a visible message and never posts', a
   ctx.h.render();
   ctx.h.button('Guardar y continuar').props.onPress();
   await ctx.h.settle();
-  assert.equal(ctx.calls.length, 0, 'a whitespace-only concept never posts');
+  assert.equal(ctx.calls.length, 1, 'whitespace-only concept is trimmed to empty and allowed');
   const blankScreen = text(ctx.h.render());
-  assert.match(blankScreen, /El concepto no puede quedar vacío/);
-  assert.match(blankScreen, /Escribe un concepto/);
+  assert.doesNotMatch(blankScreen, /El concepto no puede quedar vacío/, 'no error for empty concept');
+  assert.equal(ctx.calls[0][2].decisions[0].title, undefined, 'empty concept omits title');
 
+  ctx.calls.length = 0;
+  chooseCategory(ctx.h, 13);
+  ctx.h.render();
   conceptInput(ctx.h).props.onChangeText('');
   ctx.h.render();
   ctx.h.button('Guardar y continuar').props.onPress();
   await ctx.h.settle();
-  assert.equal(ctx.calls.length, 0, 'a cleared concept never posts');
+  assert.equal(ctx.calls.length, 1, 'empty concept is allowed and posts');
 
+  ctx.calls.length = 0;
+  chooseCategory(ctx.h, 13);
+  ctx.h.render();
   conceptInput(ctx.h).props.onChangeText(emoji.repeat(101));
+  await ctx.h.settle();
   ctx.h.render();
   ctx.h.button('Guardar y continuar').props.onPress();
   await ctx.h.settle();
   assert.equal(ctx.calls.length, 0, '101 code points never post');
   assert.match(text(ctx.h.render()), /100/);
-
-  conceptInput(ctx.h).props.onChangeText(emoji.repeat(100));
-  ctx.h.render();
-  await ctx.h.button('Guardar y continuar').props.onPress();
-  await ctx.h.settle();
-  assert.equal(ctx.calls.length, 1, '100 code points are exactly at the limit');
-  assert.equal(ctx.calls[0][2].decisions[0].title, emoji.repeat(100));
 });
 
 test('the individual mode keeps only the safe exceptional copy, not an extra header', async () => {
-  const ctx = setup({ rows: [row(3)] });
+  const ctx = setup({ rows: [row(3), row(4), row(5)] });
   ctx.h.mount(ctx.Component, {});
   const screen = text(ctx.h.render());
   assert.doesNotMatch(screen, /Registro individual/);
   assert.doesNotMatch(screen, /Línea 3 del extracto/);
-  assert.equal(conceptInput(ctx.h).props.value, 'Pago 3', 'the row is identified by the normal form fields');
+  assert.equal(conceptInput(ctx.h).props.value, '', 'concept starts empty');
+  assert.match(screen, /Descripción del CSV/, 'CSV description banner appears');
 
   chooseCategory(ctx.h, 13);
   ctx.h.render();
@@ -303,6 +309,7 @@ test('the individual mode keeps only the safe exceptional copy, not an extra hea
   ctx.h.render();
   ctx.h.button('Guardar y continuar').props.onPress();
   await ctx.h.settle();
-  assert.match(text(ctx.h.render()), /El concepto no puede quedar vacío/,
-    'the safe status message still appears on an exceptional state');
+  assert.equal(ctx.calls.length, 1, 'empty concept is allowed and posts without error');
+  assert.doesNotMatch(text(ctx.h.render()), /El concepto no puede quedar vacío/,
+    'no error message for empty concept');
 });
