@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { View, ScrollView, TouchableOpacity, Alert, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -35,6 +35,11 @@ import {
   markBancamigaIndividualRowResolved,
   nextBancamigaIndividualStep,
 } from '@/utils/bancamigaIndividualSession';
+import { AmountStep } from '@/components/transaction/AmountStep';
+import { ConfirmationStep } from '@/components/transaction/ConfirmationStep';
+import { DataStep } from '@/components/transaction/DataStep';
+import { readLastTransactionAccount, writeLastTransactionAccount } from '@/services/lastTransactionAccount';
+import { currencyLabel, displayRate, EntryReceipt, formatMoneyLabel, parseRate, TransactionType } from '@/utils/transactionEntry';
 
 export default function NewTransactionScreen() {
   const router = useRouter();
@@ -48,6 +53,21 @@ export default function NewTransactionScreen() {
   const invalidReturnRoute = !!returnToken && !!id;
   const contextualExpense = !!returnToken && !id && !!vehicleReturnScope && vehicleReturnScope.user === userId;
   const isEditing = !!id && !returnToken;
+  // Manual creation is entered in steps; every other mode keeps the single screen.
+  const stepsMode = !id && !returnToken && !individualToken;
+  const { amount: pAmount, category: pCategory, account: pAccount, title: pTitle, type: pType } = useLocalSearchParams();
+  const accountParam = pAccount && !['null', 'undefined'].includes(pAccount.toString()) ? pAccount.toString() : null;
+
+  const [step, setStep] = useState<'amount' | 'data' | 'done'>(() =>
+    stepsMode && Number(normalizeMoneyDisplay(pAmount?.toString())) > 0 ? 'data' : 'amount');
+  const [receipt, setReceipt] = useState<EntryReceipt | null>(null);
+  const [saving, setSaving] = useState(false);
+  const saveStarted = useRef(false);
+  const pendingReceipt = useRef<Omit<EntryReceipt, 'id'> | null>(null);
+  // Params prefill once; a user choice also settles the field.
+  const prefillPending = useRef({ fields: true, account: true, category: true });
+  const originSettled = useRef(false);
+  const [rememberedAccount, setRememberedAccount] = useState<string | null>(null);
 
   const [type, setType] = useState<'IN' | 'EX' | 'TR'>(contextualExpense ? 'EX' : (initialType as any) || 'EX');
   const [amount, setAmount] = useState('0.00');
@@ -64,7 +84,7 @@ export default function NewTransactionScreen() {
   const [selectedDestinationAccount, setSelectedDestinationAccount] = useState<any>(null);
   const [selectedCategory, setSelectedCategory] = useState<any>(null);
   
-  const [rateSource, setRateSource] = useState<'BCV' | 'PARALLEL' | 'MANUAL'>('BCV');
+  const [rateSource, setRateSource] = useState<'BCV' | 'MANUAL'>('BCV');
   const [exchangeRate, setExchangeRate] = useState('1');
 
   const [showAccountModal, setShowAccountModal] = useState(false);
@@ -125,6 +145,16 @@ export default function NewTransactionScreen() {
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
       queryClient.invalidateQueries({ queryKey: ['recentTransactions'] });
       queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] });
+      if (stepsMode && pendingReceipt.current) {
+        const saved = pendingReceipt.current;
+        originSettled.current = true;
+        // Remembering the account is a convenience; its failure must not affect the saved movement.
+        if (userId) writeLastTransactionAccount(userId, saved.accountId).catch(() => {});
+        setReceipt({ ...saved, id: createdTransaction?.id ?? null });
+        setSaving(false);
+        setStep('done');
+        return;
+      }
       if (returnToken && contextualExpense && vehicleReturnScope) {
         const published = completeVehicleExpenseReturn(returnToken, userId!, vehicleReturnScope.vehicle, createdTransaction);
         if (!published) {
@@ -137,6 +167,11 @@ export default function NewTransactionScreen() {
     },
     onError: (error: any) => {
       if (contextualExpense) contextualSaveStarted.current = false;
+      if (stepsMode) {
+        saveStarted.current = false;
+        setSaving(false);
+        setStep('data');
+      }
       console.error('Error creating transaction:', error.response?.data);
       const data = error.response?.data;
       let errorMsg = 'No se pudo registrar el movimiento.';
@@ -236,22 +271,28 @@ export default function NewTransactionScreen() {
   }, [isEditing, editingTx]);
 
   // Efecto para pre-rellenar desde una plantilla (Acciones Rápidas)
-  const { amount: pAmount, category: pCategory, account: pAccount, title: pTitle, type: pType } = useLocalSearchParams();
-  
   useEffect(() => {
-    if (!isEditing && (pAmount || pCategory || pAccount || pTitle)) {
-      if (pAmount) setAmount(normalizeMoneyDisplay(pAmount.toString()));
-      if (pTitle) setTitle(pTitle.toString());
-      if (pType && !contextualExpense) setType(pType as any);
-
-      if (pAccount && accounts.length > 0) {
-        const acc = accounts.find(a => a.id.toString() === pAccount.toString());
-        if (acc) setSelectedAccount(acc);
+    if (!isEditing && (pAmount || pCategory || accountParam || pTitle)) {
+      const pending = prefillPending.current;
+      if (pending.fields) {
+        pending.fields = false;
+        if (pAmount) setAmount(normalizeMoneyDisplay(pAmount.toString()));
+        if (pTitle) setTitle(pTitle.toString());
+        if (pType && !contextualExpense) setType(pType as any);
       }
 
-      if (pCategory && categories.length > 0) {
+      if (pending.account && accountParam && accounts.length > 0) {
+        const acc = accounts.find(a => a.id.toString() === accountParam);
+        if (acc) {
+          pending.account = false;
+          setSelectedAccount(acc);
+        }
+      }
+
+      if (pending.category && pCategory && categories.length > 0) {
         const cat = categories.find(c => c.id.toString() === pCategory.toString());
         if (cat) {
+          pending.category = false;
           setSelectedCategory({
             id: cat.id,
             label: cat.name,
@@ -260,7 +301,24 @@ export default function NewTransactionScreen() {
         }
       }
     }
-  }, [pAmount, pCategory, pAccount, pTitle, pType, accounts, categories, isEditing, contextualExpense]);
+  }, [pAmount, pCategory, accountParam, pTitle, pType, accounts, categories, isEditing, contextualExpense]);
+
+  useEffect(() => {
+    if (!stepsMode || !userId || accountParam) return;
+    let active = true;
+    readLastTransactionAccount(userId)
+      .then(value => { if (active) setRememberedAccount(value); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [stepsMode, userId, accountParam]);
+
+  useEffect(() => {
+    if (!rememberedAccount || originSettled.current) return;
+    const account = accounts.find(a => a.id.toString() === rememberedAccount);
+    if (!account || account.id === selectedDestinationAccount?.id) return;
+    originSettled.current = true;
+    setSelectedAccount(account);
+  }, [rememberedAccount, accounts]);
 
   // Lógica de tasas automáticas
   useEffect(() => {
@@ -282,16 +340,12 @@ export default function NewTransactionScreen() {
     if (rateSource === 'BCV') {
       const rate = summary?.rates?.[otherCurrency] || 1;
       setExchangeRate(rate.toString());
-    } else if (rateSource === 'PARALLEL') {
-      const bcv = summary?.rates?.[otherCurrency] || 1;
-      const rate = (bcv * 1.12).toFixed(2); // Spread simulado si no hay monitor explícito
-      setExchangeRate(rate);
     }
   }, [rateSource, selectedAccount, selectedDestinationAccount, summary, type]);
 
   const calculateDestinationAmount = () => {
     const val = parseFloat(amount || '0');
-    const parsedRate = parseFloat(exchangeRate);
+    const parsedRate = parseRate(exchangeRate);
     const rate = Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : 1;
     if (!selectedAccount || !selectedDestinationAccount) return val.toFixed(2);
 
@@ -327,11 +381,12 @@ export default function NewTransactionScreen() {
       return;
     }
     if (contextualExpense && contextualSaveStarted.current) return;
+    if (stepsMode && saveStarted.current) return;
     let newErrors: Record<string, string> = {};
     if (!selectedAccount) newErrors.account = 'Debes seleccionar una cuenta';
     if (parseFloat(amount) <= 0) newErrors.amount = 'El monto debe ser mayor a 0';
     if (type === 'TR' && !selectedDestinationAccount) newErrors.destination_account = 'Selecciona la cuenta destino';
-    const parsedExchangeRate = parseFloat(exchangeRate);
+    const parsedExchangeRate = parseRate(exchangeRate);
     if (type === 'TR' && (!Number.isFinite(parsedExchangeRate) || parsedExchangeRate <= 0)) {
       newErrors.exchange_rate = 'La tasa debe ser mayor a 0';
     }
@@ -368,11 +423,33 @@ export default function NewTransactionScreen() {
       : notes;
     if (notesPayload) payload.notes = notesPayload;
     if (!isTransfer && selectedCategory) payload.category = selectedCategory.id;
+    // Omitting the field on a PATCH would keep the stored category of the previous type.
+    else if (isEditing && editingTx && type !== editingTx.type) payload.category = null;
 
     if (isTransfer) {
       payload.destination_account = selectedDestinationAccount?.id;
       payload.exchange_rate = parsedExchangeRate;
       payload.destination_amount = parseFloat(calculateDestinationAmount());
+    }
+
+    if (stepsMode) {
+      saveStarted.current = true;
+      setSaving(true);
+      const destinationSymbol = currencyLabel(selectedDestinationAccount?.currency_detail?.code);
+      const crossCurrency = isTransfer && selectedAccount.currency_detail?.code !== selectedDestinationAccount.currency_detail?.code;
+      pendingReceipt.current = {
+        type,
+        amount,
+        symbol: currencyLabel(selectedAccount.currency_detail?.code),
+        accountId: selectedAccount.id,
+        accountName: selectedAccount.name,
+        categoryName: isTransfer ? undefined : selectedCategory?.label,
+        title: isTransfer ? undefined : title,
+        destinationName: isTransfer ? selectedDestinationAccount.name : undefined,
+        conversion: crossCurrency
+          ? { received: formatMoneyLabel(destinationSymbol, payload.destination_amount), rate: displayRate(payload.exchange_rate) }
+          : undefined,
+      };
     }
 
     mutation.mutate(payload);
@@ -521,6 +598,7 @@ export default function NewTransactionScreen() {
         queryClient.invalidateQueries({ queryKey: ['categories'] });
         
         // Selecciona la nueva categoría automáticamente
+        prefillPending.current.category = false;
         setSelectedCategory({
           id: newCategory.id,
           label: newCategory.name,
@@ -541,6 +619,61 @@ export default function NewTransactionScreen() {
   const accentColor = isIncome ? '#12b76a' : isExpense ? '#f04438' : '#465fff';
   const destinationAmount = calculateDestinationAmount();
   const individualMode = !!individualToken;
+
+  const changeType = (next: TransactionType) => {
+    if (next === type) return;
+    setType(next);
+    // A category belongs to one type.
+    setSelectedCategory(null);
+    prefillPending.current.category = false;
+    if (stepsMode) {
+      setSelectedDestinationAccount(null);
+      setErrors({});
+    }
+  };
+
+  const clearError = (field: string) => setErrors(prev => ({ ...prev, [field]: '' }));
+
+  const selectAccount = (accountId: string | number) => {
+    const account = accounts.find(a => a.id === accountId);
+    originSettled.current = true;
+    prefillPending.current.account = false;
+    setSelectedAccount(account);
+    if (stepsMode) {
+      clearError('account');
+      if (account && selectedDestinationAccount?.id === account.id) setSelectedDestinationAccount(null);
+    }
+  };
+
+  const showAmountStep = useCallback(() => setStep('amount'), []);
+
+  const resetEntry = () => {
+    const used = accounts.find(a => a.id === receipt?.accountId);
+    if (used) setSelectedAccount(used);
+    prefillPending.current = { fields: false, account: false, category: false };
+    saveStarted.current = false;
+    setType('EX');
+    setAmount('0.00');
+    setTitle('');
+    setNotes('');
+    setDate(new Date());
+    setSelectedCategory(null);
+    setSelectedDestinationAccount(null);
+    setRateSource('BCV');
+    setExchangeRate('1');
+    setErrors({});
+    setReceipt(null);
+    setStep('amount');
+  };
+
+  const accountOptions = (list: typeof accounts, icon: string) => list.map(a => ({
+    id: a.id,
+    label: a.name,
+    sublabel: stepsMode
+      ? formatMoneyLabel(currencyLabel(a.currency_detail?.code), a.balance)
+      : `${getCurrencySymbol(a.currency_detail.code)} ${formatCurrency(a.balance)}`,
+    icon,
+  }));
 
   if (individualMode && !individualSession) {
     return <SafeAreaView className="flex-1 bg-gray-950" edges={['top', 'bottom']}>
@@ -577,6 +710,115 @@ export default function NewTransactionScreen() {
     </SafeAreaView>;
   }
 
+  const modals = (
+    <>
+      <SelectModal isVisible={showAccountModal} onClose={() => setShowAccountModal(false)} title="Seleccionar Cuenta" options={accountOptions(accounts, 'briefcase-outline')} selectedValue={selectedAccount?.id} onSelect={(opt) => selectAccount(opt.id)} />
+      <SelectModal isVisible={showDestinationAccountModal} onClose={() => setShowDestinationAccountModal(false)} title="Hacia (Destino)" options={accountOptions(stepsMode ? accounts.filter(a => a.id !== selectedAccount?.id) : accounts, 'swap-horizontal-outline')} selectedValue={selectedDestinationAccount?.id} onSelect={(opt) => setSelectedDestinationAccount(accounts.find(a => a.id === opt.id))} />
+      <SelectModal
+        isVisible={showCategoryModal}
+        onClose={() => setShowCategoryModal(false)}
+        title="Selecciona Categoría"
+        options={financeService.getHierarchicalCategories(categories, type as 'IN' | 'EX')}
+        selectedValue={selectedCategory?.id}
+        onSelect={(opt) => { prefillPending.current.category = false; setSelectedCategory(opt); }}
+        footerLabel="Gestionar Categorías"
+        onFooterPress={() => {
+          setShowCategoryModal(false);
+          router.push('/category' as any);
+        }}
+      />
+
+      <CreateCategoryModal
+        isVisible={showCreateCategoryModal}
+        onClose={() => setShowCreateCategoryModal(false)}
+        onSubmit={handleCreateCategory}
+        type={type === 'IN' ? 'IN' : 'EX'}
+      />
+
+      <DatePickerBottomSheet
+        isVisible={showDatePicker}
+        onClose={() => setShowDatePicker(false)}
+        value={date}
+        onSelectDate={setDate}
+      />
+    </>
+  );
+
+  if (stepsMode) {
+    // Balances are read from the latest list; the selection itself only holds the choice.
+    const origin = selectedAccount && (accounts.find(a => a.id === selectedAccount.id) ?? selectedAccount);
+    const destination = selectedDestinationAccount;
+    const originCode = origin?.currency_detail?.code;
+    const destinationCode = destination?.currency_detail?.code;
+    const symbol = currencyLabel(originCode);
+    const destinationSymbol = currencyLabel(destinationCode);
+    const crossCurrency = isTransfer && !!origin && !!destination && originCode !== destinationCode;
+    const validRate = parseRate(exchangeRate) > 0;
+    const openAccounts = () => setShowAccountModal(true);
+
+    return (
+      <SafeAreaView className="flex-1 bg-gray-950" edges={['top', 'bottom']}>
+        {step === 'amount' && (
+          <AmountStep
+            type={type}
+            amount={amount}
+            symbol={symbol}
+            account={origin}
+            onTypeChange={changeType}
+            onPickAccount={openAccounts}
+            onKey={handleNumpadPress}
+            onDelete={handleNumpadDelete}
+            onContinue={() => setStep('data')}
+            onClose={() => router.back()}
+          />
+        )}
+        {step === 'data' && (
+          <DataStep
+            type={type}
+            amount={amount}
+            symbol={symbol}
+            errors={errors}
+            saving={saving}
+            dateLabel={date.toDateString() === new Date().toDateString() ? `Hoy, ${formattedDate}` : formattedDate}
+            categoryName={selectedCategory?.label}
+            accountName={origin ? [origin.name, symbol].filter(Boolean).join(' · ') : undefined}
+            accountDetail={isTransfer && origin ? `Disponible: ${formatMoneyLabel(symbol, origin.balance)}` : undefined}
+            destinationName={destination ? [destination.name, destinationSymbol].filter(Boolean).join(' · ') : undefined}
+            destinationDetail={destination && origin && (!crossCurrency || validRate) ? `Llega: ${formatMoneyLabel(destinationSymbol, destinationAmount)}` : undefined}
+            rate={crossCurrency ? {
+              source: rateSource,
+              value: exchangeRate,
+              from: originCode === 'VES' ? destinationSymbol : symbol,
+              to: originCode === 'VES' ? symbol : destinationSymbol,
+              onSourceChange: source => { setRateSource(source); clearError('exchange_rate'); },
+              onChange: value => { setExchangeRate(value); clearError('exchange_rate'); },
+            } : null}
+            title={title}
+            notes={notes}
+            onTypeChange={changeType}
+            onBack={showAmountStep}
+            onPickCategory={() => { setShowCategoryModal(true); clearError('category'); }}
+            onPickAccount={openAccounts}
+            onPickDestination={() => { setShowDestinationAccountModal(true); clearError('destination_account'); }}
+            onPickDate={() => setShowDatePicker(true)}
+            onTitleChange={value => { setTitle(value); clearError('title'); }}
+            onNotesChange={value => { setNotes(value); clearError('notes'); }}
+            onSave={handleSave}
+          />
+        )}
+        {step === 'done' && receipt && (
+          <ConfirmationStep
+            receipt={receipt}
+            onClose={() => router.back()}
+            onViewDetail={createdId => router.replace(`/transaction/${createdId}` as any)}
+            onRegisterAnother={resetEntry}
+          />
+        )}
+        {modals}
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView className="flex-1 bg-gray-950" edges={['top', 'bottom']}>
       {/* Header */}
@@ -595,7 +837,7 @@ export default function NewTransactionScreen() {
               disabled={individualMode}
               accessibilityRole="button"
               accessibilityState={{ disabled: individualMode, selected: type === t }}
-              onPress={() => { if (!individualMode) setType(t); }}
+              onPress={() => { if (!individualMode) changeType(t); }}
               className={`px-3 py-2 rounded-xl border ${type === t ? (t === 'IN' ? 'bg-success-500/20 border-success-500/30' : t === 'EX' ? 'bg-error-500/20 border-error-500/30' : 'bg-blue-500/20 border-blue-500/30') : 'border-transparent'}`}
             >
               <Typography variant="label" weight="bold" className={type === t ? (t === 'IN' ? 'text-success-500' : t === 'EX' ? 'text-error-500' : 'text-blue-500') : 'text-gray-500'} style={{ fontSize: 11 }}>
@@ -707,14 +949,14 @@ export default function NewTransactionScreen() {
               {selectedAccount && selectedDestinationAccount && selectedAccount.currency_detail?.code !== selectedDestinationAccount.currency_detail?.code && (
                 <View className="bg-white/5 border border-white/10 p-3 rounded-2xl">
                   <View className="flex-row bg-gray-900/50 p-1 rounded-xl mb-3 border border-white/5">
-                    {(['BCV', 'PARALLEL', 'MANUAL'] as const).map((s) => (
+                    {(['BCV', 'MANUAL'] as const).map((s) => (
                       <TouchableOpacity
                         key={s}
                         onPress={() => setRateSource(s)}
                         className={`flex-1 py-1.5 rounded-lg items-center ${rateSource === s ? 'bg-blue-600' : ''}`}
                       >
                         <Typography variant="label" weight="bold" className={rateSource === s ? 'text-white' : 'text-gray-500'} style={{ fontSize: 9 }}>
-                          {s === 'BCV' ? 'OFICIAL' : s === 'PARALLEL' ? 'MONITOR' : 'MANUAL'}
+                          {s === 'BCV' ? 'OFICIAL' : 'MANUAL'}
                         </Typography>
                       </TouchableOpacity>
                     ))}
@@ -729,7 +971,7 @@ export default function NewTransactionScreen() {
                           value={exchangeRate} 
                           onChangeText={setExchangeRate} 
                           editable={rateSource === 'MANUAL'}
-                          keyboardType="numeric" 
+                          keyboardType="decimal-pad"
                           className={`text-white text-base font-bold flex-1 p-0 ${rateSource === 'MANUAL' ? 'text-blue-400' : ''}`} 
                           placeholder="0.00" 
                           placeholderTextColor="#4b5563" 
@@ -865,35 +1107,7 @@ export default function NewTransactionScreen() {
           />
         </View>}
 
-      <SelectModal isVisible={showAccountModal} onClose={() => setShowAccountModal(false)} title="Seleccionar Cuenta" options={accounts.map(a => ({ id: a.id, label: a.name, sublabel: `${getCurrencySymbol(a.currency_detail.code)} ${formatCurrency(a.balance)}`, icon: 'briefcase-outline' }))} selectedValue={selectedAccount?.id} onSelect={(opt) => setSelectedAccount(accounts.find(a => a.id === opt.id))} />
-      <SelectModal isVisible={showDestinationAccountModal} onClose={() => setShowDestinationAccountModal(false)} title="Hacia (Destino)" options={accounts.map(a => ({ id: a.id, label: a.name, sublabel: `${getCurrencySymbol(a.currency_detail.code)} ${formatCurrency(a.balance)}`, icon: 'swap-horizontal-outline' }))} selectedValue={selectedDestinationAccount?.id} onSelect={(opt) => setSelectedDestinationAccount(accounts.find(a => a.id === opt.id))} />
-      <SelectModal 
-        isVisible={showCategoryModal} 
-        onClose={() => setShowCategoryModal(false)} 
-        title="Selecciona Categoría" 
-        options={financeService.getHierarchicalCategories(categories, type as 'IN' | 'EX')} 
-        selectedValue={selectedCategory?.id} 
-        onSelect={(opt) => setSelectedCategory(opt)}
-        footerLabel="Gestionar Categorías"
-        onFooterPress={() => {
-          setShowCategoryModal(false);
-          router.push('/category' as any);
-        }}
-      />
-
-      <CreateCategoryModal
-        isVisible={showCreateCategoryModal}
-        onClose={() => setShowCreateCategoryModal(false)}
-        onSubmit={handleCreateCategory}
-        type={type === 'IN' ? 'IN' : 'EX'}
-      />
-
-      <DatePickerBottomSheet
-        isVisible={showDatePicker}
-        onClose={() => setShowDatePicker(false)}
-        value={date}
-        onSelectDate={setDate}
-      />
+      {modals}
 
       <ConfirmModal
         isVisible={showDeleteConfirm}

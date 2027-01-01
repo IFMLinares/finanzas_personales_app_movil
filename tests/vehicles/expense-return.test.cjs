@@ -134,7 +134,12 @@ test('standalone expense keeps its original payload shape and back navigation', 
   const accounts = [{ id: 1, name: 'Cash', currency_detail: { code: 'USD', symbol: '$' }, balance: '10.00' }];
   const categories = [{ id: 3, name: 'Repairs', type: 'EX', icon: 'build-outline' }];
   const h = harness(({ react }) => ({
-    'expo-router': { useLocalSearchParams: () => ({ type: 'EX' }), useRouter: () => ({ canGoBack: () => true, back: () => navigation.push('back'), push() {} }) },
+    'expo-router': { useLocalSearchParams: () => ({ type: 'EX' }), useRouter: () => ({ canGoBack: () => true, back: () => navigation.push('back'), push() {} }), useFocusEffect: effect => react.useEffect(() => effect(), [effect]) },
+    'react-native': {
+      ...Object.fromEntries(['View', 'ScrollView', 'TouchableOpacity', 'TextInput', 'KeyboardAvoidingView'].map(name => [name, name])),
+      Platform: { OS: 'android' },
+      BackHandler: { addEventListener: () => ({ remove() {} }) },
+    },
     '@tanstack/react-query': {
       useQueryClient: () => ({ invalidateQueries() {} }),
       useQuery: ({ queryKey }) => ({ data: queryKey[0] === 'accounts' ? accounts : queryKey[0] === 'categories' ? categories : undefined }),
@@ -150,19 +155,22 @@ test('standalone expense keeps its original payload shape and back navigation', 
     '@/components/ui/SelectModal': { SelectModal: props => react.createElement('SelectModal', props) },
   }));
   h.mount(h.load('app/transaction/new.tsx').default, {});
-  h.find(node => node.type === 'TouchableOpacity' && text(node).includes('Seleccionar cuenta')).props.onPress();
+  const press = label => h.button(label).props.onPress();
+  press('1');
+  press('Elegir cuenta');
   h.find(node => node.type === 'SelectModal' && node.props.title === 'Seleccionar Cuenta').props.onSelect({ id: 1, label: 'Cash' });
-  h.find(node => node.type === 'TouchableOpacity' && text(node).includes('Seleccionar categoría')).props.onPress();
+  press('Continuar');
+  press('Categoría (opcional): Seleccionar categoría');
   h.find(node => node.type === 'SelectModal' && node.props.title === 'Selecciona Categoría').props.onSelect({ id: 3, label: 'Repairs', icon: 'build-outline' });
-  const keypad = h.find(node => node.type === 'CustomNumpad');
-  keypad.props.onPress('1');
-  h.render();
-  h.find(node => node.type === 'CustomNumpad').props.onConfirm();
+  press('Guardar gasto');
   await h.settle();
   assert.equal(calls.length, 1);
   assert.deepEqual(Object.keys(calls[0]), ['account', 'type', 'amount', 'date', 'category']);
   assert.equal(calls[0].type, 'EX');
   assert.equal(calls[0].amount, 0.01);
+  assert.match(text(h.render()), /Gasto registrado/);
+  assert.deepEqual(navigation, []);
+  press('Cerrar');
   assert.deepEqual(navigation, ['back']);
 });
 
