@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Registro de movimiento — Flujo combinado</title>
+<style>
+  :root {
+    --bg-root: #07090e; --bg-canvas: #0a0d14; --surface-base: #101828; --surface-elevated: #1a2231;
+    --brand-500: #465fff; --success-500: #12b76a; --error-500: #f04438;
+    --gray-800: #1d2939; --gray-900: #101828;
+    --ink-primary: #ffffff; --ink-secondary: #94a3b8; --vault-ves: #f43f5e;
+    --line: rgba(255,255,255,.08); --fill: rgba(255,255,255,.04);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg-canvas); color: var(--ink-primary); font: 16px/1.45 'Outfit', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; background: none; }
+  :focus-visible { outline: 2px solid var(--ink-primary); outline-offset: 2px; }
+  main { max-width: 1440px; margin: 0 auto; padding: 40px 24px 80px; }
+  h1 { font-size: 28px; font-weight: 600; letter-spacing: -.03em; }
+  h2 { font-size: 20px; font-weight: 600; margin: 56px 0 4px; }
+  .lead { color: var(--ink-secondary); max-width: 68ch; margin-top: 8px; font-size: 15px; }
+  .row { display: flex; flex-wrap: wrap; gap: 40px 32px; margin-top: 24px; }
+  figure { width: 390px; max-width: 100%; }
+  figcaption { color: var(--ink-secondary); font-size: 14px; margin-bottom: 12px; min-height: 42px; }
+  figcaption b { display: block; color: var(--ink-primary); font-weight: 600; }
+
+  .device { width: 100%; height: 800px; background: var(--bg-root); border: 1px solid var(--line); border-radius: 40px; overflow: hidden; position: relative; display: flex; flex-direction: column; }
+  .status { display: flex; justify-content: space-between; padding: 16px 28px 8px; font-size: 14px; font-weight: 600; flex: none; }
+  .head { display: flex; align-items: center; justify-content: space-between; padding: 8px 20px 12px; flex: none; }
+  .icon { width: 44px; height: 44px; border-radius: 12px; background: var(--fill); font-size: 18px; }
+  .ghost { width: 44px; }
+  .title { font-size: 16px; font-weight: 600; }
+  .seg { margin: 0 20px; padding: 4px; background: var(--fill); border-radius: 14px; display: flex; gap: 4px; flex: none; }
+  .seg button { flex: 1 1 auto; min-height: 44px; border-radius: 10px; color: var(--ink-secondary); font-size: 13px; font-weight: 600; }
+  .seg [aria-pressed=true] { background: var(--brand-500); color: var(--ink-primary); }
+
+  .hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 0; }
+  .cap { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-secondary); }
+  .amt { font-weight: 700; letter-spacing: -.04em; font-variant-numeric: tabular-nums; line-height: 1.1; white-space: nowrap; }
+  .amt small { font-size: .58em; margin-right: 6px; letter-spacing: 0; }
+  .hero .amt { font-size: 52px; }
+  .EX { color: var(--vault-ves); } .IN { color: var(--success-500); } .TR { color: #8b9aff; } .zero { color: var(--ink-secondary); }
+  .pill { min-height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid var(--line); background: var(--fill); font-size: 14px; font-weight: 600; margin-top: 6px; }
+  .pill span { color: var(--ink-secondary); font-weight: 400; }
+  .pad { flex: none; margin: 0 20px 20px; padding: 14px; background: var(--surface-base); border: 1px solid var(--line); border-radius: 24px; }
+  .keys { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; margin-bottom: 12px; }
+  .keys button { height: 54px; border: 1px solid var(--gray-800); border-radius: 16px; font-size: 22px; font-weight: 600; background: var(--gray-900); }
+  .keys button:active { background: var(--gray-800); }
+  .cta { width: 100%; height: 54px; border-radius: 16px; background: var(--brand-500); font-size: 15px; font-weight: 600; }
+  .cta:disabled { background: var(--surface-elevated); color: var(--ink-secondary); cursor: not-allowed; }
+  .alt { width: 100%; height: 50px; border-radius: 16px; border: 1px solid rgba(255,255,255,.14); font-size: 14px; font-weight: 600; }
+
+  .edit { display: block; margin: 12px auto 10px; padding: 4px 16px; border-radius: 16px; text-align: center; flex: none; }
+  .edit .amt { font-size: 38px; }
+  .edit .hint { font-size: 12px; color: var(--ink-secondary); }
+  .fields { flex: 1; overflow-y: auto; padding: 0 20px 12px; display: flex; flex-direction: column; gap: 11px; min-height: 0; }
+  .lab { display: block; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-secondary); margin: 0 4px 5px; }
+  .lab i { font-style: normal; text-transform: none; font-weight: 400; letter-spacing: 0; }
+  .box { width: 100%; height: 50px; padding: 0 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--fill); font-size: 15px; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+  .box.tall { height: 64px; } .box div { min-width: 0; } .box .sub { font-size: 13px; color: var(--ink-secondary); }
+  .ph, .box::placeholder, .chev { color: var(--ink-secondary); opacity: 1; }
+  .bad { border-color: var(--error-500); background: rgba(240,68,56,.06); }
+  .err { color: #ff8a80; font-size: 13px; margin: 4px 4px 0; }
+  .rate { border: 1px solid var(--line); border-radius: 16px; background: var(--fill); padding: 12px; }
+  .rate .seg { margin: 0 0 10px; } .rate .seg button { font-size: 12px; }
+  .rateline { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-secondary); }
+  .rateline input, .rateline b { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border-radius: 10px; color: var(--ink-primary); font-weight: 600; display: flex; align-items: center; }
+  .rateline input { border: 1px solid var(--brand-500); background: var(--bg-root); }
+  .foot { flex: none; padding: 10px 20px 20px; }
+
+  .done { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 32px 60px; gap: 18px; }
+  .ok { width: 80px; height: 80px; border-radius: 50%; display: grid; place-items: center; font-size: 38px; color: var(--success-500); background: rgba(18,183,106,.12); border: 1px solid rgba(18,183,106,.3); }
+  .done h3 { font-size: 22px; font-weight: 600; } .done .amt { font-size: 34px; }
+  .done p { color: var(--ink-secondary); font-size: 14px; overflow-wrap: anywhere; }
+  .done .acts { width: 100%; display: grid; gap: 12px; margin-top: 8px; }
+
+  .veil { position: absolute; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; }
+  .sheet { width: 100%; background: var(--surface-base); border-radius: 28px 28px 0 0; padding: 20px 20px 28px; }
+  .sheet header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; font-weight: 600; }
+  .opt { width: 100%; min-height: 56px; padding: 8px 14px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; font-size: 15px; text-align: left; }
+  .opt span { color: var(--ink-secondary); font-size: 13px; }
+  .opt[aria-pressed=true] { background: rgba(70,95,255,.18); }
+  @media (max-width: 420px) { main { padding: 24px 8px 48px; } .seg button { font-size: 12px; } .hero .amt { font-size: 42px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Registrar movimiento: monto, datos y confirmación</h1>
+  <p class="lead">Mezcla elegida: teclado primero, control Gasto / Ingreso / Transferencia en ambos pasos y la confirmación que te gustó. Los campos son los del formulario real. Datos y tasas ficticios; no se guarda nada.</p>
+
+  <div class="row"><figure>
+    <figcaption><b>Prototipo interactivo</b>Tocá el teclado, cambiá el tipo y recorré el flujo.</figcaption>
+    <div class="device" id="live"></div>
+  </figure></div>
+
+  <h2>Gasto</h2><div class="row" id="b-ex"></div>
+  <h2>Ingreso</h2><div class="row" id="b-in"></div>
+  <h2>Transferencia</h2><div class="row" id="b-tr"></div>
+  <h2>Estados a tener en cuenta</h2><div class="row" id="b-st"></div>
+</main>
+<script>
+const ACC = [
+  { id: 1, name: 'Bancamiga', cur: 'Bs', bal: 1248050 },
+  { id: 2, name: 'Banesco', cur: 'Bs', bal: 386000 },
+  { id: 3, name: 'Efectivo', cur: '$', bal: 24000 }
+];
+const CATS = { EX: ['Alimentación', 'Transporte', 'Servicios', 'Salud'], IN: ['Salario', 'Ventas', 'Reembolsos'] };
+const NAME = { EX: 'Gasto', IN: 'Ingreso', TR: 'Transferencia' };
+const RATES = { Oficial: '250,00' };
+const base = () => ({ step: 'amount', type: 'EX', cents: 0, acc: 1, dest: null, cat: null, title: '', notes: '', src: 'Oficial', rate: RATES.Oficial, sheet: null, err: {} });
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const money = c => (c / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const acc = id => ACC.find(a => a.id === id);
+const rateNum = s => parseFloat(s.rate.replace(/\./g, '').replace(',', '.'));
+const cross = s => s.type === 'TR' && s.acc && s.dest && acc(s.acc).cur !== acc(s.dest).cur;
+const arrives = s => !cross(s) ? s.cents : Math.round(acc(s.acc).cur === 'Bs' ? s.cents / rateNum(s) : s.cents * rateNum(s)) || 0;
+const sign = s => s.type === 'EX' ? '- ' : s.type === 'IN' ? '+ ' : '';
+const amt = s => `<div class="amt ${s.cents ? s.type : 'zero'}">${s.cents ? sign(s) : ''}<small>${s.acc ? acc(s.acc).cur : ''}</small>${money(s.cents)}</div>`;
+const seg = s => `<div class="seg" role="group" aria-label="Tipo de movimiento">${Object.keys(NAME).map(t => `<button data-a="type:${t}" aria-pressed="${s.type === t}">${NAME[t]}</button>`).join('')}</div>`;
+const head = (act, label, icon) => `<div class="head"><button class="icon" data-a="${act}" aria-label="${label}">${icon}</button><span class="title">Nuevo movimiento</span><span class="ghost"></span></div>`;
+const err = m => m ? `<p class="err" role="alert">${m}</p>` : '';
+const pick = (label, act, val, ph, e, opt) => `<div><span class="lab">${label}${opt ? ' <i>(opcional)</i>' : ''}</span><button class="box ${e ? 'bad' : ''}" data-a="${act}" aria-label="${label}: ${val ? esc(val) : ph}"><span class="${val ? '' : 'ph'}">${val ? esc(val) : ph}</span><span class="chev" aria-hidden="true">›</span></button>${err(e)}</div>`;
+const text = (label, key, val, ph) => `<label><span class="lab">${label} <i>(opcional)</i></span><input class="box" data-k="${key}" value="${esc(val)}" placeholder="${ph}"></label>`;
+const side = (label, act, a, sub, e) => `<div><span class="lab">${label}</span><button class="box tall ${e ? 'bad' : ''}" data-a="${act}"><div>${a ? `<div>${a.name}</div><div class="sub">${sub}</div>` : '<span class="ph">Seleccionar cuenta</span>'}</div><span class="chev" aria-hidden="true">›</span></button>${err(e)}</div>`;
+
+function amountStep(s) {
+  const a = acc(s.acc);
+  return head('close', 'Cerrar', '✕') + seg(s) + `
+    <div class="hero"><span class="cap">Monto</span>${amt(s)}
+      <button class="pill" data-a="sheet:acc">${a ? `<span>${s.type === 'TR' ? 'Desde' : 'Cuenta'}</span> ${a.name} · ${a.cur}` : 'Elegir cuenta'} ▾</button></div>
+    <div class="pad"><div class="keys">${['1','2','3','4','5','6','7','8','9','00','0','⌫'].map(k => `<button data-a="key:${k}"${k === '⌫' ? ' aria-label="Borrar"' : ''}>${k}</button>`).join('')}</div>
+      <button class="cta" data-a="next" ${s.cents && a ? '' : 'disabled'}>Continuar</button></div>`;
+}
+function rateBox(s) {
+  if (!cross(s)) return '';
+  return `<div class="rate"><span class="lab">Tasa de cambio</span>
+    <div class="seg" role="group" aria-label="Origen de la tasa">${['Oficial','Manual'].map(r => `<button data-a="src:${r}" aria-pressed="${s.src === r}">${r}</button>`).join('')}</div>
+    <div class="rateline"><span>1 $ =</span>${s.src === 'Manual' ? `<input data-k="rate" inputmode="decimal" aria-label="Tasa manual" value="${esc(s.rate)}">` : `<b>${s.rate}</b>`}<span>Bs</span></div>${err(s.err.rate)}</div>`;
+}
+function dataStep(s) {
+  const a = acc(s.acc), d = acc(s.dest);
+  const date = pick('Fecha', 'noop', 'Hoy, 1 ene 2027', '');
+  const fields = s.type === 'TR'
+    ? side('Desde', 'sheet:acc', a, a && `Disponible: ${a.cur} ${money(a.bal)}`) + side('Hacia', 'sheet:dest', d, d && `Llega: <b id="arr">${d.cur} ${money(arrives(s))}</b>`, s.err.dest) + rateBox(s) + date
+    : pick('Categoría', 'sheet:cat', s.cat, 'Seleccionar categoría', '', true) + pick('Cuenta', 'sheet:acc', a && `${a.name} · ${a.cur}`, 'Seleccionar cuenta') + text('Concepto', 'title', s.title, s.type === 'EX' ? 'Ej. Almuerzo, Gasolina' : 'Ej. Quincena, Venta') + text('Notas', 'notes', s.notes, 'Notas adicionales') + date;
+  return head('back', 'Volver al monto', '←') + seg(s) + `
+    <button class="edit" data-a="back" aria-label="Editar monto">${amt(s)}<span class="hint">Tocar para editar</span></button>
+    <div class="fields">${fields}</div>
+    <div class="foot"><button class="cta" data-a="save">Guardar ${NAME[s.type].toLowerCase()}</button></div>`;
+}
+function doneStep(s) {
+  const a = acc(s.acc), d = acc(s.dest);
+  const info = s.type === 'TR'
+    ? `${a.name} → ${d.name}${cross(s) ? `<br>Llegan ${d.cur} ${money(arrives(s))} · Tasa ${esc(s.rate)}` : ''}`
+    : [s.cat, a.name].filter(Boolean).map(esc).join(' · ') + (s.title ? '<br>' + esc(s.title) : '');
+  return `<div class="head"><button class="icon" data-a="reset" aria-label="Cerrar y volver a Inicio">✕</button></div>
+    <div class="done"><div class="ok" aria-hidden="true">✓</div><h3>${NAME[s.type]} ${s.type === 'TR' ? 'registrada' : 'registrado'}</h3>${amt(s)}<p>${info}</p>
+    <div class="acts"><button class="cta" data-a="noop">Ver detalle</button><button class="alt" data-a="reset">Registrar otro</button></div></div>`;
+}
+function sheet(s) {
+  if (!s.sheet) return '';
+  const cat = s.sheet === 'cat';
+  const list = cat ? CATS[s.type].map(c => [c, c, '', s.cat === c]) : ACC.filter(a => s.sheet !== 'dest' || a.id !== s.acc).map(a => [a.id, a.name, `${a.cur} ${money(a.bal)}`, s[s.sheet] === a.id]);
+  const t = cat ? 'Selecciona categoría' : s.sheet === 'dest' ? 'Hacia (destino)' : 'Seleccionar cuenta';
+  return `<div class="veil"><div class="sheet" role="dialog" aria-label="${t}"><header>${t}<button class="icon" data-a="sheet:" aria-label="Cerrar">✕</button></header>${list.map(([v, n, b, on]) => `<button class="opt" data-a="pick:${v}" aria-pressed="${on}">${n}<span>${b}</span></button>`).join('')}${cat ? '<button class="alt" data-a="noop" style="margin-top:10px">Gestionar categorías</button>' : ''}</div></div>`;
+}
+const view = s => '<div class="status" aria-hidden="true"><span>9:41</span><span>100%</span></div>' + ({ amount: amountStep, data: dataStep, done: doneStep })[s.step](s) + sheet(s);
+
+const live = document.getElementById('live');
+let S = base();
+function act(s, a) {
+  const i = a.indexOf(':'), k = i < 0 ? a : a.slice(0, i), v = i < 0 ? '' : a.slice(i + 1);
+  if (k === 'type' && v !== s.type) { s.type = v; s.cat = null; s.dest = null; s.err = {}; }
+  if (k === 'key') {
+    if (v === '⌫') s.cents = Math.floor(s.cents / 10);
+    else for (const d of v) if (String(s.cents).length < 11) s.cents = s.cents * 10 + +d;
+  }
+  if (k === 'next') s.step = 'data';
+  if (k === 'back') s.step = 'amount';
+  if (k === 'sheet') s.sheet = v || null;
+  if (k === 'src') { s.src = v; if (RATES[v]) s.rate = RATES[v]; }
+  if (k === 'pick') {
+    if (s.sheet === 'cat') s.cat = v; else s[s.sheet] = +v;
+    if (s.sheet === 'acc' && s.dest === s.acc) s.dest = null;
+    s.err = {}; s.sheet = null;
+  }
+  if (k === 'save') {
+    s.err = {};
+    if (s.type === 'TR' && !s.dest) s.err.dest = 'Selecciona la cuenta destino';
+    if (cross(s) && !(rateNum(s) > 0)) s.err.rate = 'La tasa debe ser mayor a 0';
+    if (!Object.keys(s.err).length) s.step = 'done';
+  }
+  return k === 'reset' || k === 'close' ? base() : s;
+}
+function draw(focus) {
+  live.innerHTML = view(S);
+  const el = S.sheet ? live.querySelector('.sheet button') : focus && [...live.querySelectorAll('[data-a]')].find(b => b.dataset.a === focus && !b.disabled);
+  (el || live.querySelector('button')).focus({ preventScroll: true });
+}
+live.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) { S = act(S, b.dataset.a); draw(b.dataset.a); } });
+live.addEventListener('input', e => { S[e.target.dataset.k] = e.target.value; const r = live.querySelector('#arr'); if (r) r.textContent = `${acc(S.dest).cur} ${money(arrives(S))}`; });
+live.addEventListener('keydown', e => { if (e.key === 'Escape' && S.sheet) { S.sheet = null; draw(); } });
+live.innerHTML = view(S);
+
+const board = (id, title, note, over) => {
+  const f = document.createElement('figure');
+  f.innerHTML = `<figcaption><b>${title}</b>${note}</figcaption><div class="device" inert>${view({ ...base(), ...over }).replace(' id="arr"', '')}</div>`;
+  document.getElementById(id).append(f);
+};
+const ex = { cents: 35000, cat: 'Alimentación', title: 'Almuerzo con el equipo' };
+const inc = { type: 'IN', cents: 1250000, cat: 'Salario', title: 'Quincena' };
+const tr = { type: 'TR', cents: 2000, acc: 3, dest: 1 };
+board('b-ex', '1. Monto', 'La cuenta define si el monto va en Bs o $.', { cents: 35000 });
+board('b-ex', '2. Datos', 'Los cinco campos reales del gasto.', { ...ex, step: 'data' });
+board('b-ex', '3. Confirmación', 'La vista que elegiste, con salida a Inicio.', { ...ex, step: 'done' });
+board('b-in', '1. Monto', 'Mismo paso, monto en verde.', { ...inc });
+board('b-in', '2. Datos', 'Mismos campos, con categorías de ingreso.', { ...inc, step: 'data' });
+board('b-in', '3. Confirmación', 'Mismo cierre, adaptado a ingreso.', { ...inc, step: 'done' });
+board('b-tr', '1. Monto', 'La cuenta pasa a ser «Desde».', { ...tr });
+board('b-tr', '2. Datos, monedas distintas', 'La tasa aparece solo en este caso.', { ...tr, step: 'data' });
+board('b-tr', '2. Datos, misma moneda', 'Sin tasa: llega el mismo monto.', { ...tr, acc: 2, cents: 150000, step: 'data' });
+board('b-tr', '3. Confirmación', 'Muestra cuánto salió y cuánto llegó.', { ...tr, step: 'done' });
+board('b-st', 'Sin cuenta elegida', 'Sin símbolo de moneda y sin poder continuar.', { acc: null });
+board('b-st', 'Elegir cuenta', 'Se abre desde el monto o desde los datos.', { cents: 35000, sheet: 'acc' });
+board('b-st', 'Falta un dato', 'El error queda junto al campo.', { ...tr, dest: null, step: 'data', err: { dest: 'Selecciona la cuenta destino' } });
+</script>
+</body>
+</html>

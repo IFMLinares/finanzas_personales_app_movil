@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Registro de movimiento — Selector de tipo</title>
+<style>
+  :root {
+    --bg-root: #07090e;
+    --bg-canvas: #0a0d14;
+    --surface-base: #101828;
+    --surface-elevated: #1a2231;
+    --surface-overlay: #262f41;
+    --brand-50: #eef2ff;
+    --brand-500: #465fff;
+    --brand-600: #3641f5;
+    --success-500: #12b76a;
+    --error-500: #f04438;
+    --gray-50: #f9fafb;
+    --gray-100: #f2f4f7;
+    --gray-200: #e4e7ec;
+    --gray-300: #d0d5dd;
+    --gray-400: #98a2b3;
+    --gray-500: #667085;
+    --gray-800: #1d2939;
+    --gray-900: #101828;
+    --gray-950: #07090e;
+    --ink-primary: #ffffff;
+    --ink-secondary: #94a3b8;
+    --ink-tertiary: #64748b;
+    --vault-ves: #f43f5e;
+    --radius-2xl: 16px;
+    --radius-3xl: 24px;
+    --radius-4xl: 32px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: 'Outfit', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .page {
+    min-height: 100vh;
+    padding: 48px 32px 80px;
+    max-width: 1440px;
+    margin: 0 auto;
+  }
+
+  .header {
+    margin-bottom: 48px;
+    max-width: 800px;
+  }
+
+  .header .eyebrow {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-tertiary);
+    margin-bottom: 8px;
+  }
+
+  .header h1 {
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    color: var(--ink-primary);
+    margin-bottom: 12px;
+  }
+
+  .header .tradeoff {
+    font-size: 14px;
+    color: var(--ink-secondary);
+    max-width: 600px;
+  }
+
+  .frames {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 64px;
+    justify-items: center;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+
+  .frame-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .frame-label {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--ink-tertiary);
+  }
+
+  .frame-desc {
+    font-size: 13px;
+    color: var(--ink-secondary);
+    text-align: center;
+    max-width: 360px;
+  }
+
+  /* Mobile device frame */
+  .device {
+    width: 390px;
+    height: 844px;
+    background: var(--bg-root);
+    border-radius: 40px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+    position: relative;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  }
+
+  .status-bar {
+    height: 54px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 28px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+
+  .status-bar .right {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .screen {
+    position: absolute;
+    top: 54px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-root);
+  }
+
+  /* Landing screen */
+  .landing {
+    flex: 1;
+    padding: 40px 24px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .landing-header {
+    margin-bottom: 40px;
+  }
+
+  .landing-title {
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    color: var(--ink-primary);
+    margin-bottom: 8px;
+  }
+
+  .landing-subtitle {
+    font-size: 14px;
+    color: var(--ink-secondary);
+  }
+
+  .type-cards {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .type-card {
+    flex: 1;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-3xl);
+    padding: 24px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    cursor: pointer;
+    transition: background 200ms ease, border-color 200ms ease;
+  }
+
+  .type-card:hover {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+
+  .type-card:focus-visible {
+    outline: 2px solid var(--brand-500);
+    outline-offset: 2px;
+  }
+
+  .type-card-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+    flex-shrink: 0;
+  }
+
+  .type-card.gasto .type-card-icon {
+    background: rgba(244, 63, 94, 0.12);
+    color: var(--vault-ves);
+  }
+
+  .type-card.ingreso .type-card-icon {
+    background: rgba(18, 183, 106, 0.12);
+    color: var(--success-500);
+  }
+
+  .type-card.transferencia .type-card-icon {
+    background: rgba(70, 95, 255, 0.12);
+    color: var(--brand-500);
+  }
+
+  .type-card-content {
+    flex: 1;
+  }
+
+  .type-card-title {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--ink-primary);
+    margin-bottom: 4px;
+  }
+
+  .type-card-desc {
+    font-size: 13px;
+    color: var(--ink-secondary);
+  }
+
+  .type-card-arrow {
+    font-size: 20px;
+    color: var(--ink-tertiary);
+  }
+
+  /* Form screen */
+  .nav-header {
+    padding: 12px 20px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .nav-back {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-primary);
+    border: none;
+    cursor: pointer;
+  }
+
+  .nav-back:focus-visible {
+    outline: 2px solid var(--brand-500);
+    outline-offset: 2px;
+  }
+
+  .nav-title {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--ink-primary);
+  }
+
+  .nav-spacer {
+    width: 40px;
+  }
+
+  .type-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    background: rgba(244, 63, 94, 0.12);
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--vault-ves);
+    margin: 0 20px 16px;
+    width: fit-content;
+  }
+
+  .amount-display {
+    padding: 12px 20px 24px;
+    text-align: center;
+  }
+
+  .amount-label {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-tertiary);
+    margin-bottom: 8px;
+  }
+
+  .amount-value {
+    font-size: 40px;
+    font-weight: 700;
+    letter-spacing: -0.05em;
+    color: var(--vault-ves);
+  }
+
+  .amount-currency {
+    font-size: 24px;
+    color: var(--vault-ves);
+    opacity: 0.7;
+    margin-right: 4px;
+  }
+
+  /* Form fields */
+  .form-fields {
+    flex: 1;
+    padding: 0 20px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .field-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--ink-tertiary);
+    padding-left: 4px;
+  }
+
+  .field-input {
+    height: 56px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-2xl);
+    padding: 0 16px;
+    color: var(--ink-primary);
+    font-size: 15px;
+    font-family: inherit;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+  }
+
+  .field-input:focus-visible {
+    outline: 2px solid var(--brand-500);
+    outline-offset: 2px;
+  }
+
+  .field-input .value {
+    color: var(--ink-primary);
+  }
+
+  .field-input .placeholder {
+    color: var(--ink-tertiary);
+  }
+
+  .field-input .chevron {
+    color: var(--ink-tertiary);
+    font-size: 14px;
+  }
+
+  /* Primary button */
+  .primary-action {
+    padding: 16px 20px 32px;
+  }
+
+  .btn-primary {
+    width: 100%;
+    height: 56px;
+    background: var(--brand-500);
+    border: none;
+    border-radius: var(--radius-2xl);
+    color: var(--ink-primary);
+    font-size: 15px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    letter-spacing: -0.01em;
+  }
+
+  .btn-primary:focus-visible {
+    outline: 2px solid var(--ink-primary);
+    outline-offset: 2px;
+  }
+
+  .btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* Success state */
+  .success-screen {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 40px 32px;
+    text-align: center;
+    gap: 24px;
+  }
+
+  .success-icon {
+    width: 80px;
+    height: 80px;
+    border-radius: 50%;
+    background: rgba(18, 183, 106, 0.12);
+    border: 1px solid rgba(18, 183, 106, 0.25);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--success-500);
+    font-size: 40px;
+  }
+
+  .success-title {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--ink-primary);
+  }
+
+  .success-detail {
+    font-size: 14px;
+    color: var(--ink-secondary);
+    line-height: 1.5;
+  }
+
+  .success-amount {
+    font-size: 32px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: var(--vault-ves);
+  }
+
+  .success-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    margin-top: 12px;
+  }
+
+  .btn-secondary {
+    height: 48px;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: var(--radius-2xl);
+    color: var(--ink-primary);
+    font-size: 14px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  .btn-secondary:focus-visible {
+    outline: 2px solid var(--brand-500);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+
+  @media (max-width: 900px) {
+    .frames { grid-template-columns: 1fr; gap: 48px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="header">
+    <div class="eyebrow">Alternativa 2</div>
+    <h1>Selector de tipo antes del formulario</h1>
+    <p class="tradeoff">
+      <strong>Tradeoff:</strong> elección explícita del tipo de movimiento antes de mostrar el formulario. Reduce errores de tipo (Gasto vs Ingreso); pero agrega un paso adicional para el caso más común.
+    </p>
+  </header>
+
+  <div class="frames">
+    <!-- Frame 1: Landing con selector de tipo -->
+    <div class="frame-wrap">
+      <div class="frame-label">Pantalla de selección</div>
+      <div class="device" role="img" aria-label="Pantalla con tres tarjetas: Gasto, Ingreso, Transferencia">
+        <div class="status-bar">
+          <span>9:41</span>
+          <span class="right">
+            <span>••••</span>
+            <span>100%</span>
+          </span>
+        </div>
+        <div class="screen">
+          <div class="landing">
+            <div class="landing-header">
+              <h2 class="landing-title">¿Qué quieres registrar?</h2>
+              <p class="landing-subtitle">Elige el tipo de movimiento</p>
+            </div>
+
+            <div class="type-cards">
+              <div class="type-card gasto" tabindex="0" role="button" aria-label="Registrar gasto">
+                <div class="type-card-icon" aria-hidden="true">↓</div>
+                <div class="type-card-content">
+                  <div class="type-card-title">Gasto</div>
+                  <div class="type-card-desc">Salida de dinero</div>
+                </div>
+                <span class="type-card-arrow" aria-hidden="true">›</span>
+              </div>
+
+              <div class="type-card ingreso" tabindex="0" role="button" aria-label="Registrar ingreso">
+                <div class="type-card-icon" aria-hidden="true">↑</div>
+                <div class="type-card-content">
+                  <div class="type-card-title">Ingreso</div>
+                  <div class="type-card-desc">Entrada de dinero</div>
+                </div>
+                <span class="type-card-arrow" aria-hidden="true">›</span>
+              </div>
+
+              <div class="type-card transferencia" tabindex="0" role="button" aria-label="Registrar transferencia">
+                <div class="type-card-icon" aria-hidden="true">⇄</div>
+                <div class="type-card-content">
+                  <div class="type-card-title">Transferencia</div>
+                  <div class="type-card-desc">Entre cuentas</div>
+                </div>
+                <span class="type-card-arrow" aria-hidden="true">›</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="frame-desc">
+        Tres tarjetas grandes con iconos y descripciones. Cada una lleva al formulario con el tipo ya seleccionado.
+      </p>
+    </div>
+
+    <!-- Frame 2: Formulario con tipo seleccionado -->
+    <div class="frame-wrap">
+      <div class="frame-label">Después de elegir "Gasto"</div>
+      <div class="device" role="img" aria-label="Formulario de gasto con monto Bs 350,00">
+        <div class="status-bar">
+          <span>9:41</span>
+          <span class="right">
+            <span>••••</span>
+            <span>100%</span>
+          </span>
+        </div>
+        <div class="screen">
+          <div class="nav-header">
+            <button class="nav-back" aria-label="Volver">←</button>
+            <span class="nav-title">Nuevo movimiento</span>
+            <span class="nav-spacer"></span>
+          </div>
+
+          <div class="type-badge">
+            <span aria-hidden="true">↓</span>
+            <span>Gasto</span>
+          </div>
+
+          <div class="amount-display">
+            <div class="amount-label">Monto</div>
+            <div class="amount-value">
+              <span class="amount-currency">Bs</span>350,00
+            </div>
+          </div>
+
+          <div class="form-fields">
+            <div class="field">
+              <label class="field-label">Categoría</label>
+              <div class="field-input" tabindex="0" role="button">
+                <span class="value">Alimentación</span>
+                <span class="chevron">›</span>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">Método de pago</label>
+              <div class="field-input" tabindex="0" role="button">
+                <span class="value">Bancamiga</span>
+                <span class="chevron">›</span>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">Descripción</label>
+              <div class="field-input" tabindex="0" role="button">
+                <span class="value">Almuerzo con el equipo</span>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">Fecha</label>
+              <div class="field-input" tabindex="0" role="button">
+                <span class="value">Hoy, 15 ene</span>
+                <span class="chevron">›</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="primary-action">
+            <button class="btn-primary">Guardar gasto</button>
+          </div>
+        </div>
+      </div>
+      <p class="frame-desc">
+        El badge "Gasto" confirma la selección previa. El formulario ya tiene datos listos para guardar.
+      </p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,1293 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1440">
+<title>Finanzas Móvil — Design System</title>
+<style>
+  :root {
+    /* Brand */
+    --brand-50: #eef2ff;
+    --brand-100: #e0e7ff;
+    --brand-500: #465fff;
+    --brand-600: #3641f5;
+    /* Semantic */
+    --success-500: #12b76a;
+    --success-50: #ecfdf3;
+    --error-500: #f04438;
+    --error-50: #fef3f2;
+    --warning-500: #f79009;
+    /* Gray */
+    --gray-50: #f9fafb;
+    --gray-100: #f2f4f7;
+    --gray-200: #e4e7ec;
+    --gray-300: #d0d5dd;
+    --gray-400: #98a2b3;
+    --gray-500: #667085;
+    --gray-800: #1d2939;
+    --gray-900: #101828;
+    --gray-950: #07090e;
+    --gray-dark: #0a0d14;
+    /* Ink */
+    --ink-primary: #ffffff;
+    --ink-secondary: #94a3b8;
+    --ink-tertiary: #64748b;
+    --ink-muted: #475569;
+    /* Surface */
+    --surface-base: #101828;
+    --surface-elevated: #1a2231;
+    --surface-overlay: #262f41;
+    /* Vault */
+    --vault-usd: #465fff;
+    --vault-eur: #3b82f6;
+    --vault-usdt: #14b8a6;
+    --vault-ves: #f43f5e;
+    /* Component-local */
+    --emerald-accent: #10b981;
+    --violet-accent: #8b5cf6;
+    --violet-soft: #a78bfa;
+    /* Radius */
+    --radius-xl: 12px;
+    --radius-2xl: 16px;
+    --radius-3xl: 24px;
+    --radius-32: 32px;
+    --radius-40: 40px;
+    /* Motion */
+    --motion-fast: 200ms;
+    --motion-normal: 250ms;
+    --motion-slow: 300ms;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--gray-950);
+    color: var(--ink-primary);
+    font-family: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    width: 1440px;
+    margin: 0 auto;
+    padding: 64px 80px 120px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* --- Header --- */
+  .header {
+    margin-bottom: 80px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    padding-bottom: 48px;
+  }
+  .header__eyebrow {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ink-tertiary);
+    margin-bottom: 16px;
+  }
+  .header__title {
+    font-size: 36px;
+    font-weight: 700;
+    letter-spacing: -0.05em;
+    color: var(--ink-primary);
+    margin-bottom: 12px;
+  }
+  .header__subtitle {
+    font-size: 14px;
+    color: var(--ink-secondary);
+    max-width: 640px;
+    line-height: 1.6;
+  }
+  .header__meta {
+    display: flex;
+    gap: 32px;
+    margin-top: 24px;
+  }
+  .header__meta-item {
+    font-size: 12px;
+    color: var(--ink-tertiary);
+  }
+  .header__meta-item strong {
+    color: var(--ink-secondary);
+    font-weight: 600;
+  }
+
+  /* --- Sections --- */
+  .section {
+    margin-bottom: 80px;
+  }
+  .section__label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ink-tertiary);
+    margin-bottom: 8px;
+  }
+  .section__title {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--ink-primary);
+    margin-bottom: 32px;
+  }
+
+  /* --- Color groups --- */
+  .color-group {
+    margin-bottom: 32px;
+  }
+  .color-group__name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-bottom: 12px;
+  }
+  .color-grid {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .swatch {
+    width: 80px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+  .swatch__color {
+    height: 56px;
+  }
+  .swatch__info {
+    padding: 8px;
+    background: rgba(255,255,255,0.03);
+  }
+  .swatch__name {
+    font-size: 10px;
+    color: var(--ink-secondary);
+    font-weight: 600;
+    margin-bottom: 2px;
+  }
+  .swatch__value {
+    font-size: 9px;
+    color: var(--ink-tertiary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  /* --- Type scale --- */
+  .type-row {
+    display: flex;
+    align-items: baseline;
+    padding: 24px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+    gap: 40px;
+  }
+  .type-row__meta {
+    width: 180px;
+    flex-shrink: 0;
+  }
+  .type-row__variant {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ink-tertiary);
+    margin-bottom: 4px;
+  }
+  .type-row__spec {
+    font-size: 11px;
+    color: var(--ink-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  .type-row__sample {
+    flex: 1;
+    color: var(--ink-primary);
+  }
+
+  /* --- Radius --- */
+  .radius-grid {
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+    align-items: flex-end;
+  }
+  .radius-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+  .radius-shape {
+    width: 96px;
+    height: 96px;
+    border: 2px solid var(--brand-500);
+    background: rgba(70, 95, 255, 0.06);
+  }
+  .radius-label {
+    font-size: 11px;
+    color: var(--ink-secondary);
+    text-align: center;
+  }
+  .radius-value {
+    font-size: 10px;
+    color: var(--ink-tertiary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  /* --- Glass cards --- */
+  .glass-grid {
+    display: flex;
+    gap: 24px;
+  }
+  .glass-card {
+    flex: 1;
+    height: 180px;
+    border-radius: 24px;
+    overflow: hidden;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    position: relative;
+  }
+  .glass-card--low {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.05);
+  }
+  .glass-card--medium {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.1);
+  }
+  .glass-card--high {
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.2);
+  }
+  .glass-card__label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .glass-card__sublabel {
+    font-size: 10px;
+    color: var(--ink-tertiary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    margin-top: 4px;
+  }
+  .glass-bg {
+    position: relative;
+    padding: 32px;
+    border-radius: 32px;
+    background: linear-gradient(135deg, var(--gray-900), var(--surface-overlay));
+    border: 1px solid rgba(255,255,255,0.04);
+  }
+  .glass-bg::before {
+    content: '';
+    position: absolute;
+    top: -20px;
+    right: -20px;
+    width: 200px;
+    height: 200px;
+    border-radius: 50%;
+    background: radial-gradient(circle, var(--brand-500) 0%, transparent 70%);
+    opacity: 0.15;
+  }
+
+  /* --- Shadows --- */
+  .shadow-grid {
+    display: flex;
+    gap: 32px;
+    align-items: center;
+  }
+  .shadow-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+  .shadow-shape {
+    width: 96px;
+    height: 96px;
+    border-radius: 24px;
+    background: var(--brand-500);
+  }
+  .shadow-shape--fab {
+    box-shadow: 0 12px 16px rgba(0,0,0,0.4);
+  }
+  .shadow-shape--toast {
+    border-radius: 16px;
+    background: var(--gray-900);
+    border: 1px solid rgba(255,255,255,0.1);
+    box-shadow: 0 10px 15px rgba(0,0,0,0.25);
+  }
+  .shadow-shape--modal {
+    border-radius: 32px;
+    background: var(--gray-900);
+    border: 1px solid rgba(255,255,255,0.1);
+    box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5);
+  }
+
+  /* --- Motion --- */
+  .motion-grid {
+    display: flex;
+    gap: 32px;
+  }
+  .motion-card {
+    flex: 1;
+    border-radius: 24px;
+    border: 1px solid rgba(255,255,255,0.06);
+    background: rgba(255,255,255,0.03);
+    padding: 24px;
+  }
+  .motion-card__title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink-primary);
+    margin-bottom: 16px;
+  }
+  .motion-track {
+    height: 4px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 2px;
+    position: relative;
+    margin-bottom: 12px;
+  }
+  .motion-fill {
+    height: 100%;
+    border-radius: 2px;
+    background: var(--brand-500);
+  }
+  .motion-fill--200 { width: 40%; }
+  .motion-fill--250 { width: 50%; }
+  .motion-fill--300 { width: 60%; }
+  .motion-spec {
+    font-size: 10px;
+    color: var(--ink-tertiary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  /* --- Components --- */
+  .component-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 32px;
+  }
+  .component-card {
+    border-radius: 24px;
+    border: 1px solid rgba(255,255,255,0.06);
+    background: rgba(255,255,255,0.03);
+    padding: 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .component-card__title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  /* Component approximations */
+  .app-btn {
+    height: 56px;
+    border-radius: 16px;
+    background: var(--brand-500);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-size: 18px;
+    font-weight: 700;
+    cursor: default;
+    width: 100%;
+  }
+  .app-btn--outline {
+    background: transparent;
+    border: 1px solid var(--gray-800);
+  }
+  .app-input-wrap {
+    margin-bottom: 16px;
+  }
+  .app-input-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: rgba(255,255,255,0.9);
+    margin-bottom: 8px;
+    margin-left: 4px;
+  }
+  .app-input {
+    height: 56px;
+    border-radius: 16px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.1);
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    color: rgba(255,255,255,0.7);
+    font-size: 16px;
+  }
+  .app-input--focused {
+    border-color: var(--brand-500);
+    background: rgba(70, 95, 255, 0.05);
+  }
+  .app-input--error {
+    border-color: rgba(240, 68, 56, 0.5);
+  }
+  .app-input-error {
+    font-size: 14px;
+    color: var(--error-500);
+    margin-top: 4px;
+    margin-left: 4px;
+  }
+  .app-glass-card {
+    border-radius: 24px;
+    overflow: hidden;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.1);
+    padding: 24px;
+  }
+  .app-glass-card__title {
+    font-size: 20px;
+    font-weight: 700;
+    color: white;
+    margin-bottom: 8px;
+  }
+  .app-glass-card__text {
+    font-size: 14px;
+    color: var(--ink-secondary);
+    line-height: 1.5;
+  }
+  .app-fab {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    background: var(--brand-500);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 12px 16px rgba(0,0,0,0.4);
+    color: white;
+    font-size: 32px;
+    font-weight: 300;
+  }
+  .app-toast {
+    width: 90%;
+    max-width: 400px;
+    border-radius: 16px;
+    overflow: hidden;
+    position: relative;
+    border: 1px solid;
+    box-shadow: 0 10px 15px rgba(0,0,0,0.25);
+  }
+  .app-toast--success {
+    background: rgba(18, 183, 106, 0.15);
+    border-color: rgba(18, 183, 106, 0.4);
+  }
+  .app-toast--error {
+    background: rgba(240, 68, 56, 0.15);
+    border-color: rgba(240, 68, 56, 0.4);
+  }
+  .app-toast--info {
+    background: rgba(70, 95, 255, 0.15);
+    border-color: rgba(70, 95, 255, 0.4);
+  }
+  .app-toast__inner {
+    display: flex;
+    align-items: center;
+    padding: 14px 16px;
+    gap: 12px;
+  }
+  .app-toast__icon {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .app-toast__text {
+    font-size: 16px;
+    color: white;
+    flex: 1;
+  }
+  .app-sheet {
+    width: 100%;
+    background: var(--gray-950);
+    border-top: 1px solid rgba(255,255,255,0.1);
+    border-radius: 40px 40px 0 0;
+    padding: 16px 32px 32px;
+  }
+  .app-sheet__handle {
+    width: 48px;
+    height: 6px;
+    background: rgba(255,255,255,0.1);
+    border-radius: 3px;
+    margin: 0 auto 24px;
+  }
+  .app-sheet__title {
+    font-size: 20px;
+    font-weight: 700;
+    color: white;
+    margin-bottom: 16px;
+  }
+  .app-sheet__option {
+    border-radius: 24px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.05);
+    padding: 20px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 8px;
+  }
+  .app-sheet__option--selected {
+    background: rgba(70, 95, 255, 0.1);
+    border-color: var(--brand-500);
+  }
+  .app-sheet__option-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 16px;
+    background: rgba(255,255,255,0.05);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    color: var(--ink-secondary);
+  }
+  .app-sheet__option--selected .app-sheet__option-icon {
+    background: rgba(70, 95, 255, 0.2);
+    color: var(--brand-500);
+  }
+  .app-sheet__option-text {
+    flex: 1;
+  }
+  .app-sheet__option-label {
+    font-size: 16px;
+    font-weight: 600;
+    color: white;
+  }
+  .app-sheet__option--selected .app-sheet__option-label {
+    color: var(--brand-500);
+    font-weight: 700;
+  }
+  .app-sheet__option-sublabel {
+    font-size: 14px;
+    color: var(--ink-tertiary);
+    margin-top: 2px;
+  }
+  .app-sheet__option-check {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--brand-500);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-size: 12px;
+  }
+
+  /* --- Sources table --- */
+  .sources-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .sources-table th {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ink-tertiary);
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  .sources-table td {
+    font-size: 13px;
+    color: var(--ink-secondary);
+    padding: 10px 16px;
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+  }
+  .sources-table td:first-child {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: var(--ink-tertiary);
+    font-size: 12px;
+  }
+
+  /* --- Vault row --- */
+  .vault-grid {
+    display: flex;
+    gap: 16px;
+  }
+  .vault-item {
+    flex: 1;
+    border-radius: 16px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .vault-item__currency {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-weight: 600;
+  }
+  .vault-item__amount {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+  .vault-item__label {
+    font-size: 11px;
+  }
+
+  /* --- Spacing reference --- */
+  .spacing-grid {
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+    align-items: flex-end;
+  }
+  .spacing-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .spacing-bar {
+    background: var(--brand-500);
+    opacity: 0.5;
+    border-radius: 2px;
+    height: 4px;
+  }
+  .spacing-label {
+    font-size: 10px;
+    color: var(--ink-tertiary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header__eyebrow">Design System</div>
+    <h1 class="header__title">Finanzas Móvil</h1>
+    <p class="header__subtitle">
+      Sistema de diseño sincronizado desde las fuentes del proyecto. Todos los tokens, componentes y valores documentados provienen de archivos existentes — sin valores inventados.
+    </p>
+    <div class="header__meta">
+      <div class="header__meta-item"><strong>Tecnología:</strong> Expo / React Native + NativeWind</div>
+      <div class="header__meta-item"><strong>Fuente:</strong> Outfit (400, 600, 700)</div>
+      <div class="header__meta-item"><strong>Modo:</strong> Dark only</div>
+      <div class="header__meta-item"><strong>18 tokens</strong> de color · <strong>7 variantes</strong> tipográficas · <strong>13 componentes</strong> UI</div>
+    </div>
+  </header>
+
+  <!-- Colors: Brand -->
+  <section class="section">
+    <div class="section__label">01 — Color</div>
+    <h2 class="section__title">Brand</h2>
+    <div class="color-grid">
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--brand-50);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">brand-50</div>
+          <div class="swatch__value">#eef2ff</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--brand-100);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">brand-100</div>
+          <div class="swatch__value">#e0e7ff</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--brand-500);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">brand-500</div>
+          <div class="swatch__value">#465fff</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--brand-600);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">brand-600</div>
+          <div class="swatch__value">#3641f5</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Colors: Semantic -->
+  <section class="section">
+    <h2 class="section__title">Semánticos</h2>
+    <div class="color-grid">
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--success-50);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">success-50</div>
+          <div class="swatch__value">#ecfdf3</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--success-500);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">success-500</div>
+          <div class="swatch__value">#12b76a</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--error-50);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">error-50</div>
+          <div class="swatch__value">#fef3f2</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--error-500);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">error-500</div>
+          <div class="swatch__value">#f04438</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--warning-500);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">warning-500</div>
+          <div class="swatch__value">#f79009</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Colors: Gray scale -->
+  <section class="section">
+    <h2 class="section__title">Escala de grises</h2>
+    <div class="color-grid">
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--gray-50);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">gray-50</div>
+          <div class="swatch__value">#f9fafb</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--gray-100);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">gray-100</div>
+          <div class="swatch__value">#f2f4f7</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--gray-200);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">gray-200</div>
+          <div class="swatch__value">#e4e7ec</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--gray-300);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">gray-300</div>
+          <div class="swatch__value">#d0d5dd</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--gray-400);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">gray-400</div>
+          <div class="swatch__value">#98a2b3</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--gray-500);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">gray-500</div>
+          <div class="swatch__value">#667085</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--gray-800);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">gray-800</div>
+          <div class="swatch__value">#1d2939</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--gray-900);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">gray-900</div>
+          <div class="swatch__value">#101828</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--gray-950);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">gray-950</div>
+          <div class="swatch__value">#07090e</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Colors: Ink -->
+  <section class="section">
+    <h2 class="section__title">Texto (ink)</h2>
+    <div class="color-grid">
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--ink-primary);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">ink-primary</div>
+          <div class="swatch__value">#ffffff</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--ink-secondary);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">ink-secondary</div>
+          <div class="swatch__value">#94a3b8</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--ink-tertiary);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">ink-tertiary</div>
+          <div class="swatch__value">#64748b</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--ink-muted);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">ink-muted</div>
+          <div class="swatch__value">#475569</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Colors: Surface -->
+  <section class="section">
+    <h2 class="section__title">Superficies</h2>
+    <div class="color-grid">
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--surface-base); border-color: rgba(255,255,255,0.1);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">surface-base</div>
+          <div class="swatch__value">#101828</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--surface-elevated);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">surface-elevated</div>
+          <div class="swatch__value">#1a2231</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="swatch__color" style="background: var(--surface-overlay);"></div>
+        <div class="swatch__info">
+          <div class="swatch__name">surface-overlay</div>
+          <div class="swatch__value">#262f41</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Colors: Vault -->
+  <section class="section">
+    <h2 class="section__title">Vault — Monedas</h2>
+    <div class="vault-grid">
+      <div class="vault-item" style="background: rgba(70, 95, 255, 0.08); border: 1px solid rgba(70, 95, 255, 0.2); border-radius: 16px;">
+        <div class="vault-item__currency" style="color: var(--vault-usd);">USD</div>
+        <div class="vault-item__amount" style="color: var(--vault-usd);">$1.250,00</div>
+        <div class="vault-item__label" style="color: var(--ink-tertiary);">vault-usd · #465fff</div>
+      </div>
+      <div class="vault-item" style="background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.2); border-radius: 16px;">
+        <div class="vault-item__currency" style="color: var(--vault-eur);">EUR</div>
+        <div class="vault-item__amount" style="color: var(--vault-eur);">€1.140,50</div>
+        <div class="vault-item__label" style="color: var(--ink-tertiary);">vault-eur · #3b82f6</div>
+      </div>
+      <div class="vault-item" style="background: rgba(20, 184, 166, 0.08); border: 1px solid rgba(20, 184, 166, 0.2); border-radius: 16px;">
+        <div class="vault-item__currency" style="color: var(--vault-usdt);">USDT</div>
+        <div class="vault-item__amount" style="color: var(--vault-usdt);">₮800,00</div>
+        <div class="vault-item__label" style="color: var(--ink-tertiary);">vault-usdt · #14b8a6</div>
+      </div>
+      <div class="vault-item" style="background: rgba(244, 63, 94, 0.08); border: 1px solid rgba(244, 63, 94, 0.2); border-radius: 16px;">
+        <div class="vault-item__currency" style="color: var(--vault-ves);">Bs</div>
+        <div class="vault-item__amount" style="color: var(--vault-ves);">Bs 3.790,00</div>
+        <div class="vault-item__label" style="color: var(--ink-tertiary);">vault-ves · #f43f5e</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Typography -->
+  <section class="section">
+    <div class="section__label">02 — Typography</div>
+    <h2 class="section__title">Escala tipográfica — Outfit</h2>
+
+    <div class="type-row">
+      <div class="type-row__meta">
+        <div class="type-row__variant">balance</div>
+        <div class="type-row__spec">36px / -0.05em</div>
+      </div>
+      <div class="type-row__sample" style="font-size: 36px; font-weight: 400; letter-spacing: -0.05em;">Bs 3.790,00</div>
+    </div>
+    <div class="type-row">
+      <div class="type-row__meta">
+        <div class="type-row__variant">h1</div>
+        <div class="type-row__spec">30px / -0.05em</div>
+      </div>
+      <div class="type-row__sample" style="font-size: 30px; font-weight: 400; letter-spacing: -0.05em;">Resumen financiero</div>
+    </div>
+    <div class="type-row">
+      <div class="type-row__meta">
+        <div class="type-row__variant">h2</div>
+        <div class="type-row__spec">24px / -0.03em</div>
+      </div>
+      <div class="type-row__sample" style="font-size: 24px; font-weight: 400; letter-spacing: -0.03em;">Movimientos recientes</div>
+    </div>
+    <div class="type-row">
+      <div class="type-row__meta">
+        <div class="type-row__variant">h3</div>
+        <div class="type-row__spec">20px / -0.025em</div>
+      </div>
+      <div class="type-row__sample" style="font-size: 20px; font-weight: 400; letter-spacing: -0.025em;">Nuevo gasto de vehículo</div>
+    </div>
+    <div class="type-row">
+      <div class="type-row__meta">
+        <div class="type-row__variant">body</div>
+        <div class="type-row__spec">16px / normal</div>
+      </div>
+      <div class="type-row__sample" style="font-size: 16px; font-weight: 400;">Transferencia de cuenta Bancamiga a Binance</div>
+    </div>
+    <div class="type-row">
+      <div class="type-row__meta">
+        <div class="type-row__variant">caption</div>
+        <div class="type-row__spec">14px / normal</div>
+      </div>
+      <div class="type-row__sample" style="font-size: 14px; font-weight: 400; color: var(--ink-secondary);">Registrado hace 2 horas</div>
+    </div>
+    <div class="type-row">
+      <div class="type-row__meta">
+        <div class="type-row__variant">label</div>
+        <div class="type-row__spec">10px / 0.1em / uppercase</div>
+      </div>
+      <div class="type-row__sample" style="font-size: 10px; font-weight: 400; color: var(--ink-tertiary); text-transform: uppercase; letter-spacing: 0.1em;">Categoría de gasto</div>
+    </div>
+  </section>
+
+  <!-- Radius -->
+  <section class="section">
+    <div class="section__label">03 — Radius</div>
+    <h2 class="section__title">Escala de bordes redondeados</h2>
+    <div class="radius-grid">
+      <div class="radius-item">
+        <div class="radius-shape" style="border-radius: 12px;"></div>
+        <div class="radius-label">xl</div>
+        <div class="radius-value">12px</div>
+      </div>
+      <div class="radius-item">
+        <div class="radius-shape" style="border-radius: 16px;"></div>
+        <div class="radius-label">2xl</div>
+        <div class="radius-value">16px</div>
+      </div>
+      <div class="radius-item">
+        <div class="radius-shape" style="border-radius: 24px;"></div>
+        <div class="radius-label">3xl</div>
+        <div class="radius-value">24px</div>
+      </div>
+      <div class="radius-item">
+        <div class="radius-shape" style="border-radius: 32px;"></div>
+        <div class="radius-label">modal</div>
+        <div class="radius-value">32px</div>
+      </div>
+      <div class="radius-item">
+        <div class="radius-shape" style="border-radius: 40px 40px 0 0; height: 96px;"></div>
+        <div class="radius-label">sheet-top</div>
+        <div class="radius-value">40px</div>
+      </div>
+      <div class="radius-item">
+        <div class="radius-shape" style="border-radius: 50%;"></div>
+        <div class="radius-label">full</div>
+        <div class="radius-value">9999px</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Glassmorphism -->
+  <section class="section">
+    <div class="section__label">04 — Glassmorphism</div>
+    <h2 class="section__title">Capas de transparencia — GlassCard</h2>
+    <div class="glass-bg">
+      <div class="glass-grid">
+        <div class="glass-card glass-card--low">
+          <div class="glass-card__label">Low</div>
+          <div class="glass-card__sublabel">bg 3% · border 5%</div>
+        </div>
+        <div class="glass-card glass-card--medium">
+          <div class="glass-card__label">Medium</div>
+          <div class="glass-card__sublabel">bg 6% · border 10%</div>
+        </div>
+        <div class="glass-card glass-card--high">
+          <div class="glass-card__label">High</div>
+          <div class="glass-card__sublabel">bg 12% · border 20%</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Shadows -->
+  <section class="section">
+    <div class="section__label">05 — Shadows</div>
+    <h2 class="section__title">Elevación y profundidad</h2>
+    <div class="shadow-grid">
+      <div class="shadow-item">
+        <div class="shadow-shape shadow-shape--fab"></div>
+        <div class="radius-label">FAB</div>
+        <div class="radius-value">0 12px 16px · 0.4</div>
+      </div>
+      <div class="shadow-item">
+        <div class="shadow-shape shadow-shape--toast"></div>
+        <div class="radius-label">Toast</div>
+        <div class="radius-value">0 10px 15px · 0.25</div>
+      </div>
+      <div class="shadow-item">
+        <div class="shadow-shape shadow-shape--modal"></div>
+        <div class="radius-label">Modal</div>
+        <div class="radius-value">shadow-2xl</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Motion -->
+  <section class="section">
+    <div class="section__label">06 — Motion</div>
+    <h2 class="section__title">Duraciones y transiciones</h2>
+    <div class="motion-grid">
+      <div class="motion-card">
+        <div class="motion-card__title">BottomSheet — Entrada</div>
+        <div class="motion-track">
+          <div class="motion-fill motion-fill--250"></div>
+        </div>
+        <div class="motion-spec">250ms · withTiming · translateY 600→0</div>
+      </div>
+      <div class="motion-card">
+        <div class="motion-card__title">Backdrop — Fade</div>
+        <div class="motion-track">
+          <div class="motion-fill motion-fill--200"></div>
+        </div>
+        <div class="motion-spec">200ms · withTiming · opacity 0→1</div>
+      </div>
+      <div class="motion-card">
+        <div class="motion-card__title">Toast — Entrada (spring)</div>
+        <div class="motion-track">
+          <div class="motion-fill" style="width: 50%; background: var(--success-500);"></div>
+        </div>
+        <div class="motion-spec">spring · tension 60 · friction 8</div>
+      </div>
+      <div class="motion-card">
+        <div class="motion-card__title">Toast — Salida</div>
+        <div class="motion-track">
+          <div class="motion-fill motion-fill--300" style="background: var(--error-500);"></div>
+        </div>
+        <div class="motion-spec">300ms · timing · translateY -150</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Spacing reference -->
+  <section class="section">
+    <div class="section__label">07 — Spacing</div>
+    <h2 class="section__title">Referencia de espaciado</h2>
+    <div class="spacing-grid">
+      <div class="spacing-item">
+        <div class="spacing-bar" style="width: 8px;"></div>
+        <div class="spacing-label">8px</div>
+      </div>
+      <div class="spacing-item">
+        <div class="spacing-bar" style="width: 12px;"></div>
+        <div class="spacing-label">12px</div>
+      </div>
+      <div class="spacing-item">
+        <div class="spacing-bar" style="width: 16px;"></div>
+        <div class="spacing-label">16px</div>
+      </div>
+      <div class="spacing-item">
+        <div class="spacing-bar" style="width: 20px;"></div>
+        <div class="spacing-label">20px</div>
+      </div>
+      <div class="spacing-item">
+        <div class="spacing-bar" style="width: 24px;"></div>
+        <div class="spacing-label">24px</div>
+      </div>
+      <div class="spacing-item">
+        <div class="spacing-bar" style="width: 32px;"></div>
+        <div class="spacing-label">32px</div>
+      </div>
+      <div class="spacing-item">
+        <div class="spacing-bar" style="width: 48px;"></div>
+        <div class="spacing-label">48px</div>
+      </div>
+      <div class="spacing-item">
+        <div class="spacing-bar" style="width: 56px;"></div>
+        <div class="spacing-label">56px (btn h)</div>
+      </div>
+      <div class="spacing-item">
+        <div class="spacing-bar" style="width: 64px;"></div>
+        <div class="spacing-label">64px (FAB)</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Components -->
+  <section class="section">
+    <div class="section__label">08 — Componentes</div>
+    <h2 class="section__title">Librería UI — components/ui/</h2>
+
+    <div class="component-grid">
+
+      <!-- Button -->
+      <div class="component-card">
+        <div class="component-card__title">Button</div>
+        <div class="app-btn">Confirmar</div>
+        <div class="app-btn app-btn--outline" style="color: white;">Cancelar</div>
+      </div>
+
+      <!-- Input -->
+      <div class="component-card">
+        <div class="component-card__title">Input</div>
+        <div class="app-input-wrap">
+          <div class="app-input-label">Monto</div>
+          <div class="app-input">0,00</div>
+        </div>
+        <div class="app-input-wrap">
+          <div class="app-input-label">Descripción</div>
+          <div class="app-input app-input--focused">Mercado semanal</div>
+        </div>
+        <div class="app-input-wrap">
+          <div class="app-input-label">Correo</div>
+          <div class="app-input app-input--error">invalid</div>
+          <div class="app-input-error">Formato inválido</div>
+        </div>
+      </div>
+
+      <!-- GlassCard -->
+      <div class="component-card">
+        <div class="component-card__title">GlassCard</div>
+        <div class="app-glass-card">
+          <div class="app-glass-card__title">Cuenta Bancamiga</div>
+          <div class="app-glass-card__text">Disponible: Bs 3.790,00<br><span style="color: var(--ink-tertiary);">Última sync: hace 5 min</span></div>
+        </div>
+      </div>
+
+      <!-- FAB + Toast -->
+      <div class="component-card">
+        <div class="component-card__title">FAB · Toast</div>
+        <div style="display: flex; align-items: center; gap: 24px;">
+          <div class="app-fab">+</div>
+          <div style="flex: 1; display: flex; flex-direction: column; gap: 8px;">
+            <div class="app-toast app-toast--success">
+              <div class="app-toast__inner">
+                <div class="app-toast__icon" style="background: var(--success-500);"></div>
+                <div class="app-toast__text">Gasto registrado</div>
+              </div>
+            </div>
+            <div class="app-toast app-toast--error">
+              <div class="app-toast__inner">
+                <div class="app-toast__icon" style="background: var(--error-500);"></div>
+                <div class="app-toast__text">Error de conexión</div>
+              </div>
+            </div>
+            <div class="app-toast app-toast--info">
+              <div class="app-toast__inner">
+                <div class="app-toast__icon" style="background: var(--brand-500);"></div>
+                <div class="app-toast__text">Sincronizando datos...</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BottomSheet -->
+      <div class="component-card" style="grid-column: span 2;">
+        <div class="component-card__title">BaseBottomSheet · SelectModal</div>
+        <div class="app-sheet">
+          <div class="app-sheet__handle"></div>
+          <div class="app-sheet__title">Seleccionar cuenta</div>
+          <div class="app-sheet__option app-sheet__option--selected">
+            <div class="app-sheet__option-icon">$</div>
+            <div class="app-sheet__option-text">
+              <div class="app-sheet__option-label">Binance — Spot</div>
+              <div class="app-sheet__option-sublabel">USDT · 800,00 disponible</div>
+            </div>
+            <div class="app-sheet__option-check">✓</div>
+          </div>
+          <div class="app-sheet__option">
+            <div class="app-sheet__option-icon">B</div>
+            <div class="app-sheet__option-text">
+              <div class="app-sheet__option-label">Bancamiga — Corriente</div>
+              <div class="app-sheet__option-sublabel">Bs · 3.790,00 disponible</div>
+            </div>
+          </div>
+          <div class="app-sheet__option">
+            <div class="app-sheet__option-icon">€</div>
+            <div class="app-sheet__option-text">
+              <div class="app-sheet__option-label">Wise — EUR</div>
+              <div class="app-sheet__option-sublabel">€ 1.140,50 disponible</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Sources -->
+  <section class="section">
+    <div class="section__label">09 — Fuentes</div>
+    <h2 class="section__title">Archivos de origen</h2>
+    <table class="sources-table">
+      <thead>
+        <tr>
+          <th>Ruta</th>
+          <th>Contenido extraído</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>tailwind.config.js</td><td>Todos los tokens de color (brand, semantic, gray, ink, surface, vault), familias tipográficas, tracking custom</td></tr>
+        <tr><td>global.css</td><td>Directivas Tailwind (base, components, utilities) — sin custom properties</td></tr>
+        <tr><td>app/_layout.tsx</td><td>Fuente Outfit (400, 600, 700), fondo raíz #07090e, CustomDarkTheme</td></tr>
+        <tr><td>constants/theme.ts</td><td>Light/dark theme colors, Fonts platform</td></tr>
+        <tr><td>components/ui/GlassCard.tsx</td><td>3 niveles de glassmorphism (low/medium/high), rounded-3xl</td></tr>
+        <tr><td>components/ui/Typography.tsx</td><td>7 variantes (balance, h1-h3, body, caption, label), pesos, colores</td></tr>
+        <tr><td>components/ui/Button.tsx</td><td>Altura 56px, rounded-2xl, primary/outline, layout wrapper caveat</td></tr>
+        <tr><td>components/ui/Input.tsx</td><td>Altura 56px, rounded-2xl, focus/error states</td></tr>
+        <tr><td>components/ui/ConfirmModal.tsx</td><td>rounded-[32px], danger/warning/info colors, backdrop blur</td></tr>
+        <tr><td>components/ui/BaseBottomSheet.tsx</td><td>rounded-t-[40px], motion 250ms withTiming, blur intensity 20</td></tr>
+        <tr><td>components/ui/SelectModal.tsx</td><td>Opciones rounded-3xl, selección brand-500/10, paginación</td></tr>
+        <tr><td>components/ui/DatePickerBottomSheet.tsx</td><td>Celdas rounded-xl, día activo bg-brand-500</td></tr>
+        <tr><td>components/ui/BackgroundAura.tsx</td><td>Gradiente radial, default #465fff, opacity 0.15</td></tr>
+        <tr><td>components/ui/FAB.tsx</td><td>64px, rounded-full, shadow elevation 15</td></tr>
+        <tr><td>components/ui/ToastBox.tsx</td><td>Spring animation, blur intensity 80, 3 tipos</td></tr>
+        <tr><td>components/ui/ActionBottomSheet.tsx</td><td>Items rounded-3xl, bg-gray-800</td></tr>
+        <tr><td>components/ui/CustomNumpad.tsx</td><td>Teclas rounded-2xl, confirm color default success-500</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- Footer -->
+  <footer style="border-top: 1px solid rgba(255,255,255,0.06); padding-top: 32px; margin-top: 48px;">
+    <p style="font-size: 12px; color: var(--ink-tertiary);">
+      Design system sincronizado — Finanzas Móvil · Expo / React Native + NativeWind · Todos los valores provienen de fuentes del proyecto.
+    </p>
+  </footer>
+
+</body>
+</html>
