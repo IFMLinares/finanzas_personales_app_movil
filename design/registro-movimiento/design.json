@@ -29,6 +29,13 @@
       "tradeoff": "Monto primero y datos después, con los campos reales. Agrega un paso, pero cada pantalla pide una sola cosa.",
       "width": 1440,
       "height": 1200
+    },
+    {
+      "file": "05-selector.html",
+      "title": "Selector: actual y propuesto (sin aprobar)",
+      "tradeoff": "Muestra más opciones y alinea los saldos; cambia el selector en toda la app.",
+      "width": 1440,
+      "height": 1000
     }
   ]
 }

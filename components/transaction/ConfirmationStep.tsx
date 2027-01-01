@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Typography } from '@/components/ui/Typography';
 import { Button } from '@/components/ui/Button';
 import { EntryReceipt, TRANSACTION_TYPE_NAMES } from '@/utils/transactionEntry';
-import { EntryAmount, EntryHeader } from './EntryChrome';
+import { ENTRY_TEXT, EntryAmount, EntryHeader } from './EntryChrome';
 
 export function ConfirmationStep({ receipt, onClose, onViewDetail, onRegisterAnother }: {
   receipt: EntryReceipt;
@@ -28,11 +28,11 @@ export function ConfirmationStep({ receipt, onClose, onViewDetail, onRegisterAno
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" className="w-20 h-20 rounded-full items-center justify-center bg-success-500/10 border border-success-500/30">
           <Ionicons name="checkmark" size={40} color="#12b76a" />
         </View>
-        <Typography accessibilityRole="header" accessibilityLiveRegion="polite" variant="h2" weight="semibold" className="text-white text-center">{heading}</Typography>
-        <EntryAmount type={type} amount={receipt.amount} symbol={receipt.symbol} size={34} />
+        <Typography accessibilityRole="header" accessibilityLiveRegion="polite" variant="h2" weight="semibold" className="text-white text-center" style={{ fontSize: 24, lineHeight: 30 }}>{heading}</Typography>
+        <EntryAmount type={type} amount={receipt.amount} symbol={receipt.symbol} size={42} />
         <View className="items-center gap-1">
           {lines.map((line, index) => line ? (
-            <Typography key={index} variant="caption" className="text-ink-secondary text-center">{line}</Typography>
+            <Typography key={index} variant="caption" className="text-ink-secondary text-center" style={ENTRY_TEXT.value}>{line}</Typography>
           ) : null)}
         </View>
         <View className="w-full gap-3 mt-2">

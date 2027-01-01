@@ -5,7 +5,7 @@ import { useFocusEffect } from 'expo-router';
 import { Typography } from '@/components/ui/Typography';
 import { Button } from '@/components/ui/Button';
 import { displayRate, errorText, TRANSACTION_TYPE_NAMES, TransactionType } from '@/utils/transactionEntry';
-import { EntryAmount, EntryHeader, TypeSegmentedControl } from './EntryChrome';
+import { ENTRY_TEXT, EntryAmount, EntryHeader, TypeSegmentedControl } from './EntryChrome';
 
 const FIELD_ERRORS = ['amount', 'account', 'destination_account', 'exchange_rate', 'category', 'title', 'notes', 'date'];
 
@@ -14,9 +14,9 @@ const boxClass = (error: unknown) =>
 
 function FieldLabel({ label, optional }: { label: string; optional?: boolean }) {
   return (
-    <Typography weight="semibold" className="text-ink-secondary text-xs uppercase ml-1 mb-1">
+    <Typography weight="semibold" className="text-ink-secondary uppercase ml-1 mb-1" style={ENTRY_TEXT.label}>
       {label}
-      {optional ? <Typography className="text-ink-secondary text-xs normal-case"> (opcional)</Typography> : null}
+      {optional ? <Typography className="text-ink-secondary normal-case" style={ENTRY_TEXT.label}> (opcional)</Typography> : null}
     </Typography>
   );
 }
@@ -24,7 +24,7 @@ function FieldLabel({ label, optional }: { label: string; optional?: boolean }) 
 function FieldError({ error }: { error: unknown }) {
   const message = errorText(error);
   if (!message) return null;
-  return <Typography accessibilityRole="alert" variant="caption" className="text-error-500 mt-1 ml-1">{message}</Typography>;
+  return <Typography accessibilityRole="alert" variant="caption" className="text-error-500 mt-1 ml-1" style={ENTRY_TEXT.detail}>{message}</Typography>;
 }
 
 function SelectField({ name, label, optional, value, placeholder, detail, error, onPress }: {
@@ -46,13 +46,13 @@ function SelectField({ name, label, optional, value, placeholder, detail, error,
         accessibilityHint={detail}
         onPress={onPress}
         className={`flex-row items-center justify-between py-2 ${boxClass(error)}`}
-        style={{ minHeight: 50 }}
+        style={{ minHeight: 54 }}
       >
         <View className="flex-1 mr-2">
-          <Typography numberOfLines={1} className={value ? 'text-white' : 'text-ink-secondary'}>{value || placeholder}</Typography>
-          {!!detail && <Typography variant="caption" className="text-ink-secondary">{detail}</Typography>}
+          <Typography numberOfLines={1} className={value ? 'text-white' : 'text-ink-secondary'} style={ENTRY_TEXT.value}>{value || placeholder}</Typography>
+          {!!detail && <Typography variant="caption" className="text-ink-secondary" style={ENTRY_TEXT.detail}>{detail}</Typography>}
         </View>
-        <Ionicons name="chevron-forward" size={16} color="#94a3b8" />
+        <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
       </TouchableOpacity>
       <FieldError error={error} />
     </View>
@@ -77,7 +77,7 @@ function TextField({ name, label, value, placeholder, error, onChange }: {
         placeholder={placeholder}
         placeholderTextColor="#94a3b8"
         className={`text-white ${boxClass(error)}`}
-        style={{ height: 50, fontFamily: 'Outfit_400Regular' }}
+        style={{ height: 54, fontSize: 16, fontFamily: 'Outfit_400Regular' }}
       />
       <FieldError error={error} />
     </View>
@@ -112,13 +112,13 @@ function RateField({ rate, error }: { rate: RateProps; error?: unknown }) {
                 className={`flex-1 rounded-lg items-center justify-center ${selected ? 'bg-brand-500' : ''}`}
                 style={{ minHeight: 44 }}
               >
-                <Typography weight="semibold" className={`text-xs ${selected ? 'text-white' : 'text-ink-secondary'}`}>{name}</Typography>
+                <Typography weight="semibold" className={selected ? 'text-white' : 'text-ink-secondary'} style={ENTRY_TEXT.control}>{name}</Typography>
               </TouchableOpacity>
             );
           })}
         </View>
         <View className="flex-row items-center gap-2">
-          <Typography className="text-ink-secondary text-sm">{`1 ${rate.from} =`}</Typography>
+          <Typography className="text-ink-secondary" style={ENTRY_TEXT.value}>{`1 ${rate.from} =`}</Typography>
           {rate.source === 'MANUAL' ? (
             <TextInput
               accessibilityLabel="Tasa manual"
@@ -129,12 +129,12 @@ function RateField({ rate, error }: { rate: RateProps; error?: unknown }) {
               placeholder="0,00"
               placeholderTextColor="#94a3b8"
               className="flex-1 min-w-0 px-3 rounded-xl border border-brand-500 bg-gray-950 text-white"
-              style={{ height: 44, fontFamily: 'Outfit_600SemiBold' }}
+              style={{ height: 48, fontSize: 16, fontFamily: 'Outfit_600SemiBold' }}
             />
           ) : (
-            <Typography weight="semibold" className="flex-1 px-3 text-white">{displayRate(rate.value)}</Typography>
+            <Typography weight="semibold" className="flex-1 px-3 text-white" style={ENTRY_TEXT.value}>{displayRate(rate.value)}</Typography>
           )}
-          <Typography className="text-ink-secondary text-sm">{rate.to}</Typography>
+          <Typography className="text-ink-secondary" style={ENTRY_TEXT.value}>{rate.to}</Typography>
         </View>
       </View>
       <FieldError error={error} />
@@ -193,8 +193,8 @@ export function DataStep({
       <ScrollView className="flex-1 px-5" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 12, gap: 12 }}>
         <View className="items-center mt-2">
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Editar monto" onPress={onBack} className="items-center px-4 py-1" style={{ minHeight: 44 }}>
-            <EntryAmount type={type} amount={amount} symbol={symbol} size={36} />
-            <Typography className="text-ink-secondary text-xs">Tocar para editar</Typography>
+            <EntryAmount type={type} amount={amount} symbol={symbol} size={42} />
+            <Typography className="text-ink-secondary" style={ENTRY_TEXT.label}>Tocar para editar</Typography>
           </TouchableOpacity>
           <FieldError error={errors.amount} />
         </View>

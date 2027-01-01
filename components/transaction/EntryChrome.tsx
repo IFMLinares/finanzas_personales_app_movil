@@ -5,6 +5,15 @@ import { Typography } from '@/components/ui/Typography';
 import { formatCurrency } from '@/utils/formatters';
 import { TRANSACTION_TYPE_NAMES, TransactionType } from '@/utils/transactionEntry';
 
+// Exact sizes: NativeWind resolves rem against 14 on native, so `text-xs` would render at 10.5.
+export const ENTRY_TEXT = {
+  title: { fontSize: 18, lineHeight: 24 },
+  value: { fontSize: 16, lineHeight: 22 },
+  control: { fontSize: 15, lineHeight: 20 },
+  detail: { fontSize: 14, lineHeight: 19 },
+  label: { fontSize: 13, lineHeight: 18 },
+} as const;
+
 export function EntryHeader({ icon, label, onPress, title }: {
   icon: 'close' | 'arrow-back';
   label: string;
@@ -21,7 +30,7 @@ export function EntryHeader({ icon, label, onPress, title }: {
       >
         <Ionicons name={icon} size={22} color="white" />
       </TouchableOpacity>
-      {!!title && <Typography accessibilityRole="header" weight="semibold" className="text-white">{title}</Typography>}
+      {!!title && <Typography accessibilityRole="header" weight="semibold" className="text-white" style={ENTRY_TEXT.title}>{title}</Typography>}
       <View className="w-11" />
     </View>
   );
@@ -41,9 +50,9 @@ export function TypeSegmentedControl({ value, onChange }: {
           accessibilityState={{ selected: value === type }}
           onPress={() => onChange(type)}
           className={`flex-auto px-1 rounded-xl items-center justify-center ${value === type ? 'bg-brand-500' : ''}`}
-          style={{ minHeight: 44 }}
+          style={{ minHeight: 48 }}
         >
-          <Typography weight="semibold" numberOfLines={1} className={`text-xs ${value === type ? 'text-white' : 'text-ink-secondary'}`}>
+          <Typography weight="semibold" numberOfLines={1} className={value === type ? 'text-white' : 'text-ink-secondary'} style={ENTRY_TEXT.control}>
             {TRANSACTION_TYPE_NAMES[type]}
           </Typography>
         </TouchableOpacity>

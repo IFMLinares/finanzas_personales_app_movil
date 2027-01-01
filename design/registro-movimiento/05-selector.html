@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Selector — actual y propuesto</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0a0d14;color:#fff;font:16px/1.4 'Outfit',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+main{max-width:1440px;margin:0 auto;padding:40px 24px 80px}
+h1{font-size:28px;letter-spacing:-.03em}.lead{color:#94a3b8;max-width:68ch;margin-top:8px}
+.row{display:flex;flex-wrap:wrap;gap:40px 28px;margin-top:32px}
+figure{width:370px;max-width:100%}figcaption{color:#94a3b8;font-size:14px;min-height:62px}figcaption b{display:block;color:#fff;font-size:16px}
+.device{height:780px;background:#07090e;border:1px solid rgba(255,255,255,.08);border-radius:40px;overflow:hidden;position:relative}
+.veil{position:absolute;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end}
+.sheet{width:100%;background:#101828;border-radius:32px 32px 0 0;padding:12px 16px 24px;max-height:88%;display:flex;flex-direction:column}
+.grab{width:40px;height:4px;border-radius:2px;background:#475467;margin:0 auto 8px;flex:none}
+header{display:flex;justify-content:space-between;align-items:center;padding:0 4px 8px 8px;font-size:20px;font-weight:600;flex:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.x{width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.05);text-align:center}
+.list{overflow-y:auto;min-height:0}
+.opt{width:100%;min-height:58px;display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:16px}
+.opt .n{flex:1;min-width:0;font-size:16px;overflow-wrap:anywhere}.opt .v{color:#94a3b8;font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.opt[aria-pressed=true]{background:rgba(70,95,255,.18)}.opt[aria-pressed=true] .n{font-weight:600}
+.ck{width:20px;color:#a5b1ff;text-align:center;flex:none}
+.ic{width:38px;height:38px;border-radius:12px;background:rgba(255,255,255,.06);display:grid;place-items:center;flex:none}
+.par{display:flex}.par .opt{flex:1}.par .tg{width:48px;color:#94a3b8;text-align:center}
+.kid{padding-left:62px;min-height:50px}
+.foot{flex:none;margin-top:10px;height:52px;border-radius:16px;border:1px solid rgba(165,177,255,.35);color:#a5b1ff;text-align:center;font-weight:600}
+.old{background:#07090e;padding:12px 28px 24px}.old .opt{border:1px solid rgba(255,255,255,.05);background:rgba(255,255,255,.05);border-radius:24px;padding:16px;margin-top:8px;min-height:74px}
+.old .n{font-size:14px;font-weight:600}.old .n small{display:block;font-size:12.25px;color:#94a3b8;font-weight:400}.old [aria-pressed=true]{border-color:#465fff}
+.old .foot{border-color:rgba(255,255,255,.08);color:#94a3b8;font-size:14px}
+</style></head><body><main>
+<h1>Selector de opciones</h1>
+<p class="lead">El mismo componente se usa en toda la app. Si se aprueba, cambia una sola vez y queda igual en todas las pantallas. Datos ficticios.</p>
+<div class="row" id="r"></div></main>
+<script>
+const A=[['Efectivo Bs','Bs 0,00'],['Airtm','$ 1.250,00'],['Zinli','$ 18,40'],['Bancamiga','Bs 12.480,50'],['Divisas','$ 240,00'],['Banesco','Bs 3.860,00'],['Binance','USDT 96,20'],['Mercantil','Bs 740,15']];
+const row=(n,v,on,ic='',c='')=>`<button class="opt ${c}" aria-pressed="${on}">${ic?`<span class="ic" aria-hidden="true">${ic}</span>`:''}<span class="n">${n}</span>${v?`<span class="v">${v}</span>`:''}<span class="ck" aria-hidden="true">${on?'✓':''}</span></button>`;
+const sheet=(t,b,f='',c='')=>`<div class="device"><div class="veil"><section class="sheet ${c}" aria-label="${t}"><div class="grab"></div><header>${t}<button class="x" aria-label="Cerrar">✕</button></header><div class="list">${b}</div>${f?`<button class="foot">${f}</button>`:''}</section></div></div>`;
+const fig=(t,n,h)=>`<figure><figcaption><b>${t}</b>${n}</figcaption>${h}</figure>`;
+const old=A.slice(0,5).map(([n,v],i)=>`<button class="opt" aria-pressed="${i===3}"><span class="ic">💼</span><span class="n">${n}<small>${v}</small></span>${i===3?'✓':''}</button>`).join('');
+const cats=`<div class="par">${row('Alimentación','',false,'🍽')}<button class="tg" aria-label="Contraer Alimentación">▴</button></div>${row('Mercado','',false,'','kid')}${row('Restaurantes','',true,'','kid')}<div class="par">${row('Transporte','',false,'🚗')}<button class="tg" aria-label="Expandir Transporte">▾</button></div>${row('Salud','',false,'➕')}${row('Servicios','',false,'💡')}`;
+r.innerHTML=fig('Actual','Tarjetas altas: entran pocas cuentas. Todas llevan el mismo ícono y hay dos formas de cerrar.',sheet('Seleccionar Cuenta',old,'Cancelar','old'))
++fig('Propuesto: cuentas','Filas compactas, letra más grande y saldos alineados para compararlos.',sheet('Seleccionar cuenta',A.map(([n,v],i)=>row(n,v,i===3)).join('')))
++fig('Propuesto: categorías','Acá el ícono sí ayuda. Mantiene las subcategorías y el acceso a gestionarlas.',sheet('Selecciona categoría',cats,'Gestionar categorías'));
+</script></body></html>
