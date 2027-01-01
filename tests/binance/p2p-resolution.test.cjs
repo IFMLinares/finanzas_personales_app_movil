@@ -4,7 +4,6 @@ const { loader, uiHarness, elements, text } = require('./binance-harness.cjs');
 
 const serverUrl = 'https://offline.invalid/api';
 const eventId = 'c0ffee00-1111-4444-8888-222222222222';
-const base = `${serverUrl}/binance/accounts/42/sync/events/${eventId}/resolution`;
 const REASON = 'financial_details_changed_since_first_seen';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const flush = async () => { for (let index = 0; index < 12; index += 1) await tick(); };
@@ -29,6 +28,11 @@ const transfer = { kind: 'transfer', transaction_id: 9, transaction_fingerprint:
   date: '2026-01-03T13:00:00Z', amount: '10.10', currency: 'USD', destination_amount: '1000.00', destination_currency: 'VES' };
 const bankIncome = { kind: 'bank_income', transaction_id: 12, transaction_fingerprint: 'tx-twelve', title: 'Pago móvil',
   date: '2026-01-03T12:30:00Z', amount: '1000.00', currency: 'VES', destination_amount: null, destination_currency: null };
+const partial = { ...transfer, kind: 'partial_transfer', transaction_id: 21, title: 'Cambio con otro importe',
+  destination_amount: '990.00' };
+const manualIncome = { ...bankIncome, kind: 'manual_income', transaction_id: 31, title: 'Cobro a mano' };
+const manualExpense = { ...manualIncome, kind: 'manual_expense', transaction_id: 32, title: 'Gasto a mano',
+  amount: '10.10', currency: 'USD' };
 const previewBody = (patch = {}) => ({ fingerprint: 'snapshot-1', settings_revision: 3, proposal,
   differences: [{ field: 'totalPrice', first_seen: '960', current: '1000' }], can_register: true, blockers: [],
   candidates: [], ...patch });
@@ -40,7 +44,12 @@ const CODES = ['order_not_found', 'order_not_completed', 'unsupported_order', 'd
   'possible_partial_duplicate', 'ambiguous_candidates'];
 
 // `kind` is the screen: the account sync movements or the pending history.
-function setup(kind, { preview = async () => [200, previewBody()], confirm, events = [conflicted], store = new Map() } = {}) {
+function setup(kind, { preview = async () => [200, previewBody()], confirm, events = [conflicted], store = new Map(),
+  server = serverUrl, faults = {} } = {}) {
+  const resolution = `${server}/binance/accounts/42/sync/events/${eventId}/resolution`;
+  const http = server.startsWith('http://');
+  const consent = `binance_history_http_consent_v1.7.${server.split('').map(char => char.charCodeAt(0).toString(16).padStart(4, '0')).join('')}`;
+  if (http && kind === 'history') store.set(consent, JSON.stringify({ version: 1, userId: '7', serverUrl: server, accounts: ['42'] }));
   const requests = [];
   const posted = [];
   let uuids = 0;
@@ -50,19 +59,29 @@ function setup(kind, { preview = async () => [200, previewBody()], confirm, even
       boundaries: {
         '@/contexts/AuthContext': { useAuth: () => ({ user: { id: 7, authenticated: true }, isLoading: false }) },
         'expo-secure-store': { WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'always', isAvailableAsync: async () => true,
-          getItemAsync: async key => (key === 'accessToken' ? 'synthetic-token' : store.get(key) ?? null),
-          setItemAsync: async (key, value) => { store.set(key, value); } },
+          getItemAsync: async key => {
+            if (key.startsWith('binance_resolution') && faults.read) throw new Error('locked');
+            return key === 'accessToken' ? 'synthetic-token' : store.get(key) ?? null;
+          },
+          setItemAsync: async (key, value) => {
+            if (faults.write === 'throws') throw new Error('full');
+            if (faults.write !== 'ignored') store.set(key, value);
+          } },
         'expo/fetch': { fetch: async (target, options) => {
           assert.equal(options.redirect, 'error');
           assert.equal(options.headers.Authorization, 'Bearer synthetic-token');
-          if (target === `${serverUrl}/auth/me/`) return { url: target, status: 200, json: async () => ({ id: 7 }) };
+          if (target === `${server}/auth/me/`) return { url: target, status: 200, json: async () => ({ id: faults.identity ?? 7 }) };
+          if (target === `${server}/binance/accounts/42/sync/settings/`) return { url: target, status: 200, json: async () => settings };
+          if (target === `${server}/binance/accounts/42/sync/preview/`) {
+            return { url: target, status: 200, json: async () => ({ settings, events, balances: [], warnings: [], history_complete: false }) };
+          }
           const request = { target, method: options.method, body: options.body, key: options.headers['Idempotency-Key'] };
           requests.push(request);
           assert.equal(options.method, 'POST');
           let outcome;
-          if (target === `${base}/preview/`) outcome = await preview(request);
+          if (target === `${resolution}/preview/`) outcome = await preview(request);
           else {
-            assert.equal(target, `${base}/confirm/`);
+            assert.equal(target, `${resolution}/confirm/`);
             assert.ok([...store.values()].some(value => value.includes(request.key)), 'persist before dispatch');
             const body = JSON.parse(request.body);
             outcome = confirm ? await confirm(request)
@@ -84,11 +103,12 @@ function setup(kind, { preview = async () => [200, previewBody()], confirm, even
     if (config.url.endsWith('/sync/preview/')) return { data: { settings, events, balances: [], warnings: [], history_complete: false } };
     return { data: [] };
   });
+  h.setBaseUrl(server);
   const render = kind === 'sync'
     ? () => h.render(h.load('app/accounts/binance/sync/[id].tsx').BinanceMovementPreviewContent,
-      { accountId: '42', serverUrl, userId: '7' })
+      { accountId: '42', serverUrl: server, userId: '7' })
     : () => h.render(h.load('components/binance/BinanceHistoryPending.tsx').BinanceHistoryPending,
-      { userId: '7', serverUrl, onPosted: () => posted.push('posted') });
+      { userId: '7', serverUrl: server, onPosted: () => posted.push('posted') });
   const button = title => elements(render()).find(node => node.props.title === title);
   const press = async title => {
     const action = button(title);
@@ -98,12 +118,16 @@ function setup(kind, { preview = async () => [200, previewBody()], confirm, even
   };
   const control = role => elements(render()).filter(node => node.props.accessibilityRole === role);
   const listCalls = () => h.calls.filter(call => call.url?.endsWith('/sync/preview/')).length;
+  const permission = value => elements(render()).find(node => node.props.purpose === 'movement_preview').props.onPermissionChange(value);
   const open = async () => {
+    if (http && kind === 'sync') permission({ accountId: '42', serverUrl: server, purpose: 'movement_preview' });
     render(); h.focus(); await flush();
     if (kind === 'sync') await press('Actualizar vista previa');
   };
-  const sent = suffix => requests.filter(request => request.target === `${base}/${suffix}/`);
-  return { h, render, button, press, control, listCalls, open, sent, requests, posted, store,
+  // Withdraws the HTTP permission the way each screen stores it.
+  const revoke = () => (kind === 'sync' ? permission(null) : store.delete(consent));
+  const sent = suffix => requests.filter(request => request.target === `${resolution}/${suffix}/`);
+  return { h, render, button, press, control, listCalls, open, sent, requests, posted, store, revoke,
     keys: () => uuids, screen: () => text(render()), resolve: async () => { await open(); await press('Resolver revisión'); } };
 }
 
@@ -319,9 +343,7 @@ for (const kind of SCREENS) {
   });
 
   test(`${kind}: bank incomes the server would refuse cannot be chosen and say why`, async () => {
-    const second = { ...bankIncome, transaction_id: 13 };
     for (const [patch, copy] of [
-      [{ candidates: [bankIncome, second], blockers: ['bank_income_exists'] }, /Más de un ingreso bancario coincide/],
       [{ candidates: [transfer, bankIncome], blockers: ['bank_income_exists'] }, /podría ser esta operación/],
       [{ candidates: [bankIncome], blockers: ['bank_income_exists', 'possible_partial_duplicate'] }, /podría ser esta operación/],
       [{ candidates: [bankIncome], blockers: ['before_import_start', 'bank_income_exists'] }, /resolver el motivo indicado arriba/],
@@ -341,7 +363,7 @@ for (const kind of SCREENS) {
     await app.resolve();
     app.control('radio')[0].props.onPress();
     await app.press('Vincular');
-    assert.match(app.screen(), /Más de un ingreso bancario coincide/);
+    assert.match(app.screen(), /El servidor no pudo elegir entre los ingresos bancarios/);
     assert.ok(app.button('Volver a consultar'));
   });
 
@@ -396,7 +418,8 @@ for (const kind of SCREENS) {
     assert.match(rest, /Activo: antes no informado · ahora USDT/);
     assert.match(rest, /Tipo de operación: antes Compra · ahora Venta/);
     assert.match(rest, /Rol del anuncio: antes Anunciante · ahora Tomador/);
-    assert.match(rest, /Tipo de orden: antes otro valor · ahora otro valor/);
+    assert.match(rest, /Tipo de orden: el valor cambió/);
+    assert.doesNotMatch(rest, /antes otro valor · ahora otro valor/);
     assert.doesNotMatch(rest, /XTS_RAW|RAW_A|toString|\b(BUY|SELL|MAKER|TAKER)\b/);
   });
 
@@ -415,6 +438,28 @@ for (const kind of SCREENS) {
     assert.match(screen, /Precio total: antes 1\.000,001 Bs · ahora 1\.000,004 Bs/);
     assert.match(screen, /Importe: antes 10\.00000001 USDT · ahora 10\.00000002 USDT/);
     assert.match(screen, /Importe taker: antes 10\.100 USDT · ahora 10\.104 USDT/);
+  });
+
+  test(`${kind}: without a proposal the order is compared with its gross amount, not the net one`, async () => {
+    const event = { ...conflicted, source_amount: '10.00000000', gross_amount: '10.10000000' };
+    const app = setup(kind, { events: [event], preview: async () => [200, previewBody({ proposal: null, can_register: false,
+      blockers: ['missing_destination', 'possible_partial_duplicate'], candidates: [partial] })] });
+    await app.resolve();
+    assert.match(app.screen(), /La orden\s+Salida: 10\.10 USD/);
+  });
+
+  test(`${kind}: an equal number written differently is not shown as two identical values`, async () => {
+    const screen = await shown({ differences: [change('totalPrice', '1000', '1000.00'),
+      change('amount', '010.10000000', '10.1'), change('unitPrice', '99', '99.00')] });
+    assert.match(screen, /Precio total: solo cambió el formato del número; el importe es el mismo \(1\.000,00 Bs\)/);
+    assert.match(screen, /Importe: solo cambió el formato del número; el importe es el mismo \(10\.10 USDT\)/);
+    assert.match(screen, /Precio unitario: solo cambió el formato del número; el valor es el mismo \(99\.00\)/);
+    assert.doesNotMatch(screen, /(Precio total|Importe|Precio unitario): antes/);
+    // The same digits in another currency are not the same amount.
+    const converted = await shown({ differences: [change('totalPrice', '1000', '1000.00'), change('unitPrice', '99', '99.00'),
+      change('fiat', 'USD', 'VES')] });
+    assert.match(converted, /Precio total: antes 1000\.00 USD · ahora 1\.000,00 Bs/);
+    assert.match(converted, /Precio unitario: antes 99 · ahora 99\.00/);
   });
 
   test(`${kind}: candidates a fraction of a cent off the proposal can still be linked`, async () => {
@@ -492,6 +537,262 @@ for (const kind of SCREENS) {
     if (kind === 'sync') assert.match(app.screen(), /Ya está registrado o vinculado a un movimiento\./);
     else assert.doesNotMatch(app.screen(), /Movimiento P2P/);
   });
+
+  const withCandidates = (candidates, patch = {}) => ({ preview: async () => [200, previewBody({ candidates,
+    ...(patch.blockers ? { can_register: false } : {}), ...patch })] });
+
+  test(`${kind}: every matching bank income can be chosen and they are explained as equivalent`, async () => {
+    const app = setup(kind, withCandidates([bankIncome, { ...bankIncome, transaction_id: 13, transaction_fingerprint: 'tx-13' }],
+      { blockers: ['bank_income_exists'] }));
+    await app.resolve();
+    assert.match(app.screen(), /mismo importe: elijas el que elijas, los saldos quedan igual/);
+    const radios = app.control('radio');
+    assert.deepEqual(radios.map(node => node.props.disabled), [false, false]);
+    radios[1].props.onPress();
+    await app.press('Vincular');
+    assert.equal(JSON.parse(app.sent('confirm')[0].body).transaction_id, 13);
+  });
+
+  test(`${kind}: a partial transfer is compared with the order, cannot be chosen and opens its detail`, async () => {
+    for (const patch of [{ blockers: ['possible_partial_duplicate'] },
+      { blockers: ['missing_destination', 'possible_partial_duplicate'], proposal: null }]) {
+      const app = setup(kind, withCandidates([partial], patch));
+      await app.resolve();
+      const screen = app.screen();
+      assert.match(screen, /Movimiento parecido que no coincide/);
+      assert.match(screen, /Corrige o elimina este movimiento y vuelve a consultar\./);
+      assert.match(screen, /Este movimiento\s+Salida: 10\.10 USD\s+Entrada: 990,00 Bs\s+La orden\s+Salida: 10\.(10|00) USD\s+Entrada: 1\.000,00 Bs/);
+      assert.equal(app.control('radio').length, 0);
+      assert.equal(app.control('checkbox').length, 0);
+      assert.equal(app.button('Registrar movimiento'), undefined);
+      assert.ok(app.button('Volver a consultar'));
+      const row = app.control('button').find(node => node.props.accessibilityLabel === 'Ver movimiento: Cambio con otro importe');
+      row.props.onPress();
+      assert.deepEqual(app.h.calls.filter(call => call.push).map(call => call.push), ['/transaction/21']);
+      assert.equal(app.button('Cerrar revisión'), undefined, 'the sheet does not cover the detail');
+    }
+  });
+
+  test(`${kind}: hand-typed movements are shown apart and count for the acknowledgement`, async () => {
+    const app = setup(kind, withCandidates([transfer, manualIncome, manualExpense]));
+    await app.resolve();
+    const screen = app.screen();
+    assert.match(screen, /Puede que ya lo hayas cargado a mano/);
+    assert.match(screen, /elimínalo primero para no contar el dinero dos veces.*Si no lo es, puedes continuar\./);
+    assert.match(screen, /Cobro a mano\s+Ingreso · .*1\.000,00 Bs/);
+    assert.match(screen, /Gasto a mano\s+Gasto · .*10\.10 USD/);
+    assert.equal(app.control('radio').length, 1);
+    assert.ok(app.button('Volver a consultar'));
+    assert.equal(app.button('Registrar movimiento').props.disabled, true);
+    app.control('checkbox')[0].props.onPress();
+    await app.press('Registrar movimiento');
+    assert.deepEqual(JSON.parse(app.sent('confirm')[0].body).acknowledged_candidates, [9, 31, 32]);
+
+    const only = setup(kind, withCandidates([manualExpense]));
+    await only.resolve();
+    assert.equal(only.button('Registrar movimiento').props.disabled, true);
+    assert.equal(only.button('Vincular'), undefined);
+  });
+
+  const check = (app, label) => app.control('checkbox').find(node => text(node).includes(label));
+  const registerCheck = 'Ninguno de estos movimientos es esta operación';
+  const expenseCheck = 'puede ser esta misma operación y al convertir se debitaría Binance dos veces';
+
+  test(`${kind}: converting a bank income with a hand-typed expense needs its own acknowledgement`, async () => {
+    let failures = 0;
+    const app = setup(kind, { ...withCandidates([bankIncome, manualIncome, manualExpense]),
+      confirm: async request => {
+        if (++failures === 1) throw new Error('reset');
+        return [200, { action: 'link', transaction_id: JSON.parse(request.body).transaction_id, receipt_id: 'r' }];
+      } });
+    await app.resolve();
+    assert.equal(check(app, expenseCheck), undefined, 'asked only once a bank income is chosen');
+    app.control('radio')[0].props.onPress();
+    assert.equal(check(app, expenseCheck).props.accessibilityState.checked, false);
+    assert.equal(app.button('Vincular').props.disabled, true);
+    check(app, registerCheck).props.onPress();
+    assert.equal(check(app, expenseCheck).props.accessibilityState.checked, false);
+    assert.equal(app.button('Vincular').props.disabled, true);
+    await app.button('Vincular').props.onPress();
+    await flush();
+    assert.deepEqual(app.sent('confirm'), []);
+    check(app, registerCheck).props.onPress();
+    check(app, expenseCheck).props.onPress();
+    assert.equal(check(app, registerCheck).props.accessibilityState.checked, false);
+    assert.equal(app.button('Registrar movimiento').props.disabled, true);
+    await app.press('Vincular');
+    await app.press('Reintentar');
+    const [sent, retried] = app.sent('confirm');
+    assert.deepEqual(JSON.parse(sent.body), { action: 'link', fingerprint: 'snapshot-1', settings_revision: 3,
+      transaction_id: 12, transaction_fingerprint: 'tx-twelve', acknowledged_candidates: [32] });
+    assert.deepEqual([retried.body, retried.key], [sent.body, sent.key]);
+    assert.match(app.screen(), /Vinculado al movimiento existente\./);
+  });
+
+  test(`${kind}: asking again clears both acknowledgements`, async () => {
+    const app = setup(kind, withCandidates([bankIncome, manualExpense]));
+    await app.resolve();
+    app.control('radio')[0].props.onPress();
+    check(app, registerCheck).props.onPress();
+    check(app, expenseCheck).props.onPress();
+    await app.press('Volver a consultar');
+    assert.equal(check(app, registerCheck).props.accessibilityState.checked, false);
+    app.control('radio')[0].props.onPress();
+    assert.equal(check(app, expenseCheck).props.accessibilityState.checked, false);
+    assert.equal(app.button('Vincular').props.disabled, true);
+  });
+
+  test(`${kind}: linking a transfer never sends acknowledged candidates`, async () => {
+    const app = setup(kind, withCandidates([transfer, manualExpense]));
+    await app.resolve();
+    app.control('radio')[0].props.onPress();
+    assert.equal(check(app, expenseCheck), undefined);
+    await app.press('Vincular');
+    assert.equal(Object.hasOwn(JSON.parse(app.sent('confirm')[0].body), 'acknowledged_candidates'), false);
+  });
+
+  test(`${kind}: an unknown candidate kind is shown, cannot be chosen and blocks registering`, async () => {
+    for (const future of [{ kind: 'future_kind' }, { ...manualIncome, kind: 'future_kind', title: 'Algo nuevo' }]) {
+      const app = setup(kind, withCandidates([transfer, future]));
+      await app.resolve();
+      assert.match(app.screen(), /no reconoce este tipo de movimiento.*Actualiza la app/);
+      assert.doesNotMatch(app.screen(), /future_kind/);
+      assert.equal(app.control('radio').length, 1);
+      assert.equal(app.control('checkbox').length, 0);
+      assert.equal(app.button('Registrar movimiento'), undefined);
+    }
+  });
+
+  test(`${kind}: a transfer can only be linked when the server would accept it`, async () => {
+    for (const [blocker, allowed] of [['order_not_found', false], ['order_not_completed', false], ['unsupported_order', false],
+      ['duplicate_provider_rows', false], ['overlaps_pay', false], ['already_recorded', false], ['missing_destination', true],
+      ['destination_currency_mismatch', true], ['before_import_start', true], ['bank_income_exists', true],
+      ['possible_partial_duplicate', true]]) {
+      const app = setup(kind, withCandidates([transfer], { blockers: [blocker] }));
+      await app.resolve();
+      const [radio] = app.control('radio');
+      assert.equal(radio.props.disabled, !allowed, blocker);
+      radio.props.onPress();
+      assert.equal(app.button('Vincular').props.disabled, !allowed, blocker);
+      await app.button('Vincular').props.onPress();
+      await flush();
+      assert.equal(app.sent('confirm').length, allowed ? 1 : 0, blocker);
+    }
+  });
+
+  test(`${kind}: an unanswered request keeps its retry and says how to help it`, async () => {
+    for (const [outcome, hint, retryOnly] of [
+      [[429, undefined], /demasiadas solicitudes\. Espera unos minutos y reintenta/],
+      [[500, undefined], /El servidor tuvo un error\. Espera un momento y reintenta/],
+      [[502, { detail: 'rate_limited' }], /Binance no respondió\. Espera un momento y reintenta/, true],
+      [[502, { detail: 'access_denied' }], /Revisa la clave de API en la cuenta de Binance y reintenta/, true],
+      [[502, { detail: 'outbound_policy_blocked' }], /Revisa el servidor y reintenta/, true],
+    ]) {
+      let attempts = 0;
+      const app = setup(kind, { confirm: async () => {
+        if (retryOnly && ++attempts === 1) throw new Error('reset');
+        return outcome;
+      } });
+      await app.resolve();
+      await app.press('Registrar movimiento');
+      if (retryOnly) await app.press('Reintentar');
+      assert.match(app.screen(), hint);
+      assert.ok(app.button('Reintentar'));
+      assert.equal(app.button('Volver a consultar'), undefined);
+      assert.notDeepEqual([...app.store.values()], ['null']);
+    }
+  });
+
+  test(`${kind}: a retry that cannot be sent says so and why`, async () => {
+    for (const [fail, reason] of [
+      [app => { app.faults.read = true; }, /no se pudo leer la solicitud guardada/],
+      [app => { app.faults.identity = 8; }, /no se pudo comprobar tu sesión/],
+      [app => { app.h.setBaseUrl('https://other.invalid/api'); }, /cambió el servidor/],
+    ]) {
+      const faults = {};
+      const app = setup(kind, { faults, confirm: async () => { throw new Error('reset'); } });
+      await app.resolve();
+      await app.press('Registrar movimiento');
+      const saved = [...app.store.values()];
+      fail({ faults, h: app.h });
+      await app.press('Reintentar');
+      assert.match(app.screen(), /No se envió nada nuevo/);
+      assert.match(app.screen(), reason);
+      assert.equal(app.sent('confirm').length, 1);
+      assert.ok(app.button('Reintentar'));
+      assert.deepEqual([...app.store.values()], saved);
+    }
+  });
+
+  test(`${kind}: a retry whose saved request is gone says nothing new was sent and asks again`, async () => {
+    const app = setup(kind, { confirm: async () => { throw new Error('reset'); } });
+    await app.resolve();
+    await app.press('Registrar movimiento');
+    app.store.clear();
+    await app.press('Reintentar');
+    assert.match(app.screen(), /No se envió nada nuevo: ya no hay una solicitud guardada/);
+    assert.equal(app.sent('confirm').length, 1);
+    await app.press('Volver a consultar');
+    assert.equal(app.sent('preview').length, 2);
+  });
+
+  test(`${kind}: leaving the screen during confirm drops the sheet and keeps only the exact retry`, async () => {
+    let release;
+    const app = setup(kind, { confirm: () => new Promise(resolve => { release = resolve; }) });
+    await app.resolve();
+    const submitted = app.button('Registrar movimiento').props.onPress();
+    await flush();
+    const lists = app.listCalls();
+    app.h.blur();
+    assert.equal(app.button('Cerrar revisión'), undefined);
+    await app.open();
+    await app.press('Resolver revisión');
+    await app.press('Reintentar');
+    assert.match(app.screen(), /No se envió nada nuevo: la solicitud anterior todavía se está enviando/);
+    release([200, { action: 'register', transaction_id: 31, receipt_id: 'late' }]);
+    await submitted;
+    await flush();
+    assert.doesNotMatch(app.screen(), /Movimiento registrado/);
+    assert.equal(app.posted.length, 0);
+    assert.equal(app.sent('confirm').length, 1);
+    assert.notDeepEqual([...app.store.values()], ['null']);
+    if (kind === 'history') assert.equal(app.listCalls(), lists);
+  });
+
+  test(`${kind}: permission withdrawn before confirming or retrying sends nothing`, async () => {
+    const server = 'http://offline.invalid/api';
+    const first = setup(kind, { server });
+    await first.resolve();
+    first.revoke();
+    const register = first.button('Registrar movimiento');
+    if (register) await first.press('Registrar movimiento');
+    assert.deepEqual(first.sent('confirm'), []);
+    if (kind === 'history') assert.match(first.screen(), /permiso HTTP guardado para esta cuenta no está disponible/);
+
+    const retried = setup(kind, { server, confirm: async () => { throw new Error('reset'); } });
+    await retried.resolve();
+    await retried.press('Registrar movimiento');
+    const saved = retried.store.size;
+    retried.revoke();
+    const retry = retried.button('Reintentar');
+    if (retry) await retried.press('Reintentar');
+    assert.equal(retried.sent('confirm').length, 1);
+    if (kind === 'history') {
+      assert.match(retried.screen(), /No se envió nada nuevo: el permiso HTTP/);
+      assert.equal(retried.store.size, saved - 1, 'only the consent was removed');
+    } else assert.equal(retry, undefined, 'revoking closes the sheet');
+  });
+
+  test(`${kind}: a secure storage write failure sends nothing`, async () => {
+    for (const write of ['throws', 'ignored']) {
+      const app = setup(kind, { faults: { write } });
+      await app.resolve();
+      await app.press('Registrar movimiento');
+      assert.match(app.screen(), /no se envió nada/);
+      assert.deepEqual(app.sent('confirm'), []);
+      assert.ok(app.button('Volver a consultar'));
+    }
+  });
 }
 
 test('history: the resolution hint is not repeated by the diagnostic', async () => {
@@ -521,6 +822,9 @@ test('the preview response is validated strictly and keeps money as strings', ()
   const { parseResolutionPreview } = service();
   const parsed = parseResolutionPreview(previewBody({ candidates: [transfer, bankIncome] }));
   assert.deepEqual(plain(parsed), previewBody({ candidates: [transfer, bankIncome] }));
+  const others = [partial, manualIncome, manualExpense];
+  assert.deepEqual(plain(parseResolutionPreview(previewBody({ candidates: others })).candidates), others);
+  assert.equal(parseResolutionPreview(previewBody({ candidates: [transfer, { kind: 'future_kind' }] })).candidates.length, 2);
   assert.ok(parseResolutionPreview(previewBody({ proposal: null, can_register: false, blockers: ['order_not_found'] })));
   assert.ok(parseResolutionPreview(blocked(['order_not_found'], { fingerprint: null, differences: [] })));
   const invalid = [null, [], {}, previewBody({ fingerprint: '' }), previewBody({ fingerprint: null }),
@@ -532,7 +836,7 @@ test('the preview response is validated strictly and keeps money as strings', ()
     previewBody({ differences: [{ field: 'secret', first_seen: '1', current: '2' }] }),
     previewBody({ differences: [{ field: 'amount', first_seen: 1, current: '2' }] }),
     previewBody({ can_register: false }), previewBody({ blockers: ['order_not_found'] }),
-    previewBody({ candidates: [{ ...transfer, kind: 'expense' }] }), previewBody({ candidates: [transfer, transfer] }),
+    previewBody({ candidates: [transfer, transfer] }), previewBody({ candidates: [{ ...partial, amount: 10 }] }),
     previewBody({ candidates: [{ ...transfer, transaction_fingerprint: '' }] }),
     previewBody({ candidates: [{ ...transfer, amount: 10 }] }), previewBody({ candidates: null })];
   for (const payload of invalid) assert.equal(parseResolutionPreview(payload), null, JSON.stringify(payload));

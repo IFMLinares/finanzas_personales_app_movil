@@ -237,7 +237,7 @@ async function associationRequest(scope: BinanceConfirmationScope, permission: B
   signal: AbortSignal, path: string, body?: object,
   purpose: 'movement_preview' | 'history_preview' = 'movement_preview',
   incomeResponse = false,
-  resolution?: { idempotencyKey?: string }): Promise<{ status: number; payload: unknown }> {
+  resolution?: { idempotencyKey?: string; onDispatch?: () => void }): Promise<{ status: number; payload: unknown }> {
   const check = () => {
     checkConfirmationScope(scope);
     if (signal.aborted || authorizeBinanceRequest(scope.accountId, permission, purpose) !== scope.serverUrl) {
@@ -269,6 +269,7 @@ async function associationRequest(scope: BinanceConfirmationScope, permission: B
     check();
     if (controller.signal.aborted) throw new Error('Review cancelled');
     const url = `${scope.serverUrl}${path}`;
+    resolution?.onDispatch?.();
     const response = await fetch(url, body ? { ...options, method: 'POST', body: JSON.stringify(body),
       headers: { ...headers, 'Content-Type': 'application/json',
         ...(resolution?.idempotencyKey ? { 'Idempotency-Key': resolution.idempotencyKey } : {}) } } : options);
@@ -712,11 +713,12 @@ class BinanceService {
 
   async confirmP2pResolution(scope: BinanceConfirmationScope, eventId: string, body: object, idempotencyKey: string,
     permission: BinanceHttpPermission | null, signal: AbortSignal,
-    purpose: 'movement_preview' | 'history_preview' = 'movement_preview'): Promise<{ status: number; payload: unknown }> {
+    purpose: 'movement_preview' | 'history_preview' = 'movement_preview',
+    onDispatch?: () => void): Promise<{ status: number; payload: unknown }> {
     const { isConfirmationId } = await import('./binancePendingConfirmation');
     if (!isConfirmationId(eventId)) throw new Error('Invalid event ID');
     return associationRequest(scope, permission, signal, resolutionPath(scope.accountId, eventId, 'confirm'), body,
-      purpose, false, { idempotencyKey });
+      purpose, false, { idempotencyKey, onDispatch });
   }
 
   // One explicit verified Pay credit. Never part of selection or batch confirmation.

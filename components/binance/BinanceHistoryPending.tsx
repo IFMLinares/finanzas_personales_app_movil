@@ -353,7 +353,8 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
         await runner.refreshAccount(account.accountId);
       },
       onDestinationSettings: () => router.push(`/accounts/binance/sync/${account.accountId}` as never),
-      onRefreshList: () => runner.refreshAccount(account.accountId) });
+      onRefreshList: () => runner.refreshAccount(account.accountId),
+      onOpenTransaction: transactionId => router.push(`/transaction/${transactionId}` as never) });
   };
 
   const openIncomeReview = async (account: HistoryAccountView, event: BinancePreviewEvent) => {

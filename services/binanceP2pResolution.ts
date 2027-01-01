@@ -24,7 +24,8 @@ export interface ResolutionDifference {
 }
 
 export interface ResolutionCandidate {
-  kind: 'transfer' | 'bank_income';
+  // `transfer` and `bank_income` can be linked; a newer server may send kinds this app does not know.
+  kind: string;
   transaction_id: number;
   transaction_fingerprint: string;
   title: string | null;
@@ -48,7 +49,7 @@ export interface ResolutionPreview {
 
 export type ResolutionBody = { fingerprint: string; settings_revision: number } & (
   { action: 'register'; acknowledged_candidates: number[] } |
-  { action: 'link'; transaction_id: number; transaction_fingerprint: string });
+  { action: 'link'; transaction_id: number; transaction_fingerprint: string; acknowledged_candidates?: number[] });
 
 export type ResolutionResult =
   | { status: 'done'; action: ResolutionBody['action'] }
@@ -77,11 +78,30 @@ const difference = (value: unknown): value is ResolutionDifference => record(val
   typeof value.field === 'string' && Object.hasOwn(value, 'first_seen') && Object.hasOwn(value, 'current') &&
   p2pFieldLabel(value.field) !== null && scalar(value.first_seen) && scalar(value.current);
 
-const candidate = (value: unknown): value is ResolutionCandidate => record(value) &&
-  (value.kind === 'transfer' || value.kind === 'bank_income') && isPositiveInteger(value.transaction_id) &&
-  filled(value.transaction_fingerprint) && scalar(value.title) && instant(value.date) && decimal(value.amount) &&
-  currency(value.currency) && ((value.destination_amount === null && value.destination_currency === null) ||
-    (decimal(value.destination_amount) && currency(value.destination_currency)));
+const knownKinds = new Set(['transfer', 'bank_income', 'partial_transfer', 'manual_income', 'manual_expense']);
+export const isKnownCandidate = (row: ResolutionCandidate) => knownKinds.has(row.kind);
+export const isLinkableCandidate = (row: ResolutionCandidate) => row.kind === 'transfer' || row.kind === 'bank_income';
+// The server requires these ids, and no others, to be acknowledged before registering.
+export const needsAcknowledgement = (row: ResolutionCandidate) =>
+  row.kind === 'transfer' || row.kind === 'manual_income' || row.kind === 'manual_expense';
+
+function candidate(value: unknown): ResolutionCandidate | null {
+  if (!record(value) || !filled(value.kind)) return null;
+  if (!knownKinds.has(value.kind)) {
+    // Keep whatever is readable: it is only shown, never chosen.
+    return { kind: value.kind, transaction_id: isPositiveInteger(value.transaction_id) ? value.transaction_id : 0,
+      transaction_fingerprint: '', title: typeof value.title === 'string' ? value.title : null,
+      date: instant(value.date) ? value.date : '', amount: decimal(value.amount) ? value.amount : '',
+      currency: currency(value.currency) ? value.currency : '', destination_amount: null, destination_currency: null };
+  }
+  const linkable = value.kind === 'transfer' || value.kind === 'bank_income';
+  return isPositiveInteger(value.transaction_id) &&
+    (linkable ? filled(value.transaction_fingerprint) : scalar(value.transaction_fingerprint)) &&
+    scalar(value.title) && instant(value.date) && decimal(value.amount) && currency(value.currency) &&
+    ((value.destination_amount === null && value.destination_currency === null) ||
+      (decimal(value.destination_amount) && currency(value.destination_currency)))
+    ? value as unknown as ResolutionCandidate : null;
+}
 
 export function parseResolutionPreview(payload: unknown): ResolutionPreview | null {
   if (!record(payload)) return null;
@@ -92,10 +112,12 @@ export function parseResolutionPreview(payload: unknown): ResolutionPreview | nu
       !Array.isArray(blockers) || !blockers.every(filled) || can_register !== (blockers.length === 0) ||
       !(payload.proposal === null ? !can_register : proposal(payload.proposal, can_register)) ||
       !Array.isArray(differences) || !differences.every(difference) ||
-      !Array.isArray(candidates) || !candidates.every(candidate) ||
-      new Set(candidates.map(row => row.transaction_id)).size !== candidates.length) return null;
+      !Array.isArray(candidates)) return null;
+  const rows = candidates.map(candidate).filter((row): row is ResolutionCandidate => row !== null);
+  const known = rows.filter(isKnownCandidate);
+  if (rows.length !== candidates.length || new Set(known.map(row => row.transaction_id)).size !== known.length) return null;
   return { fingerprint, settings_revision, proposal: payload.proposal as ResolutionProposal | null,
-    differences, can_register, blockers, candidates };
+    differences, can_register, blockers, candidates: rows };
 }
 
 const providerFailure = 'Binance no respondió correctamente. Espera un momento y vuelve a consultar.';
@@ -117,7 +139,7 @@ const messages: Record<string, string> = {
   transaction_not_eligible: 'Ese movimiento no se puede vincular con esta orden. Vuelve a consultar y elige otro.',
   possible_existing_record: 'Hay un movimiento que podría ser esta operación. Vuelve a consultar, revisa la lista y decide después.',
   possible_partial_duplicate: 'Tienes un movimiento cercano en fecha que coincide solo en uno de los dos importes. Revísalo y corrígelo, o elimínalo si está mal, y vuelve a consultar.',
-  ambiguous_candidates: 'Más de un ingreso bancario coincide con esta orden y no se puede saber cuál es. Revisa tus ingresos del banco, deja solo el que corresponda y vuelve a consultar.',
+  ambiguous_candidates: 'El servidor no pudo elegir entre los ingresos bancarios. Vuelve a consultar e inténtalo de nuevo.',
   already_consumed: 'Esta orden ya está registrada. No hace falta hacer nada más: cierra y actualiza la lista.',
   event_not_eligible: 'Este movimiento ya no admite resolver la revisión. Actualiza la lista para ver su estado.',
   idempotency_conflict: 'El servidor ya recibió esta solicitud con otros datos. Revisa tu Historial y vuelve a consultar antes de decidir.',
@@ -142,6 +164,16 @@ const messages: Record<string, string> = {
   query_failed: 'No se pudo consultar la orden. Revisa tu conexión y vuelve a consultar.',
   permission_unavailable: 'El permiso HTTP guardado para esta cuenta no está disponible. Actívalo desde la cuenta de Binance.',
   not_sent: 'No se pudo preparar la solicitud de forma segura y no se envió nada. Vuelve a consultar.',
+  retry_busy: 'El servidor recibió demasiadas solicitudes. Espera unos minutos y reintenta.',
+  retry_server_error: 'El servidor tuvo un error. Espera un momento y reintenta.',
+  retry_provider: 'Binance no respondió. Espera un momento y reintenta.',
+  retry_access_denied: 'Binance rechazó el acceso. Revisa la clave de API en la cuenta de Binance y reintenta.',
+  retry_blocked: 'El entorno del servidor bloqueó las consultas a Binance. Revisa el servidor y reintenta.',
+  retry_no_permission: 'No se envió nada nuevo: el permiso HTTP de esta cuenta no está disponible o cambió el servidor. Actívalo desde la cuenta de Binance y reintenta.',
+  retry_no_storage: 'No se envió nada nuevo: no se pudo leer la solicitud guardada en este dispositivo. Vuelve a intentarlo.',
+  retry_no_session: 'No se envió nada nuevo: no se pudo comprobar tu sesión con el servidor. Revisa tu conexión o inicia sesión de nuevo y reintenta.',
+  retry_in_flight: 'No se envió nada nuevo: la solicitud anterior todavía se está enviando. Espera unos segundos y reintenta.',
+  retry_gone: 'No se envió nada nuevo: ya no hay una solicitud guardada. Vuelve a consultar para ver el estado.',
 };
 
 const providerCodes = new Set(['outbound_policy_blocked', 'rate_limited', 'access_denied', 'http_error',
@@ -197,9 +229,11 @@ function serializeResolution(value: unknown): string {
   if (action === 'register' && Array.isArray(acknowledged) && acknowledged.every(isPositiveInteger)) {
     return JSON.stringify({ action, fingerprint, settings_revision, acknowledged_candidates: acknowledged });
   }
-  if (action === 'link' && isPositiveInteger(value.transaction_id) && filled(value.transaction_fingerprint)) {
+  if (action === 'link' && isPositiveInteger(value.transaction_id) && filled(value.transaction_fingerprint) &&
+      (acknowledged === undefined || (Array.isArray(acknowledged) && acknowledged.every(isPositiveInteger)))) {
+    // An undefined list is left out of the JSON, which is what a link without expenses must send.
     return JSON.stringify({ action, fingerprint, settings_revision, transaction_id: value.transaction_id,
-      transaction_fingerprint: value.transaction_fingerprint });
+      transaction_fingerprint: value.transaction_fingerprint, acknowledged_candidates: acknowledged });
   }
   throw new Error('Invalid resolution');
 }
@@ -229,15 +263,28 @@ function receiptMatches(payload: unknown, body: ResolutionBody): boolean {
     (body.action !== 'link' || payload.transaction_id === body.transaction_id) && filled(payload.receipt_id);
 }
 
+// The saved request stays; these only say what could help the next retry.
+function retryHint(status: number, code: string | null): string | undefined {
+  if (status === 429) return 'retry_busy';
+  if (status === 500) return 'retry_server_error';
+  if (status !== 502 || code === null || !providerCodes.has(code)) return undefined;
+  return code === 'access_denied' ? 'retry_access_denied' : code === 'outbound_policy_blocked' ? 'retry_blocked' : 'retry_provider';
+}
+
 const resolving = new Set<string>();
 
-// A null body is an explicit retry of the saved request. Anything thrown means nothing was sent.
+// A null body is an explicit retry of the saved request. Anything thrown means nothing was sent; a retry
+// answers that case with a reason instead.
 export async function confirmP2pResolution(scope: BinanceConfirmationScope, eventId: string,
   body: ResolutionBody | null, permission: BinanceHttpPermission | null, signal: AbortSignal,
   purpose: Purpose): Promise<ResolutionResult> {
   if (!isConfirmationId(eventId)) throw new Error('Invalid event ID');
   const slot = pendingKey(scope, eventId);
-  if (resolving.has(slot)) throw new Error('Resolution already running');
+  const retry = body === null;
+  if (resolving.has(slot)) {
+    if (retry) return { status: 'uncertain', code: 'retry_in_flight' };
+    throw new Error('Resolution already running');
+  }
   resolving.add(slot);
   try {
     const check = () => {
@@ -245,22 +292,31 @@ export async function confirmP2pResolution(scope: BinanceConfirmationScope, even
         throw new Error('Resolution scope changed');
       }
     };
-    check();
-    let pending = await readPendingResolution(scope, eventId);
-    if (pending && body !== null) return { status: 'uncertain' };
-    const retry = body === null;
+    let unsent = 'retry_no_permission';
+    let pending: PendingBinanceConfirmation | null;
+    try {
+      check();
+      unsent = 'retry_no_storage';
+      pending = await readPendingResolution(scope, eventId);
+    } catch (error) {
+      if (retry) return { status: 'uncertain', code: unsent };
+      throw error;
+    }
+    if (pending && !retry) return { status: 'uncertain' };
     if (!pending) {
-      if (!body) throw new Error('No pending resolution');
+      if (!body) return { status: 'rejected', code: 'retry_gone' };
       pending = await makePendingConfirmation(serializeResolution(body));
       check();
       await writePendingResolution(scope, eventId, pending);
     }
     const sent = JSON.parse(pending.body) as ResolutionBody;
     let response: { status: number; payload: unknown };
+    let dispatched = false;
     try {
-      response = await binanceService.confirmP2pResolution(scope, eventId, sent, pending.key, permission, signal, purpose);
+      response = await binanceService.confirmP2pResolution(scope, eventId, sent, pending.key, permission, signal, purpose,
+        () => { dispatched = true; });
     } catch {
-      return { status: 'uncertain' };
+      return { status: 'uncertain', code: retry && !dispatched ? 'retry_no_session' : undefined };
     }
     const { status, payload } = response;
     const code = errorCode(payload);
@@ -275,7 +331,7 @@ export async function confirmP2pResolution(scope: BinanceConfirmationScope, even
       // Raised while querying Binance, before any write; an earlier unanswered request may still land.
       if (retry) return { status: 'uncertain', code };
       result = { status: 'rejected', code };
-    } else return { status: 'uncertain' };
+    } else return { status: 'uncertain', code: retryHint(status, code) };
     // If clearing fails, the next retry just gets the same answer again.
     await writePendingResolution(scope, eventId, null).catch(() => {});
     return result;

@@ -439,7 +439,8 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
         setNotice('Elige la cuenta destino predeterminada arriba, guarda y vuelve a actualizar la vista previa.');
         scrollView.current?.scrollTo({ y: 0, animated: true });
       },
-      onRefreshList: refreshPreview });
+      onRefreshList: refreshPreview,
+      onOpenTransaction: transactionId => router.push(`/transaction/${transactionId}` as never) });
   };
 
   const openBankReview = async (event: BinancePreviewEvent) => {
