@@ -32,6 +32,7 @@ const reviewReasons = new Map([
   ['overlaps_p2p_order', 'El movimiento hace referencia a una orden P2P de la vista previa.'],
   ['financial_details_changed_since_first_seen', 'Los datos financieros difieren de los vistos antes en Binance.'],
   ['requires_usd_destination_choice', 'Selecciona la cuenta destino en USD para este movimiento.'],
+  ['already_consumed', 'Ya está registrado o vinculado a un movimiento.'],
 ]);
 
 function movementLabel(event: BinancePreviewEvent) {
@@ -99,9 +100,11 @@ type RowActions = {
   showDestinationPicker?: boolean;
   onChooseDestination?: () => void;
   chosenDestination?: string | null;
+  showResolution?: boolean;
+  resolutionDisabled?: boolean;
 };
 
-export function BinancePreviewMovements({ preview, selectedEvents, expandedEvents, describe, onSelect, onReview, onIncome, onBankReconciliation, onToggleDetails }: {
+export function BinancePreviewMovements({ preview, selectedEvents, expandedEvents, describe, onSelect, onReview, onIncome, onBankReconciliation, onResolve, onToggleDetails }: {
   preview: BinanceMovementPreview;
   selectedEvents: ReadonlySet<string>;
   expandedEvents: ReadonlySet<string>;
@@ -110,6 +113,7 @@ export function BinancePreviewMovements({ preview, selectedEvents, expandedEvent
   onReview: (event: BinancePreviewEvent) => void;
   onIncome: (event: BinancePreviewEvent) => void;
   onBankReconciliation?: (event: BinancePreviewEvent) => void;
+  onResolve?: (event: BinancePreviewEvent) => void;
   onToggleDetails: (id: string) => void;
 }) {
   return <>
@@ -118,7 +122,8 @@ export function BinancePreviewMovements({ preview, selectedEvents, expandedEvent
     {preview.events.map(event => {
       const label = movementLabel(event);
       const { status, isLinked, selectable, selectionDisabled, showReview, reviewDisabled, showIncome, incomeDisabled,
-        showBankReconciliation, bankReconciliationDisabled, showDestinationPicker, onChooseDestination, chosenDestination } = describe(event);
+        showBankReconciliation, bankReconciliationDisabled, showDestinationPicker, onChooseDestination, chosenDestination,
+        showResolution, resolutionDisabled } = describe(event);
       const checked = selectable && selectedEvents.has(event.id);
       const disabled = !selectable || selectionDisabled;
       const expanded = expandedEvents.has(event.id);
@@ -151,7 +156,8 @@ export function BinancePreviewMovements({ preview, selectedEvents, expandedEvent
               const diagnostic = parseP2pConflictDiagnostic(event.first_seen_difference);
               if (!diagnostic || diagnostic.classification === 'no_conflict') return null;
               const label = p2pConflictDiagnosticLabel(diagnostic.classification);
-              const action = p2pConflictDiagnosticAction(diagnostic.classification, diagnostic.historical_evidence_verified);
+              const action = p2pConflictDiagnosticAction(diagnostic.classification, diagnostic.historical_evidence_verified,
+                event.status, showResolution, diagnostic.differing_field_names);
               const fields = formatDifferingFields(diagnostic.differing_field_names);
               return (
                 <View className="mt-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/30">
@@ -165,6 +171,8 @@ export function BinancePreviewMovements({ preview, selectedEvents, expandedEvent
           </View>
         </TouchableOpacity>
         <View className="flex-row flex-wrap gap-x-4 mt-2">
+          {showResolution && onResolve && <Button title="Resolver revisión" accessibilityLabel={`Resolver revisión: ${label}`}
+            disabled={resolutionDisabled} onPress={() => onResolve(event)} />}
           {showIncome && <Button title="Registrar como ingreso" accessibilityLabel={`Registrar como ingreso: ${event.title || label}`}
             disabled={incomeDisabled} onPress={() => onIncome(event)} />}
           {showBankReconciliation && onBankReconciliation && <Button title="Revisar coincidencia bancaria"

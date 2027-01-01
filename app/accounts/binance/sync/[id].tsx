@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, TextInput, TouchableOpacity, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -22,6 +22,8 @@ import {
 import { convertBankReconciliation, loadBankReconciliation } from '@/services/binanceBankReconciliationService';
 import { binanceBankImportConflict } from '@/utils/binanceBankReconciliation';
 import { BinanceUsdDestinationPicker } from '@/components/binance/BinanceUsdDestinationPicker';
+import { resolutionNotice, useBinanceP2pResolution } from '@/components/binance/BinanceP2pResolution';
+import { needsP2pResolution } from '@/services/binanceP2pConflictReview';
 
 const accountingDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -100,6 +102,9 @@ export default function BinanceMovementPreviewScreen() {
 
 export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = null }: { accountId: string; serverUrl: string | null; userId?: string | null }) {
   const router = useRouter();
+  const resolution = useBinanceP2pResolution();
+  const resetResolution = resolution.reset;
+  const scrollView = useRef<ScrollViewInstance>(null);
   const [httpPermission, setHttpPermission] = useState<BinanceHttpPermission | null>(null);
   const [settings, setSettings] = useState<BinanceSyncSettings | null>(null);
   const [accounts, setAccounts] = useState<BinancePreviewAccount[]>([]);
@@ -193,13 +198,14 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
     closeRecordReview();
     closeIncomeReview();
     closeBankReview();
+    resetResolution();
     setRefreshing(false);
     setPreview(null);
     setSelectedEvents(new Set());
     setExpandedEvents(new Set());
     setDestinationChoices(new Map());
     setReviewing(false);
-  }, [closeRecordReview, closeIncomeReview, closeBankReview]);
+  }, [closeRecordReview, closeIncomeReview, closeBankReview, resetResolution]);
   const editFilter = () => {
     clearPreview();
     setError('');
@@ -328,9 +334,9 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
   const transportReady = Boolean(serverUrl && (serverUrl.startsWith('https://') ||
     (httpPermission?.accountId === accountId && httpPermission.serverUrl === serverUrl && httpPermission.purpose === 'movement_preview')));
   const canReview = Boolean(userId && transportReady && preview && settings?.revision === preview.settings.revision &&
-    pending === 'none' && !busy && !saving && !confirming && !recordReview && selected.length > 0 && selected.length <= 100);
+    pending === 'none' && !busy && !saving && !confirming && !recordReview && !resolution.isOpen && selected.length > 0 && selected.length <= 100);
   const scope = userId && serverUrl ? { accountId, serverUrl, userId } : null;
-  const canOpenRecordReview = Boolean(scope && transportReady && preview && !busy && !saving && !confirming && !reviewing && pending === 'none' && !incomeReview && !bankReview);
+  const canOpenRecordReview = Boolean(scope && transportReady && preview && !busy && !saving && !confirming && !reviewing && pending === 'none' && !incomeReview && !bankReview && !resolution.isOpen);
   type RecordSession = NonNullable<typeof recordSession.current>;
   const reviewActive = (session: RecordSession) => recordSession.current === session && active(session.gen) &&
     !session.request.signal.aborted && getBinanceServerUrl() === serverUrl;
@@ -415,6 +421,26 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
     } catch {
       updateReview(session, { candidates: [], selected: null, busy: false, message: 'No se pudo verificar el vínculo. Cierra la revisión y actualiza la vista previa.' });
     } finally { associationInFlight.current = false; }
+  };
+
+  const openResolution = (event: BinancePreviewEvent) => {
+    if (!scope || !canOpenRecordReview || recordSession.current || !currentPreview() ||
+        linkedHere.current.has(event.id) || getBinanceServerUrl() !== serverUrl) return;
+    setError('');
+    setNotice('');
+    return resolution.open({ scope, event, purpose: 'movement_preview',
+      authorize: async () => httpPermission,
+      onResolved: async action => {
+        if (action === 'link') linkedHere.current.add(event.id);
+        setNotice(resolutionNotice(action));
+        await refreshPreview();
+      },
+      onDestinationSettings: () => {
+        setNotice('Elige la cuenta destino predeterminada arriba, guarda y vuelve a actualizar la vista previa.');
+        scrollView.current?.scrollTo({ y: 0, animated: true });
+      },
+      onRefreshList: refreshPreview,
+      onOpenTransaction: transactionId => router.push(`/transaction/${transactionId}` as never) });
   };
 
   const openBankReview = async (event: BinancePreviewEvent) => {
@@ -610,7 +636,7 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
 
   return (
     <SafeAreaView className="flex-1 bg-gray-950">
-      <ScrollView className="flex-1 px-6" showsVerticalScrollIndicator={false}>
+      <ScrollView ref={scrollView} className="flex-1 px-6" showsVerticalScrollIndicator={false}>
         <View className="flex-row items-center mt-6 mb-6">
           <TouchableOpacity onPress={() => router.back()} className="w-12 h-12 rounded-2xl bg-white/5 justify-center items-center">
             <Ionicons name="arrow-back" size={20} color="white" />
@@ -681,6 +707,7 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
             const selectable = !conflict && canPostEvent(event, preview.settings);
             const historical = event.status === 'history' || event.history_only;
             const income = !conflict && !isLinked && reviewable(event) && Boolean(binanceNewIncome(event));
+            const resolvable = !isLinked && needsP2pResolution(event);
             const needsDestination = isUsdDestinationChoice(event);
             const hasValidUsdAccounts = preview.settings.usd_accounts?.some(a => typeof a.id === 'number' && typeof a.name === 'string') ?? false;
             const chosenDestinationId = destinationChoices.get(event.id);
@@ -697,7 +724,9 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
               Boolean(recordReview) || Boolean(incomeReview) || Boolean(bankReview);
             return { isLinked, selectable, status,
               selectionDisabled: dialogBusy,
-              showReview: !conflict && !isLinked && reviewable(event) && !needsDestination,
+              showResolution: resolvable,
+              resolutionDisabled: !canOpenRecordReview || Boolean(recordReview),
+              showReview: !resolvable && !conflict && !isLinked && reviewable(event) && !needsDestination,
               reviewDisabled: !canOpenRecordReview || Boolean(recordReview) || Boolean(incomeReview) || Boolean(bankReview),
               showIncome: income,
               incomeDisabled: !canOpenRecordReview || Boolean(recordReview) || Boolean(incomeReview) || Boolean(bankReview),
@@ -713,6 +742,7 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
           onReview={openRecordReview}
           onIncome={openIncomeReview}
           onBankReconciliation={openBankReview}
+          onResolve={openResolution}
           onToggleDetails={id => setExpandedEvents(current => {
             const next = new Set(current);
             if (next.has(id)) next.delete(id); else next.add(id);
@@ -769,6 +799,7 @@ export function BinanceMovementPreviewContent({ accountId, serverUrl, userId = n
           if (!bankInFlight.current) setBankReview(current => (current && !current.busy ? { ...current, selected: candidate } : current));
         }}
         onConfirm={submitBankConversion} />}
+      {resolution.sheet}
       {pickerEventId && preview?.settings.usd_accounts && (
         <BinanceUsdDestinationPicker
           visible={pickerEventId !== null}

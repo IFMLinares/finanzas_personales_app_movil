@@ -414,7 +414,8 @@ test('P2P conflict diagnostic is shown in preview cards with Spanish copy and al
   // Differing fields with Spanish labels
   assert.match(rendered, /Campos: Importe, Precio total/);
   // Actionable copy
-  assert.match(rendered, /Compara con tu registro o recibo y deja el movimiento pendiente/);
+  assert.doesNotMatch(rendered, /Compara con tu registro|deja el movimiento pendiente/);
+  assert.match(rendered, /Cambió: Importe, Precio total\. Usa «Resolver revisión» para registrarlo o vincularlo\./);
   // No raw provider values
   assert.doesNotMatch(rendered, /financial_difference|review_required_financial_difference/);
 });
@@ -437,7 +438,8 @@ test('P2P conflict diagnostic with equivalent_representation shows different cop
   const rendered = text(render());
   assert.match(rendered, /Representación numérica equivalente/);
   assert.match(rendered, /Campos: Importe/);
-  assert.match(rendered, /Puedes ayudar a confirmar este movimiento/);
+  assert.doesNotMatch(rendered, /Puedes ayudar a confirmar/);
+  assert.match(rendered, /Revisa los datos del movimiento\./);
 });
 
 test('P2P conflict diagnostic with insufficient_evidence shows no-evidence copy', async () => {

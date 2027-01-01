@@ -11,6 +11,7 @@ import {
   type BinancePreviewEvent,
   type BinanceSyncSettings,
 } from './binanceService';
+import { needsP2pResolution, P2P_RESOLUTION_HINT } from './binanceP2pConflictReview';
 
 // Foreground History proposals. Nothing here posts on its own: discovery and preview
 // are read-only, and posting only happens through an explicit user confirmation.
@@ -101,6 +102,7 @@ export function historyPendingEntry(event: BinancePreviewEvent): HistoryPendingE
       : ambiguous ? 'Ambiguo · requiere revisión'
         : 'Requiere revisión';
   const explanation = selectable ? 'Se registra solo si lo seleccionas y confirmas.'
+    : needsP2pResolution(event) ? P2P_RESOLUTION_HINT
     : historical ? 'No se puede registrar como nuevo. Busca el registro existente para vincularlo.'
       : 'No se puede registrar como nuevo. Revisa los datos del movimiento.';
   return { event, selectable, statusLabel, explanation };

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, TouchableOpacity, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BinanceExistingRecordReview, movementLegViews, movementLegs,
   type BinanceReviewState } from '@/components/binance/BinanceExistingRecordReview';
@@ -19,6 +19,7 @@ import { convertBankReconciliation, loadBankReconciliation } from '@/services/bi
 import { binanceBankImportConflict } from '@/utils/binanceBankReconciliation';
 import { useAuth } from '@/contexts/AuthContext';
 import { BinanceUsdDestinationPicker } from '@/components/binance/BinanceUsdDestinationPicker';
+import { resolutionNotice, useBinanceP2pResolution } from '@/components/binance/BinanceP2pResolution';
 import { isPositiveInteger } from '@/services/binancePendingConfirmation';
 import {
   BinanceHistoryPendingRunner, HISTORY_PURPOSE, historyConfirmBody, historyEventLabel,
@@ -30,6 +31,7 @@ import {
   p2pConflictDiagnosticLabel,
   p2pConflictDiagnosticAction,
   formatDifferingFields,
+  needsP2pResolution,
 } from '@/services/binanceP2pConflictReview';
 
 interface Props {
@@ -120,6 +122,8 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
   const bankRequest = useRef<AbortController | null>(null);
   const bankInFlight = useRef(false);
   const lifecycle = useRef(0);
+  const resolution = useBinanceP2pResolution();
+  const router = useRouter();
 
   useEffect(() => {
     setView(runner.snapshot());
@@ -163,6 +167,7 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
       setBankReview(null);
       confirmRequest.current?.abort();
       confirmRequest.current = null;
+      resolution.reset();
     };
   }, []);
 
@@ -182,6 +187,7 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
       setBankReview(null);
       setReview(null);
       setReviewing(false);
+      resolution.reset();
     };
   }, [runner]));
 
@@ -331,6 +337,24 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
     } finally {
       if (reviewRequest.current === controller) reviewRequest.current = null;
     }
+  };
+
+  const openResolution = (account: HistoryAccountView, event: BinancePreviewEvent) => {
+    const scope = scopeFor(account.accountId);
+    if (!scope || confirmInFlight.current || review || incomeReview || bankReview) return;
+    setError('');
+    setNotice('');
+    return resolution.open({ scope, event, purpose: HISTORY_PURPOSE,
+      authorize: () => runner.authorizeAccount(account.accountId),
+      onResolved: async action => {
+        setNotice(resolutionNotice(action));
+        runner.markLinked(account.accountId, event.id);
+        onPosted?.();
+        await runner.refreshAccount(account.accountId);
+      },
+      onDestinationSettings: () => router.push(`/accounts/binance/sync/${account.accountId}` as never),
+      onRefreshList: () => runner.refreshAccount(account.accountId),
+      onOpenTransaction: transactionId => router.push(`/transaction/${transactionId}` as never) });
   };
 
   const openIncomeReview = async (account: HistoryAccountView, event: BinancePreviewEvent) => {
@@ -635,7 +659,8 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
               : entry.statusLabel}
         </Typography>
         {postedLegs(entry.event, currency)}
-        {(!componentSelectable || conflict) && !usdChoice && <Typography variant="caption" className="text-ink-secondary mt-1">
+        {(!componentSelectable || conflict) && !usdChoice && !(needsP2pResolution(entry.event) &&
+          (parseP2pConflictDiagnostic(entry.event.first_seen_difference)?.classification ?? 'no_conflict') !== 'no_conflict') && <Typography variant="caption" className="text-ink-secondary mt-1">
           {conflict ? 'Revisa la conciliación bancaria para reemplazar el ingreso ya acreditado.' : entry.explanation}
         </Typography>}
         {/* P2P conflict diagnostic - shows classification, action, and differing fields */}
@@ -643,7 +668,8 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
           const diagnostic = parseP2pConflictDiagnostic(entry.event.first_seen_difference);
           if (!diagnostic || diagnostic.classification === 'no_conflict') return null;
           const label = p2pConflictDiagnosticLabel(diagnostic.classification);
-          const action = p2pConflictDiagnosticAction(diagnostic.classification, diagnostic.historical_evidence_verified);
+          const action = p2pConflictDiagnosticAction(diagnostic.classification, diagnostic.historical_evidence_verified,
+            entry.event.status, needsP2pResolution(entry.event), diagnostic.differing_field_names);
           const fields = formatDifferingFields(diagnostic.differing_field_names);
           return (
             <View className="mt-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/30">
@@ -681,6 +707,16 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
             accessibilityLabel={`Seleccionar cuenta destino: ${label}`}
             disabled={busy || Boolean(review) || Boolean(incomeReview) || Boolean(bankReview)}
             onPress={() => setPickerEventId(entry.event.id)} />
+        </View>
+      </View>;
+    }
+    if (needsP2pResolution(entry.event)) {
+      return <View key={entry.event.id} className="border border-white/15 rounded-xl p-3 mt-2">
+        {body}
+        <View className="mt-2">
+          <Button title="Resolver revisión" accessibilityLabel={`Resolver revisión: ${label}`}
+            disabled={busy || resolution.isOpen || Boolean(review) || Boolean(incomeReview) || Boolean(bankReview)}
+            onPress={() => openResolution(account, entry.event)} />
         </View>
       </View>;
     }
@@ -769,6 +805,7 @@ export function BinanceHistoryPending({ userId: explicitUserId, serverUrl: expli
       onSelect={candidate => setBankReview(current => (current && !current.busy && !bankInFlight.current
         ? { ...current, selected: candidate } : current))}
       onConfirm={submitBankConversion} />}
+    {resolution.sheet}
     {pickerEventId && pickerUsdAccounts.length > 0 && (
       <BinanceUsdDestinationPicker
         visible={pickerEventId !== null}

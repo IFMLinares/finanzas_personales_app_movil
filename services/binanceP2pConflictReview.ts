@@ -87,6 +87,17 @@ const CLASSIFICATION_LABELS: Record<string, string> = {
   no_detectable_difference: 'Sin diferencia detectable, pero el conflicto histórico persiste',
 };
 
+/** A P2P event in review that the resolution flow can act on; the record search is always empty for it. */
+export function needsP2pResolution(event: {
+  source?: unknown; status?: unknown; reasons?: unknown; existing_record_status?: unknown;
+}): boolean {
+  return event.source === 'p2p' && event.status === 'review' && Array.isArray(event.reasons) &&
+    event.reasons.includes('financial_details_changed_since_first_seen') &&
+    event.existing_record_status !== 'linked' && event.existing_record_status !== 'imported';
+}
+
+export const P2P_RESOLUTION_HINT = 'Usa «Resolver revisión» para ver los datos actuales y decidir qué hacer.';
+
 export interface P2pConflictDiagnostic {
   classification: string;
   differing_field_names: string[];
@@ -163,10 +174,24 @@ export function p2pConflictDiagnosticLabel(classification: string): string | nul
  */
 export function p2pConflictDiagnosticAction(
   classification: string,
-  historicalEvidenceVerified?: boolean
+  historicalEvidenceVerified?: boolean,
+  eventStatus?: string,
+  resolvable?: boolean,
+  differingFields: string[] = []
 ): string | null {
+  // A resolvable event is never told to wait or only compare: name the difference and the way out.
+  if (resolvable && Object.hasOwn(CLASSIFICATION_LABELS, classification)) {
+    const fields = formatDifferingFields(differingFields);
+    const difference = !fields ? classification === 'no_detectable_difference'
+      ? 'Hoy ningún dato aparece distinto, pero antes sí hubo un cambio.' : 'No se puede identificar qué dato cambió.'
+      : classification === 'equivalent_representation' ? `Solo cambió cómo se escribe: ${fields}.`
+        : classification === 'insufficient_evidence' ? `No se pudo comparar con seguridad: ${fields}.`
+          : `Cambió: ${fields}.`;
+    return `${difference} Usa «Resolver revisión» para registrarlo o vincularlo.`;
+  }
   switch (classification) {
     case 'equivalent_representation':
+      if (eventStatus !== undefined && eventStatus !== 'ready') return 'Revisa los datos del movimiento.';
       return historicalEvidenceVerified
         ? 'Puedes ayudar a confirmar este movimiento.'
         : 'Revisa los datos del movimiento antes de confirmar.';
