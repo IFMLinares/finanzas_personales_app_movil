@@ -26,15 +26,32 @@
   <h2>Aprobados</h2>
   <section class="flow">
     <h3>Registrar movimiento</h3>
-    <p><span class="ok">Diseño aprobado</span> el 1 ene 2027 · Sin implementar · <a href="registro-movimiento/04-flujo-combinado.html">Abrir completo</a></p>
+    <p><span class="ok">Diseño aprobado</span> el 1 ene 2027 · Implementado en la rama, falta publicarlo · <a href="registro-movimiento/04-flujo-combinado.html">Abrir completo</a></p>
     <ul>
       <li>Tres pasos: monto, datos y confirmación, para Gasto, Ingreso y Transferencia.</li>
       <li>La cuenta se ve desde el primer paso porque define la moneda. Abre con la última cuenta usada.</li>
       <li>Cambiar de tipo limpia la categoría elegida.</li>
-      <li>Tasa de cambio: solo Oficial y Manual. Monitor se quita mientras no haya una fuente real.</li>
+      <li>Tasa de cambio: solo Oficial y Manual. Si ninguna cuenta está en Bs, o falta la tasa oficial, se pide la manual.</li>
+      <li>Al registrar filas del CSV de Bancamiga se entra directo a Datos, con monto, cuenta y fecha bloqueados.</li>
     </ul>
     <iframe src="registro-movimiento/04-flujo-combinado.html" title="Prototipo de registrar movimiento" loading="lazy"></iframe>
   </section>
+
+  <section class="flow" style="margin-top:20px">
+    <h3>Selector de opciones</h3>
+    <p><span class="ok">Diseño aprobado</span> el 1 ene 2027 · Implementado en la rama, falta publicarlo · <a href="registro-movimiento/05-selector.html">Abrir</a></p>
+    <ul>
+      <li>Un solo componente para toda la app: cuentas, categorías, monedas y vehículos.</li>
+      <li>El buscador aparece con 8 opciones o más, e ignora los acentos.</li>
+    </ul>
+  </section>
+
+  <h2>Reglas para todos los flujos</h2>
+  <ul>
+    <li>Reutilizar antes de crear: un solo teclado numérico y un solo selector.</li>
+    <li>Texto normal de 16 px y etiquetas de 13 px como mínimo. En el teléfono, las clases de tamaño salen más chicas que en el navegador.</li>
+    <li>Siempre «Bs», nunca «BS» ni «VES».</li>
+  </ul>
 
   <h2>Por diseñar</h2>
   <div class="wrap"><table>

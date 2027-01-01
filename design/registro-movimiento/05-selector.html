@@ -15,6 +15,7 @@ figure{width:370px;max-width:100%}figcaption{color:#94a3b8;font-size:14px;min-he
 header{display:flex;justify-content:space-between;align-items:center;padding:0 4px 8px 8px;font-size:20px;font-weight:600;flex:none}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}:focus-visible{outline:2px solid #fff;outline-offset:-2px}
 .x{width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.05);text-align:center}
+.find{flex:none;height:50px;margin:0 0 8px;padding:0 16px;border-radius:16px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.05);color:#fff;font:inherit}.find::placeholder{color:#94a3b8}
 .list{overflow-y:auto;min-height:0}
 .opt{width:100%;min-height:58px;display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:16px}
 .opt .n{flex:1;min-width:0;font-size:16px;overflow-wrap:anywhere}.opt .v{color:#94a3b8;font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -29,12 +30,12 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-a
 .old .foot{border-color:rgba(255,255,255,.08);color:#94a3b8;font-size:14px}
 </style></head><body><main>
 <h1>Selector de opciones</h1>
-<p class="lead">El mismo componente se usa en toda la app. Si se aprueba, cambia una sola vez y queda igual en todas las pantallas. Datos ficticios.</p>
+<p class="lead">El mismo componente se usa en toda la app. Aprobado, con un buscador cuando hay 8 opciones o más. Datos ficticios.</p>
 <div class="row" id="r"></div></main>
 <script>
 const A=[['Efectivo Bs','Bs 0,00'],['Airtm','$ 1.250,00'],['Zinli','$ 18,40'],['Bancamiga','Bs 12.480,50'],['Divisas','$ 240,00'],['Banesco','Bs 3.860,00'],['Binance','USDT 96,20'],['Mercantil','Bs 740,15']];
 const row=(n,v,on,ic='',c='')=>`<button class="opt ${c}" aria-pressed="${on}">${ic?`<span class="ic" aria-hidden="true">${ic}</span>`:''}<span class="n">${n}</span>${v?`<span class="v">${v}</span>`:''}<span class="ck" aria-hidden="true">${on?'✓':''}</span></button>`;
-const sheet=(t,b,f='',c='')=>`<div class="device"><div class="veil"><section class="sheet ${c}" aria-label="${t}"><div class="grab"></div><header>${t}<button class="x" aria-label="Cerrar">✕</button></header><div class="list">${b}</div>${f?`<button class="foot">${f}</button>`:''}</section></div></div>`;
+const sheet=(t,b,f='',c='')=>`<div class="device"><div class="veil"><section class="sheet ${c}" aria-label="${t}"><div class="grab"></div><header>${t}<button class="x" aria-label="Cerrar">✕</button></header>${c==='old'?'':'<input class="find" aria-label="Buscar" placeholder="Buscar">'}<div class="list">${b}</div>${f?`<button class="foot">${f}</button>`:''}</section></div></div>`;
 const fig=(t,n,h)=>`<figure><figcaption><b>${t}</b>${n}</figcaption>${h}</figure>`;
 const old=A.slice(0,5).map(([n,v],i)=>`<button class="opt" aria-pressed="${i===3}"><span class="ic">💼</span><span class="n">${n}<small>${v}</small></span>${i===3?'✓':''}</button>`).join('');
 const cats=`<div class="par">${row('Alimentación','',false,'🍽')}<button class="tg" aria-label="Contraer Alimentación">▴</button></div>${row('Mercado','',false,'','kid')}${row('Restaurantes','',true,'','kid')}<div class="par">${row('Transporte','',false,'🚗')}<button class="tg" aria-label="Expandir Transporte">▾</button></div>${row('Salud','',false,'➕')}${row('Servicios','',false,'💡')}`;

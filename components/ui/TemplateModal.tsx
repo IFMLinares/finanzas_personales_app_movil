@@ -9,7 +9,8 @@ import { CreateCategoryModal } from './CreateCategoryModal';
 import { financeService, Category, Account, Currency } from '@/services/financeService';
 import { SelectModal } from './SelectModal';
 import { useToast } from '@/contexts/ToastContext';
-import { formatCurrency, getCurrencySymbol, formatCurrencyWithSymbol } from '@/utils/formatters';
+import { formatCurrency, getCurrencySymbol } from '@/utils/formatters';
+import { currencyLabel, formatMoneyLabel } from '@/utils/transactionEntry';
 
 interface TemplateModalProps {
   isVisible: boolean;
@@ -305,7 +306,7 @@ export function TemplateModal({
         isVisible={showAccountSelect}
         onClose={() => setShowAccountSelect(false)}
         title={`Cuentas en ${selectedCurrency?.code || ''}`}
-        options={filteredAccounts.map(a => ({ id: a.id, label: a.name, sublabel: formatCurrencyWithSymbol(a.balance, a.currency_detail?.symbol), icon: 'wallet-outline' }))}
+        options={filteredAccounts.map(a => ({ id: a.id, label: a.name, value: formatMoneyLabel(currencyLabel(a.currency_detail?.symbol), a.balance) }))}
         selectedValue={selectedAccountId || undefined}
         onSelect={(opt) => setSelectedAccountId(opt.id)}
       />
