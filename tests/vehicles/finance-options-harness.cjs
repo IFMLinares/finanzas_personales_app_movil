@@ -132,4 +132,8 @@ function harness(overrides = {}, globals = {}) {
     button: title => { const found = elements(render()).find(item => item.props.title === title || item.props.accessibilityLabel === title); assert.ok(found, `Missing button: ${title}`); return found; },
   };
 }
-module.exports = { harness, resources, expense, page, elements, text };
+// Manual steps render the real shared keypad; the single screen only needs its handlers.
+const keypad = (react, load) => ({ CustomNumpad: props => props.confirmBelow
+  ? react.createElement(load('components/ui/CustomNumpad.tsx').CustomNumpad, props)
+  : react.createElement('CustomNumpad', props) });
+module.exports = { harness, resources, expense, page, elements, text, keypad };

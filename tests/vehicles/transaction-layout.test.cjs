@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { harness, elements } = require('./finance-options-harness.cjs');
+const { harness, keypad, elements } = require('./finance-options-harness.cjs');
 
 for (const context of [
   { name: 'expense', type: 'EX' },
@@ -30,7 +30,7 @@ for (const context of [
       '@/services/transactionService': { transactionService: {} },
       '@/contexts/ToastContext': { useToast: () => ({ showToast() {} }) },
       'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
-      '@/components/ui/CustomNumpad': { CustomNumpad: 'CustomNumpad' },
+      '@/components/ui/CustomNumpad': keypad(react, path => h.load(path)),
       '@/components/ui/CreateCategoryModal': { CreateCategoryModal: 'CreateCategoryModal' },
       '@/components/ui/ConfirmModal': { ConfirmModal: 'ConfirmModal' },
       '@/components/ui/SelectModal': { SelectModal: props => react.createElement('SelectModal', props) },
@@ -40,7 +40,7 @@ for (const context of [
 
     const screen = h.find(node => node.type === 'SafeAreaView');
     const scrollingFields = h.find(node => node.type === 'ScrollView');
-    // Manual creation draws its own step keypad; the vehicle return keeps the shared one.
+    // The vehicle return keeps the keypad with its side column.
     const isKeypad = node => context.vehicle ? node.type === 'CustomNumpad' : node.props.accessibilityLabel === '00';
     assert.equal(elements(scrollingFields).some(isKeypad), false,
       'Scrolling the form must not scroll the numeric keypad off-screen');
@@ -52,8 +52,8 @@ for (const context of [
     assert.ok(siblings.indexOf(footer) > siblings.indexOf(scrollingFields));
     assert.deepEqual(Array.from(screen.props.edges), ['top', 'bottom']);
     if (context.vehicle) {
-      const keypad = h.find(node => node.type === 'CustomNumpad');
-      for (const action of ['onPress', 'onDelete', 'onClear', 'onConfirm']) assert.equal(typeof keypad.props[action], 'function');
+      const sideKeypad = h.find(node => node.type === 'CustomNumpad');
+      for (const action of ['onPress', 'onDelete', 'onClear', 'onConfirm']) assert.equal(typeof sideKeypad.props[action], 'function');
     } else {
       for (const label of ['1', '00', '0', 'Borrar', 'Continuar']) {
         const key = elements(footer).find(node => node.props.accessibilityLabel === label);

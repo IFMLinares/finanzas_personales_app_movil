@@ -84,11 +84,11 @@ function chooseCategory(h, id = 13) {
 }
 
 function notesInput(h) {
-  return h.find(node => node.type === 'TextInput' && node.props.placeholder === 'Notas adicionales (opcional)');
+  return h.find(node => node.type === 'TextInput' && node.props.accessibilityLabel === 'Notas');
 }
 
 function conceptInput(h) {
-  return h.find(node => node.type === 'TextInput' && node.props.placeholder === 'Concepto (ej. Almuerzo, Gasolina)');
+  return h.find(node => node.type === 'TextInput' && node.props.accessibilityLabel === 'Concepto');
 }
 
 test('S2: concept starts empty per row and blank concept sends only manual notes with no title', async () => {

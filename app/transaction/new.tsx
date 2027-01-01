@@ -38,6 +38,7 @@ import {
 import { AmountStep } from '@/components/transaction/AmountStep';
 import { ConfirmationStep } from '@/components/transaction/ConfirmationStep';
 import { DataStep } from '@/components/transaction/DataStep';
+import { ImportedRowFooter } from '@/components/transaction/ImportedRowFooter';
 import { readLastTransactionAccount, writeLastTransactionAccount } from '@/services/lastTransactionAccount';
 import { currencyLabel, displayRate, EntryReceipt, formatMoneyLabel, parseRate, TransactionType } from '@/utils/transactionEntry';
 
@@ -53,7 +54,7 @@ export default function NewTransactionScreen() {
   const invalidReturnRoute = !!returnToken && !!id;
   const contextualExpense = !!returnToken && !id && !!vehicleReturnScope && vehicleReturnScope.user === userId;
   const isEditing = !!id && !returnToken;
-  // Manual creation is entered in steps; every other mode keeps the single screen.
+  // Manual creation is entered in steps; editing and vehicle return keep the single screen.
   const stepsMode = !id && !returnToken && !individualToken;
   const { amount: pAmount, category: pCategory, account: pAccount, title: pTitle, type: pType } = useLocalSearchParams();
   const accountParam = pAccount && !['null', 'undefined'].includes(pAccount.toString()) ? pAccount.toString() : null;
@@ -93,7 +94,7 @@ export default function NewTransactionScreen() {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showCreateCategoryModal, setShowCreateCategoryModal] = useState(false);
 
-  // Import mode uses the normal form, but its scope lives only in memory behind an opaque token.
+  // Import mode uses the data step, but its scope lives only in memory behind an opaque token.
   const individualSession = individualToken ? getBancamigaIndividualSession(individualToken) : null;
   const individualStart = individualSession ? nextBancamigaIndividualStep(individualSession, null) : null;
   const [individualLine, setIndividualLine] = useState<number | null>(() => individualStart?.line ?? null);
@@ -320,28 +321,27 @@ export default function NewTransactionScreen() {
     setSelectedAccount(account);
   }, [rememberedAccount, accounts]);
 
+  const originCurrency = selectedAccount?.currency_detail?.code;
+  const destinationCurrency = selectedDestinationAccount?.currency_detail?.code;
+  // Official rates are bolívares per unit, so they only apply when one side is in bolívares.
+  const pairHasBolivars = (originCurrency === 'VES') !== (destinationCurrency === 'VES');
+  const foreignCurrency = (originCurrency === 'VES' ? destinationCurrency : originCurrency) as keyof DashboardResponse['rates'];
+  const officialRate = pairHasBolivars && Number(summary?.rates?.[foreignCurrency]) > 0 ? String(summary!.rates[foreignCurrency]) : '';
+  const officialUnavailable = !officialRate && (!pairHasBolivars || !!summary);
+  const activeRateSource = officialUnavailable ? 'MANUAL' : rateSource;
+
   // Lógica de tasas automáticas
   useEffect(() => {
     if (type !== 'TR' || !selectedAccount || !selectedDestinationAccount) return;
+    if (originCurrency === destinationCurrency) setExchangeRate('1');
+    else if (rateSource === 'BCV') setExchangeRate(officialRate);
+  }, [rateSource, selectedAccount, selectedDestinationAccount, originCurrency, destinationCurrency, officialRate, type]);
 
-    const sourceCurrency = selectedAccount.currency_detail?.code;
-    const destCurrency = selectedDestinationAccount.currency_detail?.code;
-
-    // Si son la misma moneda, tasa es 1
-    if (sourceCurrency === destCurrency) {
-      setExchangeRate('1');
-      return;
-    }
-
-    // Identificar la divisa que no es BS para buscar la tasa
-    type RateKey = keyof DashboardResponse['rates'];
-    const otherCurrency = (sourceCurrency !== 'VES' ? sourceCurrency : destCurrency) as RateKey;
-    
-    if (rateSource === 'BCV') {
-      const rate = summary?.rates?.[otherCurrency] || 1;
-      setExchangeRate(rate.toString());
-    }
-  }, [rateSource, selectedAccount, selectedDestinationAccount, summary, type]);
+  const changeExchangeRate = (value: string) => {
+    // Typing makes the rate the user's own, so a later refresh never replaces it.
+    setRateSource('MANUAL');
+    setExchangeRate(value);
+  };
 
   const calculateDestinationAmount = () => {
     const val = parseFloat(amount || '0');
@@ -638,6 +638,8 @@ export default function NewTransactionScreen() {
     const account = accounts.find(a => a.id === accountId);
     originSettled.current = true;
     prefillPending.current.account = false;
+    // A rate belongs to its currency pair.
+    if (account?.currency_detail?.code !== originCurrency) setRateSource('BCV');
     setSelectedAccount(account);
     if (stepsMode) {
       clearError('account');
@@ -645,7 +647,18 @@ export default function NewTransactionScreen() {
     }
   };
 
+  const selectDestination = (accountId: string | number) => {
+    const account = accounts.find(a => a.id === accountId);
+    if (account?.currency_detail?.code !== destinationCurrency) setRateSource('BCV');
+    setSelectedDestinationAccount(account);
+  };
+
   const showAmountStep = useCallback(() => setStep('amount'), []);
+
+  const exitIndividual = useCallback(() => {
+    if (individualSaving || individualInFlight.current) return;
+    router.back();
+  }, [individualSaving, router]);
 
   const resetEntry = () => {
     const used = accounts.find(a => a.id === receipt?.accountId);
@@ -666,13 +679,10 @@ export default function NewTransactionScreen() {
     setStep('amount');
   };
 
-  const accountOptions = (list: typeof accounts, icon: string) => list.map(a => ({
+  const accountOptions = (list: typeof accounts) => list.map(a => ({
     id: a.id,
     label: a.name,
-    sublabel: stepsMode
-      ? formatMoneyLabel(currencyLabel(a.currency_detail?.code), a.balance)
-      : `${getCurrencySymbol(a.currency_detail.code)} ${formatCurrency(a.balance)}`,
-    icon,
+    value: formatMoneyLabel(currencyLabel(a.currency_detail?.code), a.balance),
   }));
 
   if (individualMode && !individualSession) {
@@ -712,8 +722,8 @@ export default function NewTransactionScreen() {
 
   const modals = (
     <>
-      <SelectModal isVisible={showAccountModal} onClose={() => setShowAccountModal(false)} title="Seleccionar Cuenta" options={accountOptions(accounts, 'briefcase-outline')} selectedValue={selectedAccount?.id} onSelect={(opt) => selectAccount(opt.id)} />
-      <SelectModal isVisible={showDestinationAccountModal} onClose={() => setShowDestinationAccountModal(false)} title="Hacia (Destino)" options={accountOptions(stepsMode ? accounts.filter(a => a.id !== selectedAccount?.id) : accounts, 'swap-horizontal-outline')} selectedValue={selectedDestinationAccount?.id} onSelect={(opt) => setSelectedDestinationAccount(accounts.find(a => a.id === opt.id))} />
+      <SelectModal isVisible={showAccountModal} onClose={() => setShowAccountModal(false)} title="Seleccionar Cuenta" options={accountOptions(accounts)} selectedValue={selectedAccount?.id} onSelect={(opt) => selectAccount(opt.id)} />
+      <SelectModal isVisible={showDestinationAccountModal} onClose={() => setShowDestinationAccountModal(false)} title="Hacia (Destino)" options={accountOptions(stepsMode ? accounts.filter(a => a.id !== selectedAccount?.id) : accounts)} selectedValue={selectedDestinationAccount?.id} onSelect={(opt) => selectDestination(opt.id)} />
       <SelectModal
         isVisible={showCategoryModal}
         onClose={() => setShowCategoryModal(false)}
@@ -743,6 +753,57 @@ export default function NewTransactionScreen() {
       />
     </>
   );
+
+  const dateLabel = date.toDateString() === new Date().toDateString() ? `Hoy, ${formattedDate}` : formattedDate;
+
+  if (individualSession) {
+    const currentRow = individualSession.rows.find(item => item.line === individualLine);
+    const csvDescription = typeof currentRow?.description === 'string' ? currentRow.description.trim() : '';
+    const handwritten = notes.trim();
+    // Counts exactly what will travel in `notes`.
+    const countedNotes = title.trim() ? [csvDescription, handwritten].filter(Boolean).join('\n') : handwritten;
+    // The statement currency stands in until the account list loads.
+    const symbol = currencyLabel(selectedAccount?.currency_detail?.code || individualSession.currency);
+    const accountName = selectedAccount?.name || individualSession.accountName || `Cuenta #${individualSession.scope.accountId}`;
+    const locked = () => {};
+
+    return (
+      <SafeAreaView className="flex-1 bg-gray-950" edges={['top', 'bottom']}>
+        <DataStep
+          type={type}
+          amount={amount}
+          symbol={symbol}
+          errors={errors}
+          saving={individualSaving}
+          dateLabel={dateLabel}
+          categoryName={selectedCategory?.label}
+          accountName={[accountName, symbol].filter(Boolean).join(' · ')}
+          rate={null}
+          title={title}
+          notes={notes}
+          imported={{
+            key: individualLine,
+            description: csvDescription,
+            notesCounter: `${countBancamigaNotes(countedNotes)}/${BANCAMIGA_CONFIRM_MAX_NOTES} caracteres`,
+            error: individualError,
+            notice: individualNotice,
+            saving: individualSaving,
+            footer: <ImportedRowFooter saving={individualSaving} onSave={handleIndividualSave} onSkip={handleIndividualSkip} onExit={exitIndividual} />,
+          }}
+          onTypeChange={locked}
+          onBack={exitIndividual}
+          onPickCategory={() => { setShowCategoryModal(true); clearError('category'); }}
+          onPickAccount={locked}
+          onPickDestination={locked}
+          onPickDate={locked}
+          onTitleChange={value => { setTitle(value); clearError('title'); }}
+          onNotesChange={value => { setNotes(value); clearError('notes'); }}
+          onSave={handleIndividualSave}
+        />
+        {modals}
+      </SafeAreaView>
+    );
+  }
 
   if (stepsMode) {
     // Balances are read from the latest list; the selection itself only holds the choice.
@@ -779,19 +840,20 @@ export default function NewTransactionScreen() {
             symbol={symbol}
             errors={errors}
             saving={saving}
-            dateLabel={date.toDateString() === new Date().toDateString() ? `Hoy, ${formattedDate}` : formattedDate}
+            dateLabel={dateLabel}
             categoryName={selectedCategory?.label}
             accountName={origin ? [origin.name, symbol].filter(Boolean).join(' · ') : undefined}
             accountDetail={isTransfer && origin ? `Disponible: ${formatMoneyLabel(symbol, origin.balance)}` : undefined}
             destinationName={destination ? [destination.name, destinationSymbol].filter(Boolean).join(' · ') : undefined}
             destinationDetail={destination && origin && (!crossCurrency || validRate) ? `Llega: ${formatMoneyLabel(destinationSymbol, destinationAmount)}` : undefined}
             rate={crossCurrency ? {
-              source: rateSource,
+              source: activeRateSource,
+              officialUnavailable,
               value: exchangeRate,
               from: originCode === 'VES' ? destinationSymbol : symbol,
               to: originCode === 'VES' ? symbol : destinationSymbol,
               onSourceChange: source => { setRateSource(source); clearError('exchange_rate'); },
-              onChange: value => { setExchangeRate(value); clearError('exchange_rate'); },
+              onChange: value => { changeExchangeRate(value); clearError('exchange_rate'); },
             } : null}
             title={title}
             notes={notes}
@@ -834,10 +896,9 @@ export default function NewTransactionScreen() {
           {(['EX', 'IN', 'TR'] as const).map((t) => (
             <TouchableOpacity
               key={t}
-              disabled={individualMode}
               accessibilityRole="button"
-              accessibilityState={{ disabled: individualMode, selected: type === t }}
-              onPress={() => { if (!individualMode) changeType(t); }}
+              accessibilityState={{ selected: type === t }}
+              onPress={() => changeType(t)}
               className={`px-3 py-2 rounded-xl border ${type === t ? (t === 'IN' ? 'bg-success-500/20 border-success-500/30' : t === 'EX' ? 'bg-error-500/20 border-error-500/30' : 'bg-blue-500/20 border-blue-500/30') : 'border-transparent'}`}
             >
               <Typography variant="label" weight="bold" className={type === t ? (t === 'IN' ? 'text-success-500' : t === 'EX' ? 'text-error-500' : 'text-blue-500') : 'text-gray-500'} style={{ fontSize: 11 }}>
@@ -857,8 +918,6 @@ export default function NewTransactionScreen() {
 
       <ScrollView className="flex-1 px-5 pt-3" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 12 }}>
         {invalidReturnRoute && <Typography variant="caption" className="text-error-500 mb-4">Este retorno de vehículo no puede editar una transacción existente. Cierra la pantalla y vuelve al formulario del vehículo.</Typography>}
-        {!!individualError && <Typography accessibilityRole="alert" className="text-error-500 mb-3">{individualError}</Typography>}
-        {!!individualNotice && <Typography accessibilityLiveRegion="polite" className="text-ink-secondary mb-3">{individualNotice}</Typography>}
         {/* Amount Display */}
         <View className="items-center mb-4">
           <Typography variant="label" weight="bold" className={`mb-2 uppercase tracking-wide ${errors.amount ? 'text-error-500' : 'text-gray-500'}`}>Monto</Typography>
@@ -872,9 +931,7 @@ export default function NewTransactionScreen() {
         <View className="gap-2 mb-3">
           <View>
             <TouchableOpacity
-              disabled={individualMode}
-              accessibilityState={{ disabled: individualMode }}
-              onPress={() => { if (!individualMode) setShowDatePicker(true); }}
+              onPress={() => setShowDatePicker(true)}
               className="flex-row items-center justify-between border p-3 rounded-2xl bg-white/5 border-white/5"
             >
               <View className="flex-row items-center">
@@ -886,18 +943,14 @@ export default function NewTransactionScreen() {
                   <Typography className="text-white" weight="semibold">{formattedDate}</Typography>
                 </View>
               </View>
-              {individualMode
-                ? <Ionicons name="lock-closed-outline" size={16} color="#4b5563" />
-                : <Ionicons name="chevron-forward" size={16} color="#4b5563" />}
+              <Ionicons name="chevron-forward" size={16} color="#4b5563" />
             </TouchableOpacity>
           </View>
 
           {!isTransfer && (
             <View>
               <TouchableOpacity
-                disabled={individualMode}
-                accessibilityState={{ disabled: individualMode }}
-                onPress={() => { if (!individualMode) { setShowAccountModal(true); setErrors(prev => ({...prev, account: ''})); } }}
+                onPress={() => { setShowAccountModal(true); setErrors(prev => ({...prev, account: ''})); }}
                 className={`flex-row items-center justify-between border p-3 rounded-2xl ${errors.account ? 'border-error-500/50 bg-error-500/5' : 'bg-white/5 border-white/5'}`}
               >
                 <View className="flex-row items-center">
@@ -907,13 +960,11 @@ export default function NewTransactionScreen() {
                   <View>
                     <Typography variant="caption" className="text-gray-500 font-bold uppercase text-[10px]">Cuenta</Typography>
                     <Typography className={selectedAccount ? 'text-white' : 'text-gray-400'} weight="semibold">
-                      {selectedAccount ? (selectedAccount as any).name : (individualSession ? individualSession.accountName || `Cuenta #${individualSession.scope.accountId}` : 'Seleccionar cuenta')}
+                      {selectedAccount ? (selectedAccount as any).name : 'Seleccionar cuenta'}
                     </Typography>
                   </View>
                 </View>
-                {individualMode
-                  ? <Ionicons name="lock-closed-outline" size={16} color="#4b5563" />
-                  : <Ionicons name="chevron-forward" size={16} color="#4b5563" />}
+                <Ionicons name="chevron-forward" size={16} color="#4b5563" />
               </TouchableOpacity>
               {errors.account && <Typography variant="caption" className="text-error-500 mt-1 ml-1">{errors.account}</Typography>}
             </View>
@@ -939,7 +990,7 @@ export default function NewTransactionScreen() {
                   <TouchableOpacity onPress={() => { setShowDestinationAccountModal(true); setErrors(prev => ({...prev, destination_account: ''})); }} className={`border p-3 rounded-2xl h-20 justify-center ${errors.destination_account ? 'border-error-500/50 bg-error-500/5' : 'bg-white/5 border-white/5'}`}>
                     <Typography variant="caption" className="text-gray-500 font-bold uppercase text-[9px]">Hacia</Typography>
                     <Typography className={selectedDestinationAccount ? 'text-white' : 'text-gray-400'} weight="semibold" numberOfLines={1}>{selectedDestinationAccount ? selectedDestinationAccount.name : 'Destino'}</Typography>
-                    {selectedDestinationAccount && <Typography className="text-blue-500 text-[10px] font-bold">Llega: {getCurrencySymbol(selectedDestinationAccount.currency_detail.code)} {formatCurrency(destinationAmount)}</Typography>}
+                    {selectedDestinationAccount && (originCurrency === destinationCurrency || parseRate(exchangeRate) > 0) && <Typography className="text-blue-500 text-[10px] font-bold">Llega: {getCurrencySymbol(selectedDestinationAccount.currency_detail.code)} {formatCurrency(destinationAmount)}</Typography>}
                   </TouchableOpacity>
                   {errors.destination_account && <Typography variant="caption" className="text-error-500 mt-1 ml-1">{errors.destination_account}</Typography>}
                 </View>
@@ -949,13 +1000,13 @@ export default function NewTransactionScreen() {
               {selectedAccount && selectedDestinationAccount && selectedAccount.currency_detail?.code !== selectedDestinationAccount.currency_detail?.code && (
                 <View className="bg-white/5 border border-white/10 p-3 rounded-2xl">
                   <View className="flex-row bg-gray-900/50 p-1 rounded-xl mb-3 border border-white/5">
-                    {(['BCV', 'MANUAL'] as const).map((s) => (
+                    {(officialUnavailable ? ['MANUAL'] as const : ['BCV', 'MANUAL'] as const).map((s) => (
                       <TouchableOpacity
                         key={s}
                         onPress={() => setRateSource(s)}
-                        className={`flex-1 py-1.5 rounded-lg items-center ${rateSource === s ? 'bg-blue-600' : ''}`}
+                        className={`flex-1 py-1.5 rounded-lg items-center ${activeRateSource === s ? 'bg-blue-600' : ''}`}
                       >
-                        <Typography variant="label" weight="bold" className={rateSource === s ? 'text-white' : 'text-gray-500'} style={{ fontSize: 9 }}>
+                        <Typography variant="label" weight="bold" className={activeRateSource === s ? 'text-white' : 'text-gray-500'} style={{ fontSize: 9 }}>
                           {s === 'BCV' ? 'OFICIAL' : 'MANUAL'}
                         </Typography>
                       </TouchableOpacity>
@@ -966,21 +1017,21 @@ export default function NewTransactionScreen() {
                     <View className="flex-1">
                       <Typography variant="caption" className="text-gray-500 font-bold uppercase text-[9px] mb-1">Tasa de Cambio</Typography>
                       <View className="flex-row items-center">
-                        <Typography className="text-gray-400 text-xs mr-2">1 USD =</Typography>
+                        <Typography className="text-gray-400 text-xs mr-2">1 {foreignCurrency} =</Typography>
                         <TextInput 
                           value={exchangeRate} 
-                          onChangeText={setExchangeRate} 
-                          editable={rateSource === 'MANUAL'}
+                          onChangeText={changeExchangeRate}
+                          editable={activeRateSource === 'MANUAL'}
                           keyboardType="decimal-pad"
-                          className={`text-white text-base font-bold flex-1 p-0 ${rateSource === 'MANUAL' ? 'text-blue-400' : ''}`} 
+                          className={`text-white text-base font-bold flex-1 p-0 ${activeRateSource === 'MANUAL' ? 'text-blue-400' : ''}`}
                           placeholder="0.00" 
                           placeholderTextColor="#4b5563" 
                           style={{ fontFamily: 'Outfit_600SemiBold', height: 24 }} 
                         />
-                        <Typography className="text-gray-400 text-xs ml-2">BS</Typography>
+                        <Typography className="text-gray-400 text-xs ml-2">{pairHasBolivars ? 'BS' : destinationCurrency}</Typography>
                       </View>
                     </View>
-                    {rateSource === 'MANUAL' && (
+                    {activeRateSource === 'MANUAL' && (
                       <View className="bg-blue-500/20 p-1.5 rounded-full">
                         <Ionicons name="pencil" size={12} color="#3b82f6" />
                       </View>
@@ -1008,24 +1059,6 @@ export default function NewTransactionScreen() {
                 </TouchableOpacity>
                 {errors.category && <Typography variant="caption" className="text-error-500 mt-1 ml-1">{errors.category}</Typography>}
               </View>
-
-              {/* Individual Bancamiga: show original CSV description as read-only */}
-              {individualMode && individualSession && individualLine !== null && (() => {
-                const currentRow = individualSession.rows.find(item => item.line === individualLine);
-                const csvDescription = typeof currentRow?.description === 'string' ? currentRow.description.trim() : '';
-                return (
-                  <View className="border px-4 py-3 rounded-2xl bg-white/5 border-white/5">
-                    <Typography variant="caption" className="text-gray-500 font-bold uppercase text-[10px] mb-1">
-                      Descripción del CSV
-                    </Typography>
-                    {csvDescription ? (
-                      <Typography className="text-white">{csvDescription}</Typography>
-                    ) : (
-                      <Typography className="text-ink-tertiary">Sin descripción en el extracto</Typography>
-                    )}
-                  </View>
-                );
-              })()}
 
               <View>
                 <View className={`border px-4 h-14 rounded-2xl flex-row items-center transition-colors ${errors.title ? 'border-error-500/50 bg-error-500/5' : 'bg-white/5 border-white/5'}`}>
@@ -1057,20 +1090,6 @@ export default function NewTransactionScreen() {
                     style={{ fontFamily: 'Outfit_400Regular' }} 
                   />
                 </View>
-                {individualMode && <Typography variant="caption" className="text-ink-tertiary mt-1 ml-1">
-                  {`${(() => {
-                    if (!individualSession || individualLine === null) return countBancamigaNotes(notes.trim());
-                    const currentRow = individualSession.rows.find(item => item.line === individualLine);
-                    const trimmedConcept = title.trim();
-                    const handwritten = notes.trim();
-                    if (!trimmedConcept) return countBancamigaNotes(handwritten);
-                    const csvDesc = typeof currentRow?.description === 'string' ? currentRow.description.trim() : '';
-                    let combined: string;
-                    if (csvDesc && handwritten) combined = `${csvDesc}\n${handwritten}`;
-                    else combined = csvDesc || handwritten;
-                    return countBancamigaNotes(combined);
-                  })()}/${BANCAMIGA_CONFIRM_MAX_NOTES} caracteres`}
-                </Typography>}
                 {errors.notes && <Typography variant="caption" className="text-error-500 mt-1 ml-1">{errors.notes}</Typography>}
               </View>
             </>
@@ -1078,24 +1097,7 @@ export default function NewTransactionScreen() {
         </View>
 
       </ScrollView>
-        {individualMode ? <View className="shrink-0 px-3 py-2 bg-gray-950 border-t border-white/10">
-          <Button title="Guardar y continuar" accessibilityRole="button" accessibilityLabel="Guardar y continuar con la siguiente fila"
-            onPress={handleIndividualSave} loading={individualSaving} disabled={individualSaving}
-            accessibilityState={{ busy: individualSaving, disabled: individualSaving }} />
-          <View className="flex-row gap-3 mt-2">
-            <View className="flex-1">
-              <Button title="Omitir" accessibilityRole="button" accessibilityLabel="Omitir esta fila y continuar"
-                variant="outline" onPress={handleIndividualSkip} disabled={individualSaving} />
-            </View>
-            <View className="flex-1">
-              <Button title="Salir" accessibilityRole="button" accessibilityLabel="Salir del registro individual"
-                variant="outline" onPress={() => router.back()} disabled={individualSaving} />
-            </View>
-          </View>
-          {individualSaving && <Typography accessibilityLiveRegion="polite" variant="caption" className="text-ink-secondary mt-2">
-            Registrando esta fila. No cierres esta pantalla.
-          </Typography>}
-        </View> : <View className="shrink-0 px-3 py-1 bg-gray-950 border-t border-white/10">
+        <View className="shrink-0 px-3 py-1 bg-gray-950 border-t border-white/10">
           <CustomNumpad 
             onPress={handleNumpadPress} 
             onDelete={handleNumpadDelete}
@@ -1105,7 +1107,7 @@ export default function NewTransactionScreen() {
             confirmLabel={isEditing ? "GUARDAR" : "CONFIRMAR"}
             compact={!isEditing && !returnToken}
           />
-        </View>}
+        </View>
 
       {modals}
 

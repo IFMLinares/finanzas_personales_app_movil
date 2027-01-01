@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { load } = require('./expense-return-harness.cjs');
-const { harness, text } = require('./finance-options-harness.cjs');
+const { harness, keypad, text } = require('./finance-options-harness.cjs');
 
 const expense = { id: 21, type: 'EX', amount: '12.3400', account: 1, category: 3, date: '2026-10-01', title: 'Oil' };
 
@@ -149,7 +149,7 @@ test('standalone expense keeps its original payload shape and back navigation', 
     '@/services/transactionService': { transactionService: { createTransaction: async data => { calls.push(data); return expense; }, updateTransaction: async () => assert.fail('Unexpected update'), deleteTransaction: async () => assert.fail('Unexpected delete') } },
     '@/contexts/ToastContext': { useToast: () => ({ showToast() {} }) },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0 }) },
-    '@/components/ui/CustomNumpad': { CustomNumpad: 'CustomNumpad' },
+    '@/components/ui/CustomNumpad': keypad(react, path => h.load(path)),
     '@/components/ui/CreateCategoryModal': { CreateCategoryModal: 'CreateCategoryModal' },
     '@/components/ui/ConfirmModal': { ConfirmModal: 'ConfirmModal' },
     '@/components/ui/SelectModal': { SelectModal: props => react.createElement('SelectModal', props) },

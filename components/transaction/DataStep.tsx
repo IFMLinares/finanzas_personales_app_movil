@@ -27,7 +27,7 @@ function FieldError({ error }: { error: unknown }) {
   return <Typography accessibilityRole="alert" variant="caption" className="text-error-500 mt-1 ml-1" style={ENTRY_TEXT.detail}>{message}</Typography>;
 }
 
-function SelectField({ name, label, optional, value, placeholder, detail, error, onPress }: {
+function SelectField({ name, label, optional, value, placeholder, detail, error, locked, onPress }: {
   name: string;
   label: string;
   optional?: boolean;
@@ -35,6 +35,7 @@ function SelectField({ name, label, optional, value, placeholder, detail, error,
   placeholder: string;
   detail?: string;
   error?: unknown;
+  locked?: boolean;
   onPress: () => void;
 }) {
   return (
@@ -44,7 +45,9 @@ function SelectField({ name, label, optional, value, placeholder, detail, error,
         accessibilityRole="button"
         accessibilityLabel={`${label}${optional ? ' (opcional)' : ''}: ${value || placeholder}`}
         accessibilityHint={detail}
-        onPress={onPress}
+        accessibilityState={locked ? { disabled: true } : undefined}
+        disabled={locked}
+        onPress={locked ? undefined : onPress}
         className={`flex-row items-center justify-between py-2 ${boxClass(error)}`}
         style={{ minHeight: 54 }}
       >
@@ -52,19 +55,20 @@ function SelectField({ name, label, optional, value, placeholder, detail, error,
           <Typography numberOfLines={1} className={value ? 'text-white' : 'text-ink-secondary'} style={ENTRY_TEXT.value}>{value || placeholder}</Typography>
           {!!detail && <Typography variant="caption" className="text-ink-secondary" style={ENTRY_TEXT.detail}>{detail}</Typography>}
         </View>
-        <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
+        <Ionicons name={locked ? 'lock-closed-outline' : 'chevron-forward'} size={18} color="#94a3b8" />
       </TouchableOpacity>
       <FieldError error={error} />
     </View>
   );
 }
 
-function TextField({ name, label, value, placeholder, error, onChange }: {
+function TextField({ name, label, value, placeholder, error, counter, onChange }: {
   name: string;
   label: string;
   value: string;
   placeholder: string;
   error?: unknown;
+  counter?: string;
   onChange: (value: string) => void;
 }) {
   return (
@@ -79,6 +83,7 @@ function TextField({ name, label, value, placeholder, error, onChange }: {
         className={`text-white ${boxClass(error)}`}
         style={{ height: 54, fontSize: 16, fontFamily: 'Outfit_400Regular' }}
       />
+      {!!counter && <Typography variant="caption" className="text-ink-secondary mt-1 ml-1" style={ENTRY_TEXT.detail}>{counter}</Typography>}
       <FieldError error={error} />
     </View>
   );
@@ -86,6 +91,7 @@ function TextField({ name, label, value, placeholder, error, onChange }: {
 
 export interface RateProps {
   source: 'BCV' | 'MANUAL';
+  officialUnavailable: boolean;
   value: string;
   from: string;
   to: string;
@@ -98,7 +104,9 @@ function RateField({ rate, error }: { rate: RateProps; error?: unknown }) {
     <View testID="field-exchange_rate">
       <FieldLabel label="Tasa de cambio" />
       <View className="p-3 rounded-2xl border border-white/10 bg-white/5">
-        <View className="flex-row p-1 gap-1 rounded-xl bg-white/5 mb-2">
+        {rate.officialUnavailable ? (
+          <Typography className="text-ink-secondary mb-2" style={ENTRY_TEXT.detail}>No hay tasa oficial para estas monedas. Escribe la tasa.</Typography>
+        ) : <View className="flex-row p-1 gap-1 rounded-xl bg-white/5 mb-2">
           {(['BCV', 'MANUAL'] as const).map(source => {
             const name = source === 'BCV' ? 'Oficial' : 'Manual';
             const selected = rate.source === source;
@@ -116,7 +124,7 @@ function RateField({ rate, error }: { rate: RateProps; error?: unknown }) {
               </TouchableOpacity>
             );
           })}
-        </View>
+        </View>}
         <View className="flex-row items-center gap-2">
           <Typography className="text-ink-secondary" style={ENTRY_TEXT.value}>{`1 ${rate.from} =`}</Typography>
           {rate.source === 'MANUAL' ? (
@@ -142,9 +150,20 @@ function RateField({ rate, error }: { rate: RateProps; error?: unknown }) {
   );
 }
 
+/** A row that already exists elsewhere: its type, amount, account and date cannot change. */
+export interface ImportedRow {
+  key: number | null;
+  description: string;
+  notesCounter: string;
+  error: string;
+  notice: string;
+  saving: boolean;
+  footer: React.ReactNode;
+}
+
 export function DataStep({
   type, amount, symbol, errors, saving, dateLabel, categoryName, accountName, accountDetail,
-  destinationName, destinationDetail, rate, title, notes,
+  destinationName, destinationDetail, rate, title, notes, imported,
   onTypeChange, onBack, onPickCategory, onPickAccount, onPickDestination, onPickDate, onTitleChange, onNotesChange, onSave,
 }: {
   type: TransactionType;
@@ -161,6 +180,7 @@ export function DataStep({
   rate: RateProps | null;
   title: string;
   notes: string;
+  imported?: ImportedRow;
   onTypeChange: (type: TransactionType) => void;
   onBack: () => void;
   onPickCategory: () => void;
@@ -185,17 +205,34 @@ export function DataStep({
   const otherErrors = Object.keys(errors).filter(key => !FIELD_ERRORS.includes(key)).map(key => errorText(errors[key])).filter(Boolean);
   // A rate error must stay visible even if the rate field is not.
   const hiddenRateError = rate ? '' : errorText(errors.exchange_rate);
+  const locked = imported ? true : undefined;
+
+  const accountField = (
+    <SelectField name="account" label="Cuenta" value={accountName} placeholder="Seleccionar cuenta" error={errors.account} locked={locked} onPress={onPickAccount} />
+  );
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} className="flex-1">
-      <EntryHeader icon="arrow-back" label="Volver al monto" onPress={onBack} title="Nuevo movimiento" />
-      <TypeSegmentedControl value={type} onChange={onTypeChange} />
-      <ScrollView className="flex-1 px-5" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 12, gap: 12 }}>
+      {imported
+        ? <EntryHeader icon="close" label="Cerrar" onPress={onBack} disabled={imported.saving} title="Nuevo movimiento" />
+        : <EntryHeader icon="arrow-back" label="Volver al monto" onPress={onBack} title="Nuevo movimiento" />}
+      <TypeSegmentedControl value={type} onChange={onTypeChange} locked={locked} />
+      {!!imported?.error && <Typography accessibilityRole="alert" className="text-error-500 px-5 mt-2" style={ENTRY_TEXT.detail}>{imported.error}</Typography>}
+      {!!imported?.notice && <Typography accessibilityLiveRegion="polite" className="text-ink-secondary px-5 mt-2" style={ENTRY_TEXT.detail}>{imported.notice}</Typography>}
+      {/* Keyed so the next imported row starts scrolled to the top. */}
+      <ScrollView key={imported?.key} className="flex-1 px-5" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 12, gap: 12 }}>
         <View className="items-center mt-2">
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Editar monto" onPress={onBack} className="items-center px-4 py-1" style={{ minHeight: 44 }}>
-            <EntryAmount type={type} amount={amount} symbol={symbol} size={42} />
-            <Typography className="text-ink-secondary" style={ENTRY_TEXT.label}>Tocar para editar</Typography>
-          </TouchableOpacity>
+          {imported ? (
+            <View testID="entry-amount-locked" accessible accessibilityState={{ disabled: true }} className="items-center px-4 py-1">
+              <EntryAmount type={type} amount={amount} symbol={symbol} size={42} />
+              <Ionicons name="lock-closed-outline" size={16} color="#94a3b8" />
+            </View>
+          ) : (
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Editar monto" onPress={onBack} className="items-center px-4 py-1" style={{ minHeight: 44 }}>
+              <EntryAmount type={type} amount={amount} symbol={symbol} size={42} />
+              <Typography className="text-ink-secondary" style={ENTRY_TEXT.label}>Tocar para editar</Typography>
+            </TouchableOpacity>
+          )}
           <FieldError error={errors.amount} />
         </View>
         <FieldError error={[...otherErrors, hiddenRateError].filter(Boolean).join(' ')} />
@@ -208,24 +245,37 @@ export function DataStep({
           </>
         ) : (
           <>
-            <SelectField name="category" label="Categoría" optional value={categoryName} placeholder="Seleccionar categoría" error={errors.category} onPress={onPickCategory} />
-            <SelectField name="account" label="Cuenta" value={accountName} placeholder="Seleccionar cuenta" error={errors.account} onPress={onPickAccount} />
+            <SelectField name="category" label="Categoría" optional={!locked} value={categoryName} placeholder="Seleccionar categoría" error={errors.category} onPress={onPickCategory} />
+            {!imported && accountField}
+            {imported && (
+              <View testID="field-csv_description">
+                <FieldLabel label="Descripción del CSV" />
+                <View className="px-4 py-3 rounded-2xl border border-white/10 bg-white/5">
+                  <Typography className={imported.description ? 'text-white' : 'text-ink-secondary'} style={ENTRY_TEXT.value}>
+                    {imported.description || 'Sin descripción en el extracto'}
+                  </Typography>
+                </View>
+              </View>
+            )}
             <TextField name="title" label="Concepto" value={title} placeholder={type === 'IN' ? 'Ej. Quincena, Venta' : 'Ej. Almuerzo, Gasolina'} error={errors.title} onChange={onTitleChange} />
-            <TextField name="notes" label="Notas" value={notes} placeholder="Notas adicionales" error={errors.notes} onChange={onNotesChange} />
+            <TextField name="notes" label="Notas" value={notes} placeholder="Notas adicionales" error={errors.notes} counter={imported?.notesCounter} onChange={onNotesChange} />
+            {imported && accountField}
           </>
         )}
-        <SelectField name="date" label="Fecha" value={dateLabel} placeholder="Seleccionar fecha" error={errors.date} onPress={onPickDate} />
+        <SelectField name="date" label="Fecha" value={dateLabel} placeholder="Seleccionar fecha" error={errors.date} locked={locked} onPress={onPickDate} />
       </ScrollView>
       <View className="shrink-0 px-5 py-3">
-        <Button
-          title={saveLabel}
-          accessibilityRole="button"
-          accessibilityLabel={saveLabel}
-          accessibilityState={{ disabled: saving, busy: saving }}
-          loading={saving}
-          disabled={saving}
-          onPress={onSave}
-        />
+        {imported ? imported.footer : (
+          <Button
+            title={saveLabel}
+            accessibilityRole="button"
+            accessibilityLabel={saveLabel}
+            accessibilityState={{ disabled: saving, busy: saving }}
+            loading={saving}
+            disabled={saving}
+            onPress={onSave}
+          />
+        )}
       </View>
     </KeyboardAvoidingView>
   );

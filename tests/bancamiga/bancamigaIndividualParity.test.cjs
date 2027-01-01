@@ -14,9 +14,9 @@ const row = {
   debit: '1234.5600', credit: null, balance: '10000.00',
 };
 
-// The normal movement form and the individual registration mode are the same screen. The
-// individual mode adds a scoped session, not a second form, so every shared primitive must be
-// present, styled the same and reachable the same way; only the CSV facts are locked.
+// The individual registration mode is the data step of the normal movement flow. It adds a scoped
+// session, not a second form, so every shared primitive must be reachable the same way; only the
+// CSV facts are locked.
 function renderMode(mode) {
   let params = {};
   const h = harness(({ react }) => ({
@@ -79,34 +79,34 @@ function renderMode(mode) {
 }
 
 const all = tree => elements(tree);
-const touchableWith = (tree, label) => all(tree).find(node => node.type === 'TouchableOpacity' && text(node).includes(label));
+const control = (tree, prefix) => all(tree).find(node => node.type === 'TouchableOpacity'
+  && String(node.props.accessibilityLabel).startsWith(`${prefix}:`));
 const typography = (tree, label) => all(tree).filter(node => node.type === 'Typography' && text(node).includes(label));
-const input = (tree, placeholder) => all(tree).find(node => node.type === 'TextInput' && node.props.placeholder === placeholder);
-const amountNode = tree => all(tree).find(node => node.type === 'Typography' && node.props.style && node.props.style.fontSize === 52);
+const input = (tree, label) => all(tree).find(node => node.type === 'TextInput' && node.props.accessibilityLabel === label);
+const amountNode = tree => all(tree).find(node => node.type === 'Typography' && node.props.testID === 'entry-amount');
 const bottomBar = tree => all(tree).find(node => typeof node.props.className === 'string' && /^shrink-0\b/.test(node.props.className));
 
-test('individual mode keeps the single movement screen with its fixed CSV facts', () => {
+test('individual mode is the movement data step with its fixed CSV facts', () => {
   const individual = renderMode('individual');
 
   // Direction tabs: same three controls, locked to the CSV direction.
-  for (const label of ['GASTO', 'INGRESO', 'TRANSF']) {
+  for (const label of ['Gasto', 'Ingreso', 'Transferencia']) {
     assert.equal(typography(individual.tree, label).length > 0, true, `individual mode keeps the ${label} tab`);
   }
   const individualTabs = all(individual.tree).filter(node => node.type === 'TouchableOpacity'
-    && ['GASTO', 'INGRESO', 'TRANSF'].includes(text(node).trim()));
+    && ['Gasto', 'Ingreso', 'Transferencia'].includes(node.props.accessibilityLabel));
   assert.equal(individualTabs.length, 3);
   for (const tab of individualTabs) {
     assert.deepEqual({ ...tab.props.accessibilityState },
-      { disabled: true, selected: text(tab).trim() === 'GASTO' },
+      { disabled: true, selected: tab.props.accessibilityLabel === 'Gasto' },
       'the fixed direction stays visible but is marked disabled and selected');
   }
-  assert.match(text(individualTabs.find(tab => text(tab).trim() === 'GASTO')), /GASTO/);
 
   // Large signed amount in the debit accent color.
   const individualAmount = amountNode(individual.tree);
   assert.ok(individualAmount, 'individual mode shows the large amount display');
-  assert.equal(individualAmount.props.style.fontSize, 52);
-  assert.equal(individualAmount.props.style.color, '#f04438', 'debit accent color');
+  assert.equal(individualAmount.props.style.fontSize, 42);
+  assert.equal(individualAmount.props.style.color, '#f43f5e', 'debit accent color');
   assert.match(text(individualAmount), /1\.234,56/);
   assert.match(text(individualAmount), /^- /);
 
@@ -114,21 +114,18 @@ test('individual mode keeps the single movement screen with its fixed CSV facts'
   for (const label of ['Fecha', 'Cuenta', 'Categoría']) {
     assert.equal(typography(individual.tree, label).length > 0, true, `individual mode keeps the ${label} field`);
   }
-  assert.equal(input(individual.tree, 'Concepto (ej. Almuerzo, Gasolina)').props.value, '',
-    'concept starts empty per row');
+  assert.equal(input(individual.tree, 'Concepto').props.value, '', 'concept starts empty per row');
   assert.match(text(individual.tree), /Descripción del CSV/, 'CSV description banner appears in individual mode');
   assert.match(text(individual.tree), /Pago 3/, 'CSV description text appears');
-  assert.notEqual(input(individual.tree, 'Concepto (ej. Almuerzo, Gasolina)').props.editable, false,
+  assert.notEqual(input(individual.tree, 'Concepto').props.editable, false,
     'the concept stays editable so the user can rename the registered title');
-  assert.equal(input(individual.tree, 'Concepto (ej. Almuerzo, Gasolina)').props.editable, undefined,
-    'the concept is never locked');
-  assert.ok(input(individual.tree, 'Notas adicionales (opcional)'), 'optional notes stay available');
-  assert.notEqual(input(individual.tree, 'Notas adicionales (opcional)').props.editable, false,
-    'notes remain editable in individual mode');
+  assert.equal(input(individual.tree, 'Concepto').props.editable, undefined, 'the concept is never locked');
+  assert.ok(input(individual.tree, 'Notas'), 'optional notes stay available');
+  assert.notEqual(input(individual.tree, 'Notas').props.editable, false, 'notes remain editable in individual mode');
 
   // Fixed CSV facts are marked disabled, never swapped for a different control.
-  const dateRow = touchableWith(individual.tree, 'Fecha');
-  const accountRow = touchableWith(individual.tree, 'Cuenta');
+  const dateRow = control(individual.tree, 'Fecha');
+  const accountRow = control(individual.tree, 'Cuenta');
   assert.equal(dateRow.props.disabled, true);
   assert.deepEqual({ ...dateRow.props.accessibilityState }, { disabled: true });
   assert.equal(accountRow.props.disabled, true);
@@ -137,7 +134,7 @@ test('individual mode keeps the single movement screen with its fixed CSV facts'
   assert.match(text(dateRow), /31\/01\/2025|ene/);
 
   // Category selection still opens the shared category modal.
-  const individualCategoryRow = touchableWith(individual.tree, 'Categoría');
+  const individualCategoryRow = control(individual.tree, 'Categoría');
   assert.notEqual(individualCategoryRow.props.disabled, true, 'the category stays usable in individual mode');
   individualCategoryRow.props.onPress();
   const openedIndividual = individual.h.render();
@@ -150,12 +147,11 @@ test('individual mode keeps the single movement screen with its fixed CSV facts'
     'the same filtered category options are offered',
   );
 
-  // Bottom action area: the pinned bar keeps the prominent confirm; the keypad is hidden
+  // Bottom action area: the pinned bar keeps the prominent confirm; there is no keypad
   // because the amount comes from the CSV and cannot be edited.
   const individualBar = bottomBar(individual.tree);
   assert.ok(individualBar);
-  assert.match(individualBar.props.className, /bg-gray-950 border-t border-white\/10/);
-  assert.equal(elements(individualBar).some(node => node.type === 'CustomNumpad'), false,
+  assert.equal(all(individual.tree).some(node => node.type === 'CustomNumpad'), false,
     'the keypad is hidden because the amount is fixed by the CSV');
   const confirm = elements(individualBar).find(node => node.type === 'Button' && node.props.title === 'Guardar y continuar');
   assert.ok(confirm, 'the confirm stays in the pinned bottom bar');

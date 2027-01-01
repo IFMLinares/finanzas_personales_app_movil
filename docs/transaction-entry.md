@@ -14,9 +14,19 @@ Changing the type clears the category (and, in the steps, the destination accoun
 
 - Editing (`id`)
 - Vehicle expense return (`vehicleExpenseReturn`)
-- Bancamiga individual registration (`bancamigaIndividual`)
 
 These never read or write the last-used account.
+
+## Bancamiga individual registration (`bancamigaIndividual`)
+
+Each CSV row opens directly on the data step (`DataStep` with `imported`); there is no amount or confirmation step.
+
+- Type, amount, account and date come from the CSV: visible with a lock icon and disabled. The account name and currency of the session stand in until accounts load.
+- Order: Categoría (required), Descripción del CSV (read-only), Concepto, Notas with its combined counter, Cuenta, Fecha.
+- Footer (`ImportedRowFooter`): "Guardar y continuar", "Omitir", "Salir". The header close and Android hardware back do what "Salir" does, and nothing while a row is saving.
+- Errors are pinned above the scrolling fields. Each row starts scrolled to the top.
+
+The last-used account is neither read nor written. Queue and payload rules are in `docs/bancamiga-csv-preview.md`.
 
 ## Last-used account
 
@@ -26,7 +36,12 @@ An explicit `account` param wins. A late read never replaces an account already 
 
 ## Exchange rate sources
 
-- **Oficial**: the rate from the dashboard summary. If that currency has no rate, the value falls back to `1`.
+- **Oficial**: the rate from the dashboard summary. Only offered when one account is in bolívares and the rate exists.
 - **Manual**: typed by the user, with a comma or a dot as the decimal separator. Thousands separators and other text are rejected.
 
 Rates are sent and shown with full precision.
+When the official rate does not apply, the manual rate starts empty and is required. Changing the currency pair discards the previous rate; a typed rate is never replaced by a refresh.
+
+## Shared components
+
+The amount step uses `CustomNumpad` with `confirmBelow`. Accounts and categories use `SelectModal`, which shows a search from 8 options on, except in paginated lists.
