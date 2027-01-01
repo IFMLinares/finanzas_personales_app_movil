@@ -48,7 +48,9 @@ Al terminar, la terminal mostrará un mensaje verde de `BUILD SUCCESSFUL`. Tu ar
 
 ## 3. Ejecución en Desarrollo (VPN)
 
-Si necesitas ejecutar el servidor de desarrollo mientras estás conectado a una VPN, utiliza el siguiente comando para asegurar que el empaquetador de React Native utilice la dirección IP correcta de la VPN:
+`npm run dev` arranca Expo contra el backend local en el puerto 8000. Si Tailscale está activo, usa la IP de Tailscale para la API y para el empaquetador; si no, usa `127.0.0.1`. Este comando no lee los archivos `.env`: para apuntar a otro servidor, define `EXPO_PUBLIC_API_URL` en la terminal. `npm start` mantiene el comportamiento normal de Expo.
+
+Si usas otra VPN, indica a mano la dirección IP que debe usar el empaquetador de React Native:
 
 ```powershell
 $env:REACT_NATIVE_PACKAGER_HOSTNAME="100.95.37.127"; npm run dev
