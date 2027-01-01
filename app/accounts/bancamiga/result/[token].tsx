@@ -94,6 +94,7 @@ export default function BancamigaPreviewResultScreen() {
   const [confirmationErrorLines, setConfirmationErrorLines] = useState<BancamigaConfirmationErrorLine[]>([]);
   const [individualToken, setIndividualToken] = useState<string | null>(null);
   const [, setIndividualTick] = useState(0);
+  const [hasRemainingAfterConfirm, setHasRemainingAfterConfirm] = useState(false);
   // Locally resolved lines are keyed to the flow identity to prevent cross-preview leakage.
   // When the route token changes (CSV A → CSV B), the old evidence is ignored immediately.
   const [locallyResolved, setLocallyResolved] = useState<{
@@ -410,11 +411,44 @@ export default function BancamigaPreviewResultScreen() {
       if (getBancamigaPreviewFlow(token) === null) return;
       confirmedSignature.current = signature;
       setConfirmation(result);
-      setNotice('Confirmación registrada. Volviendo a la cuenta.');
+      // T3/S3: update locally resolved with terminal statuses from the response.
+      // Only 'created' and 'linked' are terminal; 'pending' remains actionable.
+      const terminalLines = new Set<number>();
+      for (const row of result.results) {
+        if (row.status === 'created' || row.status === 'linked') {
+          terminalLines.add(row.line);
+        }
+      }
+      if (terminalLines.size > 0) {
+        setLocallyResolved(prev => {
+          // T3/S3 parent review: reuse prev.lines only when the same non-null previewIdentity matches;
+          // otherwise start from a fresh set so stale identity state is not carried forward.
+          const reusePrev = previewIdentity != null && previewIdentity === prev.identity;
+          const next = reusePrev ? new Set<number>(prev.lines as Iterable<number>) : new Set<number>();
+          for (const line of terminalLines) next.add(line);
+          return { identity: previewIdentity ?? prev.identity, lines: next };
+        });
+      }
+      setNotice('Confirmación registrada.');
       refreshAccountBalances();
-      // A registered result returns to the owning account exactly once: a replay, a second tap
-      // or a repeated result never navigates again.
-      if (!returnedToAccount.current) {
+      // T3/S3 parent review: derive remaining actionable rows from the render-time actionableRows
+      // minus the terminal lines just confirmed. This avoids recomputing merged resolved state
+      // from preview/session/local sources and is equivalent because actionableRows already
+      // excludes every resolved line at render time, and the confirmation only adds terminalLines.
+      const remainingActionableRows = actionableRows.filter(row => !terminalLines.has(row.line));
+      const hasRemaining = remainingActionableRows.length > 0;
+      setHasRemainingAfterConfirm(hasRemaining);
+
+      // T3/S3 parent review: auto-switch filter if current filter becomes empty
+      const filteredAfterConfirm = applyPendingFilter(remainingActionableRows, reconciliationByLine, pendingFilter);
+      if (filteredAfterConfirm.length === 0 && remainingActionableRows.length > 0 && pendingFilter !== 'todos') {
+        setPendingFilter('todos');
+        setPage(1);
+      }
+
+      // A registered result returns to the owning account exactly once when there are no remaining rows.
+      // With remaining rows, the user must explicitly choose to stay or exit.
+      if (!hasRemaining && !returnedToAccount.current) {
         returnedToAccount.current = true;
         returnToAccount(scope.accountId);
       }
@@ -683,6 +717,23 @@ export default function BancamigaPreviewResultScreen() {
     </GlassCard>}
   </View> : null;
 
+  const handleContinueReviewing = useCallback(() => {
+    setReviewing(false);
+    setHasRemainingAfterConfirm(false);
+    setConfirmation(null);
+    setConfirmationError('');
+    setConfirmationErrorLines([]);
+  }, []);
+
+  const handleExit = useCallback(() => {
+    setReviewing(false);
+    setHasRemainingAfterConfirm(false);
+    if (!returnedToAccount.current && scope) {
+      returnedToAccount.current = true;
+      returnToAccount(scope.accountId);
+    }
+  }, [scope, returnToAccount]);
+
   return <SafeAreaView className="flex-1 bg-gray-950">
     <FlatList
       ref={flatListRef}
@@ -733,9 +784,22 @@ export default function BancamigaPreviewResultScreen() {
       error={confirmationError}
       errorLines={confirmationErrorLines}
       confirmation={confirmation?.results ?? null}
-      onClose={() => { if (!confirming) setReviewing(false); }}
+      hasRemainingActionableRows={hasRemainingAfterConfirm && !!confirmation}
+      onClose={() => {
+        if (!confirming) {
+          // T3/S3 parent review: if confirmation is set, closing the modal should behave like
+          // "Seguir revisando" - clear the confirmation state so user can continue reviewing
+          if (confirmation && hasRemainingAfterConfirm) {
+            handleContinueReviewing();
+          } else {
+            setReviewing(false);
+          }
+        }
+      }}
       onConfirm={() => { void handleConfirm(); }}
       onNavigateToLine={navigateToLine}
+      onContinueReviewing={handleContinueReviewing}
+      onExit={handleExit}
     />}
   </SafeAreaView>;
 }

@@ -1185,3 +1185,405 @@ test('shared suggestions but distinct or nonlink selections do NOT cause duplica
   const row1TextAfter = text(renderedRow(tree, 1));
   assert.doesNotMatch(row1TextAfter, /Comparte candidatos/, 'no warning when only one links');
 });
+
+// ---- T3/S3: "Seguir revisando" / "Salir" after batch confirmation ----
+
+test('after confirming a batch with remaining actionable rows, show "Seguir revisando" and "Salir" buttons', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [
+    row(0, { debit: null, credit: '25.50' }),
+    row(1, { line: 4, description: 'Pago servicio', debit: '100.00' }),
+    row(2, { line: 5, description: 'Otro pago', debit: '50.00' }),
+  ];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    file: { data_rows: 3, accepted_rows: 3, rejected_rows: 0 },
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 1, candidates: [candidate({ id: '91', kind: 'binance_p2p', amount: '25.50' })] },
+      { line: 4, candidate_count: 0, candidates: [] },
+      { line: 5, candidate_count: 0, candidates: [] },
+    ] },
+  }));
+
+  // Select link for P2P row (line 3)
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
+  tree = await choose(ctx, tree, 'Vincular la línea 3 con el movimiento 91');
+  // Leave lines 4 and 5 as pending
+  tree = await openReview(ctx, tree);
+
+  const request = deferred();
+  ctx.state.confirmDeferreds.push(request);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  request.resolve({ statementSha256: DIGEST, results: [
+    { line: 3, action: 'link', status: 'linked', transactionId: '91' },
+    { line: 4, action: 'pending', status: 'pending', transactionId: null },
+    { line: 5, action: 'pending', status: 'pending', transactionId: null },
+  ] });
+  await pending;
+  await tick();
+  tree = render(ctx);
+
+  // After successful confirmation, should show "Seguir revisando" and "Salir" buttons
+  const reviewText = screenText(tree);
+  assert.match(reviewText, /Confirmación registrada/);
+  assert.match(reviewText, /Seguir revisando/);
+  assert.match(reviewText, /Salir/);
+
+  // Should NOT auto-navigate to account
+  assert.deepEqual(navigationCalls(ctx), [], 'does not auto-navigate when rows remain');
+});
+
+test('"Seguir revisando" closes modal and stays on the same screen with remaining rows actionable', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [
+    row(0, { debit: null, credit: '25.50' }),
+    row(1, { line: 4, description: 'Pago servicio', debit: '100.00' }),
+  ];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 1, candidates: [candidate({ id: '91', kind: 'binance_p2p', amount: '25.50' })] },
+      { line: 4, candidate_count: 0, candidates: [] },
+    ] },
+  }));
+
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
+  tree = await choose(ctx, tree, 'Vincular la línea 3 con el movimiento 91');
+  tree = await openReview(ctx, tree);
+
+  const request = deferred();
+  ctx.state.confirmDeferreds.push(request);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  request.resolve({ statementSha256: DIGEST, results: [
+    { line: 3, action: 'link', status: 'linked', transactionId: '91' },
+    { line: 4, action: 'pending', status: 'pending', transactionId: null },
+  ] });
+  await pending;
+  await tick();
+  tree = render(ctx);
+
+  // Click "Seguir revisando"
+  const continuar = button(tree, 'Seguir revisando');
+  assert.ok(continuar, 'continuar button exists');
+  await continuar.props.onPress();
+  await tick();
+  tree = render(ctx);
+
+  // Modal should be closed
+  const modal = modalOf(tree);
+  assert.ok(modal, 'review modal exists');
+  assert.equal(modal.props.visible, false, 'review modal is closed');
+
+  // Should still be on the same screen with line 4 actionable
+  assert.match(screenText(tree), /Pago servicio/);
+  assert.equal(pageRows(tree).length, 1, 'one row remains actionable');
+  assert.equal(pageRows(tree)[0].line, 4, 'line 4 is the remaining row');
+
+  // Should NOT have navigated to account
+  assert.deepEqual(navigationCalls(ctx), [], 'stays on the same screen');
+});
+
+test('"Salir" closes modal and returns to account once', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [
+    row(0, { debit: null, credit: '25.50' }),
+    row(1, { line: 4, description: 'Pago servicio', debit: '100.00' }),
+  ];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 1, candidates: [candidate({ id: '91', kind: 'binance_p2p', amount: '25.50' })] },
+      { line: 4, candidate_count: 0, candidates: [] },
+    ] },
+  }));
+
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
+  tree = await choose(ctx, tree, 'Vincular la línea 3 con el movimiento 91');
+  tree = await openReview(ctx, tree);
+
+  const request = deferred();
+  ctx.state.confirmDeferreds.push(request);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  request.resolve({ statementSha256: DIGEST, results: [
+    { line: 3, action: 'link', status: 'linked', transactionId: '91' },
+    { line: 4, action: 'pending', status: 'pending', transactionId: null },
+  ] });
+  await pending;
+  await tick();
+  tree = render(ctx);
+
+  // Click "Salir"
+  const salir = button(tree, 'Salir');
+  assert.ok(salir, 'salir button exists');
+  await salir.props.onPress();
+  await tick();
+
+  // Should navigate to account once
+  accountReturn(ctx);
+  assert.equal(ctx.state.confirmCalls.length, 1, 'only one POST was made');
+});
+
+test('after confirming all rows with no remaining, return to account immediately', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [
+    row(0, { debit: null, credit: '25.50' }),
+  ];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 1, candidates: [candidate({ id: '91', kind: 'binance_p2p', amount: '25.50' })] },
+    ] },
+  }));
+
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
+  tree = await choose(ctx, tree, 'Vincular la línea 3 con el movimiento 91');
+  tree = await openReview(ctx, tree);
+
+  const request = deferred();
+  ctx.state.confirmDeferreds.push(request);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  request.resolve({ statementSha256: DIGEST, results: [
+    { line: 3, action: 'link', status: 'linked', transactionId: '91' },
+  ] });
+  await pending;
+  await tick();
+  tree = render(ctx);
+
+  // Should auto-navigate to account immediately
+  accountReturn(ctx);
+
+  // Should NOT show "Seguir revisando" or "Salir" buttons
+  const reviewText = screenText(tree);
+  assert.doesNotMatch(reviewText, /Seguir revisando/);
+  assert.doesNotMatch(reviewText, /Salir/);
+});
+
+test('after "Seguir revisando", can complete another batch with remaining rows', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [
+    row(0, { debit: null, credit: '25.50' }),
+    row(1, { line: 4, description: 'Pago servicio', debit: '100.00' }),
+  ];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 1, candidates: [candidate({ id: '91', kind: 'binance_p2p', amount: '25.50' })] },
+      { line: 4, candidate_count: 0, candidates: [] },
+    ] },
+  }));
+
+  // First batch: confirm line 3
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
+  tree = await choose(ctx, tree, 'Vincular la línea 3 con el movimiento 91');
+  tree = await openReview(ctx, tree);
+
+  const request1 = deferred();
+  ctx.state.confirmDeferreds.push(request1);
+  const pending1 = button(tree, 'Confirmar').props.onPress();
+  request1.resolve({ statementSha256: DIGEST, results: [
+    { line: 3, action: 'link', status: 'linked', transactionId: '91' },
+    { line: 4, action: 'pending', status: 'pending', transactionId: null },
+  ] });
+  await pending1;
+  await tick();
+  tree = render(ctx);
+
+  // Click "Seguir revisando"
+  await button(tree, 'Seguir revisando').props.onPress();
+  await tick();
+  tree = render(ctx);
+
+  // Second batch: confirm line 4
+  tree = await selectNewWithCategory(ctx, tree, 4, 'Gasto');
+  tree = await openReview(ctx, tree);
+
+  const request2 = deferred();
+  ctx.state.confirmDeferreds.push(request2);
+  const pending2 = button(tree, 'Confirmar').props.onPress();
+  request2.resolve({ statementSha256: DIGEST, results: [
+    { line: 4, action: 'new', status: 'created', transactionId: '202' },
+  ] });
+  await pending2;
+  await tick();
+
+  // Should auto-navigate to account now (no remaining rows)
+  accountReturn(ctx);
+  assert.equal(ctx.state.confirmCalls.length, 2, 'two batches were confirmed');
+});
+
+test('filtered P2P submit succeeds, other pending rows remain and are reachable', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [
+    row(0, { debit: null, credit: '25.50' }),
+    row(1, { line: 4, description: 'Pago servicio', debit: '100.00' }),
+  ];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 1, candidates: [candidate({ id: '91', kind: 'binance_p2p', amount: '25.50' })] },
+      { line: 4, candidate_count: 0, candidates: [] },
+    ] },
+  }));
+
+  // Filter to P2P only
+  tree = await choose(ctx, tree, 'Filtro P2P');
+  tree = render(ctx);
+  assert.equal(pageRows(tree).length, 1, 'only P2P row is visible');
+  assert.equal(pageRows(tree)[0].line, 3, 'P2P row is line 3');
+
+  // Confirm P2P row
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
+  tree = await choose(ctx, tree, 'Vincular la línea 3 con el movimiento 91');
+  tree = await openReview(ctx, tree);
+
+  const request = deferred();
+  ctx.state.confirmDeferreds.push(request);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  request.resolve({ statementSha256: DIGEST, results: [
+    { line: 3, action: 'link', status: 'linked', transactionId: '91' },
+    { line: 4, action: 'pending', status: 'pending', transactionId: null },
+  ] });
+  await pending;
+  await tick();
+  tree = render(ctx);
+
+  // After confirmation, P2P filter is empty (0 P2P), but line 4 remains actionable
+  // Click "Seguir revisando" to stay on screen
+  await button(tree, 'Seguir revisando').props.onPress();
+  await tick();
+  tree = render(ctx);
+
+  // P2P filter is still active but empty; switch to Todos to reach line 4
+  tree = await choose(ctx, tree, 'Filtro Todos los pendientes');
+  tree = render(ctx);
+
+  // Should now see line 4 visible and actionable
+  assert.match(screenText(tree), /Pago servicio/);
+  assert.equal(pageRows(tree)[0].line, 4, 'line 4 is now visible after filter switch');
+
+  // Line 4 is actionable (can be selected)
+  const decision = byLabel(tree, 'Decisión de la línea 4: dejar pendiente');
+  assert.ok(decision, 'line 4 is still actionable');
+  assert.equal(decision.props.disabled, false, 'line 4 can be decided');
+});
+
+// ---- T3/S3 parent review: dead-end and filter regression tests ----
+
+test('header Close after partial success clears confirmation and allows continuing (not dead-end)', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [
+    row(0, { debit: null, credit: '25.50' }),
+    row(1, { line: 4, description: 'Pago servicio', debit: '100.00' }),
+  ];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 1, candidates: [candidate({ id: '91', kind: 'binance_p2p', amount: '25.50' })] },
+      { line: 4, candidate_count: 0, candidates: [] },
+    ] },
+  }));
+
+  // Select link for P2P row (line 3)
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
+  tree = await choose(ctx, tree, 'Vincular la línea 3 con el movimiento 91');
+  tree = await openReview(ctx, tree);
+
+  const request = deferred();
+  ctx.state.confirmDeferreds.push(request);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  request.resolve({ statementSha256: DIGEST, results: [
+    { line: 3, action: 'link', status: 'linked', transactionId: '91' },
+    { line: 4, action: 'pending', status: 'pending', transactionId: null },
+  ] });
+  await pending;
+  await tick();
+  tree = render(ctx);
+
+  // Modal shows receipt with "Seguir revisando" and "Salir" buttons
+  assert.match(screenText(tree), /Confirmación registrada/);
+  assert.ok(button(tree, 'Seguir revisando'), 'continue button shown');
+  assert.ok(button(tree, 'Salir'), 'exit button shown');
+
+  // User closes modal via header Close (Android back or X button)
+  const closeBtn = byLabel(tree, 'Cerrar revisión sin confirmar');
+  assert.ok(closeBtn, 'header close button exists');
+  await closeBtn.props.onPress();
+  await tick();
+  tree = render(ctx);
+
+  // Modal is closed
+  const modal = modalOf(tree);
+  assert.equal(modal.props.visible, false, 'modal is closed');
+
+  // CRITICAL: User can still open review again and make decisions (not dead-end)
+  const reviewBtn = button(tree, 'Revisar confirmación');
+  assert.ok(reviewBtn, 'review button is still available');
+  assert.equal(reviewBtn.props.disabled, false, 'review button is not disabled after header close');
+
+  // User can continue with remaining rows
+  tree = await selectNewWithCategory(ctx, tree, 4, 'Gasto');
+  tree = await openReview(ctx, tree);
+  assert.match(screenText(tree), /Línea 4/);
+  assert.match(screenText(tree), /Categoría: Gasto/);
+});
+
+test('after confirming P2P filter that becomes empty, auto-switch to Todos when other rows remain', async () => {
+  const ctx = setup();
+  await pickValidFile(ctx);
+  const rows = [
+    row(0, { debit: null, credit: '25.50' }),
+    row(1, { line: 4, description: 'Pago servicio', debit: '100.00' }),
+  ];
+  let tree = await loadPreview(ctx, result({
+    rows, digest: DIGEST,
+    reconciliation: { complete: true, rows: [
+      { line: 3, candidate_count: 1, candidates: [candidate({ id: '91', kind: 'binance_p2p', amount: '25.50' })] },
+      { line: 4, candidate_count: 0, candidates: [] },
+    ] },
+  }));
+
+  // Switch to P2P filter first
+  tree = await choose(ctx, tree, 'Filtro P2P');
+  tree = render(ctx);
+  assert.equal(pageRows(tree).length, 1, 'only P2P row visible');
+  assert.equal(pageRows(tree)[0].line, 3, 'line 3 is P2P');
+
+  // Select link for P2P row
+  tree = await choose(ctx, tree, 'Decisión de la línea 3: vincular a un movimiento existente');
+  tree = await choose(ctx, tree, 'Vincular la línea 3 con el movimiento 91');
+  tree = await openReview(ctx, tree);
+
+  const request = deferred();
+  ctx.state.confirmDeferreds.push(request);
+  const pending = button(tree, 'Confirmar').props.onPress();
+  request.resolve({ statementSha256: DIGEST, results: [
+    { line: 3, action: 'link', status: 'linked', transactionId: '91' },
+    { line: 4, action: 'pending', status: 'pending', transactionId: null },
+  ] });
+  await pending;
+  await tick();
+  tree = render(ctx);
+
+  // Click "Seguir revisando"
+  await button(tree, 'Seguir revisando').props.onPress();
+  await tick();
+  tree = render(ctx);
+
+  // CRITICAL: Auto-switched to Todos because P2P filter is now empty
+  // Line 4 should be visible immediately (no manual filter switch needed)
+  assert.match(screenText(tree), /Pago servicio/);
+  assert.equal(pageRows(tree)[0].line, 4, 'line 4 is visible after auto-switch to Todos');
+
+  // Verify filter is now Todos
+  const todosChip = byLabel(tree, 'Filtro Todos los pendientes');
+  assert.ok(todosChip, 'Todos filter chip exists');
+  const gastosChip = byLabel(tree, 'Filtro Gastos');
+  assert.ok(gastosChip, 'Gastos filter chip exists');
+});
