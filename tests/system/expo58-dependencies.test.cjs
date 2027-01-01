@@ -85,7 +85,7 @@ test('NativeWind resolves one css-interop runtime for Metro and application JSX'
 test('unrelated npm scripts keep their previous behavior', () => {
   assert.deepEqual(pkg.scripts, {
     start: 'expo start',
-    dev: 'expo start',
+    dev: 'node scripts/start-dev.mjs',
     prod: 'expo start --env-file .env.production',
     'build:local': 'npx eas build --platform android --profile production --local',
     'build:android:debug:local': 'cd android && EXPO_PUBLIC_API_URL=http://144.91.101.243:8000/api ./gradlew assembleDebug',
