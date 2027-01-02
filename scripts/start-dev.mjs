@@ -11,6 +11,9 @@ const DOCKER_API_PORT = '8000';
 const LOOPBACK_ORIGIN = `http://127.0.0.1:${DOCKER_API_PORT}/api`;
 const CGNAT_PATTERN = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.(\d{1,3})\.(\d{1,3})$/;
 
+// Keep in step with api/apiBaseUrl.ts, which enforces the same rule inside the app.
+const LOCAL_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2})$/;
+
 function fail(message) {
   process.stderr.write(`start-dev: ${message}\n`);
   process.exit(1);
@@ -30,6 +33,7 @@ function originProblem(value) {
   if (url.search) return 'it must not include a query string';
   if (url.hash) return 'it must not include a fragment';
   if (!url.hostname) return 'it must include a host';
+  if (!LOCAL_HOST.test(url.hostname)) return 'development only connects to a local backend, never to a remote server';
   return null;
 }
 
@@ -103,7 +107,7 @@ if (explicitOrigin !== undefined) {
   if (problem) {
     fail(
       `EXPO_PUBLIC_API_URL is invalid: ${problem}. ` +
-        `Unset it to use the local Docker API automatically, or set an absolute http(s) origin ` +
+        `Unset it to use the local Docker API automatically, or set an absolute local http(s) origin ` +
         `without credentials, query, or fragment (for example ${LOOPBACK_ORIGIN}).`,
     );
   }
@@ -126,6 +130,8 @@ if (apiOrigin === null) {
 const childEnv = {
   ...process.env,
   EXPO_PUBLIC_API_URL: apiOrigin,
+  // The app reads this one in development: the environment file cannot override it.
+  EXPO_PUBLIC_DEV_API_URL: apiOrigin,
   EXPO_NO_DOTENV: '1',
 };
 if (!hasPackagerHostname) {
@@ -139,6 +145,14 @@ if (!cliPath) {
 }
 
 process.stderr.write(`start-dev: Expo API origin ${apiOrigin} (EXPO_NO_DOTENV=1)\n`);
+
+try {
+  await fetch(apiOrigin, { signal: AbortSignal.timeout(1500) });
+} catch {
+  process.stderr.write(
+    `start-dev: the local backend is not answering at ${apiOrigin}. Start it with "docker compose up -d" in the backend folder.\n`,
+  );
+}
 
 const child = spawn(process.execPath, [cliPath, 'start', ...process.argv.slice(2)], {
   cwd: projectRoot,

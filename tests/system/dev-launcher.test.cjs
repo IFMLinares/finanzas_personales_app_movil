@@ -18,6 +18,7 @@ fs.writeFileSync(process.env.FAKE_EXPO_OUTPUT, JSON.stringify({
   cwd: process.cwd(),
   apiUrl: process.env.EXPO_PUBLIC_API_URL === undefined ? null : process.env.EXPO_PUBLIC_API_URL,
   packagerHostname: process.env.REACT_NATIVE_PACKAGER_HOSTNAME === undefined ? null : process.env.REACT_NATIVE_PACKAGER_HOSTNAME,
+  devApiUrl: process.env.EXPO_PUBLIC_DEV_API_URL === undefined ? null : process.env.EXPO_PUBLIC_DEV_API_URL,
   noDotenv: process.env.EXPO_NO_DOTENV === undefined ? null : process.env.EXPO_NO_DOTENV,
 }));
 process.exit(Number(process.env.FAKE_EXPO_EXIT || 0));
@@ -127,13 +128,14 @@ test('explicit API URL and packager hostname are kept exactly and args are forwa
   const result = runDev(scratch, {
     args: ['--clear', '--port', '8087'],
     env: {
-      EXPO_PUBLIC_API_URL: 'https://api.example.test:8443/api',
+      EXPO_PUBLIC_API_URL: 'http://192.168.1.50:8443/api',
       REACT_NATIVE_PACKAGER_HOSTNAME: '192.168.1.50',
     },
   });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.deepEqual(result.expo.argv, ['start', '--clear', '--port', '8087']);
-  assert.equal(result.expo.apiUrl, 'https://api.example.test:8443/api');
+  assert.equal(result.expo.apiUrl, 'http://192.168.1.50:8443/api');
+  assert.equal(result.expo.devApiUrl, 'http://192.168.1.50:8443/api');
   assert.equal(result.expo.packagerHostname, '192.168.1.50');
   assert.equal(result.expo.noDotenv, '1');
   assert.deepEqual(result.tailscaleCalls, []);
@@ -147,6 +149,7 @@ test('defaults to the Tailscale IPv4 on Docker port 8000', t => {
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.deepEqual(result.expo.argv, ['start']);
   assert.equal(result.expo.apiUrl, 'http://100.95.37.127:8000/api');
+  assert.equal(result.expo.devApiUrl, 'http://100.95.37.127:8000/api');
   assert.equal(result.expo.packagerHostname, '100.95.37.127');
   assert.equal(result.expo.noDotenv, '1');
   assert.deepEqual(result.tailscaleCalls, ['ip -4']);
@@ -206,6 +209,8 @@ test('bounds the Tailscale probe with a short timeout', t => {
 
 test('rejects unsafe explicit API URLs without launching Expo', async t => {
   for (const url of [
+    'http://144.91.101.243:8000/api',
+    'https://api.example.test/api',
     'ftp://example.test/api',
     'https://user:pass@example.test/api',
     'https://example.test/api?token=secret',
