@@ -1,0 +1,7 @@
+{
+  "title": "Inicio, Historial y Detalle",
+  "brief": "Ver el estado de las cuentas, encontrar un movimiento y revisarlo, con los datos que la app ya recibe.",
+  "artboards": [
+    { "file": "01-flujo.html", "title": "Flujo completo con dos versiones de Inicio", "tradeoff": "A muestra más saldos; B acerca los últimos movimientos.", "width": 1440, "height": 1200 }
+  ]
+}
