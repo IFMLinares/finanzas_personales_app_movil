@@ -46,7 +46,7 @@ function history() {
     ...h, timer, requests, routes, dateFormatters: () => dateFormatters,
     input: () => h.find(item => item.type === 'TextInput'),
     pressIcon: name => h.find(item => item.type === 'TouchableOpacity' && elements(item).some(child => child.props.name === name)).props.onPress(),
-    pressText: label => h.find(item => item.type === 'TouchableOpacity' && text(item) === label).props.onPress(),
+    pressText: label => h.find(item => item.type === 'TouchableOpacity' && item.props.accessibilityLabel === label).props.onPress(),
   };
 }
 
@@ -84,12 +84,12 @@ test('clearing history search is immediate and cancels pending text on clear or 
   h.unmount(); assert.equal(h.timer.pending(), 0);
 });
 
-test('history retains filters, page size, navigation, refresh and exact date output while reusing its formatter', async () => {
+test('history retains filters, server page size, navigation, refresh and exact date output while reusing its formatter', async () => {
   const h = history();
   const dates = rows.map(tx => new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long' }).format(new Date(tx.date)));
   for (const date of dates) assert.ok(text(h.render()).includes(date));
   h.pressText('Gastos'); h.render(); assert.equal(h.requests.at(-1).type, 'EX');
-  h.pressText('50'); h.render(); assert.equal(h.requests.at(-1).page_size, 50);
+  assert.equal(h.requests.at(-1).page_size, 20);
   h.find(item => item.type === 'DateFilterBottomSheet').props.onSelectRange('2026-10-01', '2026-10-31'); h.render();
   assert.equal(h.requests.at(-1).date_from, '2026-10-01');
   assert.equal(h.requests.at(-1).date_to, '2026-10-31');
@@ -193,8 +193,8 @@ test('Home tab uses its new title and home icons without changing the other tabs
   h.unmount();
 });
 
-test('recent activity shows only the first ten API-ordered records, or all records when fewer exist', () => {
-  for (const count of [3, 10, 17]) {
+test('recent activity shows only the first five API-ordered records, or all records when fewer exist', () => {
+  for (const count of [3, 5, 20]) {
     const transactions = Array.from({ length: count }, (_, index) => ({
       ...dashboardData.recentTransactions[0], id: index + 1, display_title: `Recent #${index + 1}!`,
       date: `2026-10-${String(31 - index).padStart(2, '0')}`,
@@ -202,8 +202,8 @@ test('recent activity shows only the first ten API-ordered records, or all recor
     const h = dashboard({ recentTransactions: { data: transactions } });
     const tree = h.render();
     const titles = elements(tree).filter(item => item.type === 'Typography' && /^Recent #\d+!$/.test(text(item))).map(item => text(item));
-    assert.deepEqual(titles, transactions.slice(0, 10).map(tx => tx.display_title));
-    assert.equal(elements(tree).filter(item => item.type === 'TouchableOpacity' && elements(item).some(child => child.type === 'Typography' && /^Recent #/.test(text(child)))).length, Math.min(count, 10));
+    assert.deepEqual(titles, transactions.slice(0, 5).map(tx => tx.display_title));
+    assert.equal(elements(tree).filter(item => item.type === 'TouchableOpacity' && elements(item).some(child => child.type === 'Typography' && /^Recent #/.test(text(child)))).length, Math.min(count, 5));
     assert.match(text(tree), /Ver todo/);
     h.unmount();
   }
@@ -229,7 +229,7 @@ function observedHistory() {
   return {
     ...h, requests, timer,
     type(value) { h.find(item => item.type === 'TextInput').props.onChangeText(value); h.render(); },
-    press(label) { h.find(item => item.type === 'TouchableOpacity' && text(item) === label).props.onPress(); h.render(); },
+    press(label) { h.find(item => item.type === 'TouchableOpacity' && item.props.accessibilityLabel === label).props.onPress(); h.render(); },
     async resolve(index, title) {
       requests[index].resolve({ count: 60, results: [{ ...rows[0], title }] });
       await h.settle();
@@ -259,14 +259,14 @@ test('filter changes retain their parameters and do not restart a pending search
   try {
     await h.resolve(0, 'Initial');
     h.type('café'); h.timer.advance(200);
-    h.press('Gastos'); h.press('50');
+    h.press('Gastos');
     h.find(item => item.type === 'DateFilterBottomSheet').props.onSelectRange('2026-09-01', '2026-10-31'); h.render();
     assert.equal(h.requests.at(-1).params.search, '');
     const before = h.requests.length;
     h.timer.advance(99); h.render(); assert.equal(h.requests.length, before);
     h.timer.advance(1); h.render();
     assert.deepEqual(JSON.parse(JSON.stringify(h.requests.at(-1).params)), {
-      search: 'café', type: 'EX', date_from: '2026-09-01', date_to: '2026-10-31', page: 1, page_size: 50,
+      search: 'café', type: 'EX', date_from: '2026-09-01', date_to: '2026-10-31', page: 1, page_size: 20,
     });
     assert.equal(h.requests.length, before + 1);
   } finally { h.close(); }

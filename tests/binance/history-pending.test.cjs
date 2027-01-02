@@ -922,6 +922,7 @@ test('History keeps its feed, filters and pagination and adds the pending sectio
           return { data: { results: rows, count: 60 }, isLoading: false, refetch: options.queryFn };
         } },
         '@/components/ui/BackgroundAura': { BackgroundAura: 'BackgroundAura' },
+        '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
         '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' },
       } },
     });
@@ -954,7 +955,7 @@ test('History keeps its feed, filters and pagination and adds the pending sectio
   assert.match(rendered, /Movimientos de Binance pendientes: 1/);
   assert.doesNotMatch(rendered, /Débito|Crédito|10\.0000|Buscar registro existente|Confirmar registro/);
   assert.equal(elements(signedIn.render()).filter(node => node.props.accessibilityRole === 'checkbox').length, 0);
-  const nav = elements(signedIn.render()).filter(node => node.props.accessibilityRole === 'button');
+  const nav = elements(signedIn.render()).filter(node => node.props.accessibilityRole === 'button' && /Binance/.test(node.props.accessibilityLabel));
   assert.equal(nav.length, 1);
   assert.equal(nav[0].props.accessibilityLabel, 'Ver movimientos de Binance pendientes');
   assert.equal(signedIn.h.calls.filter(call => call.url === '/binance/sync/accounts/').length, 1);

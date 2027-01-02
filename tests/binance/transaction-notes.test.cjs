@@ -93,6 +93,7 @@ test('Historial renders handwritten notes only and keeps backend search input un
       } },
       '@/components/binance/BinanceHistoryPendingSummary': { BinanceHistoryPendingSummary: 'BinanceHistoryPendingSummary' },
       '@/components/ui/BackgroundAura': { BackgroundAura: 'BackgroundAura' },
+      '@/components/ui/SelectModal': { SelectModal: 'SelectModal' },
       '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' },
     } },
   });

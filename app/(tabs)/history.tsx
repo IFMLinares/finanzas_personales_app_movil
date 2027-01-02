@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl } from 'react-native';
 import { formatCurrency, formatCurrencyWithSymbol } from '@/utils/formatters';
 import { useRouter } from 'expo-router';
@@ -10,6 +10,9 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { transactionService } from '@/services/transactionService';
 import { BackgroundAura } from '@/components/ui/BackgroundAura';
 import { DateFilterBottomSheet } from '@/components/ui/DateFilterBottomSheet';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { SelectModal } from '@/components/ui/SelectModal';
+import { DateRange, HISTORY_PERIODS, HistoryPeriodId, historyPeriodLabel, historyPeriodRange } from '@/utils/historyPeriods';
 import { visibleBinanceTransactionNotes } from '@/utils/binanceTransactionNotes';
 
 const transactionDateFormatter = new Intl.DateTimeFormat('es-ES', {
@@ -17,28 +20,32 @@ const transactionDateFormatter = new Intl.DateTimeFormat('es-ES', {
   month: 'long',
 });
 
+// The server always answers with pages of 20.
+const PAGE_SIZE = 20;
+const TYPE_FILTERS = [
+  { value: undefined, label: 'Todos' },
+  { value: 'EX', label: 'Gastos' },
+  { value: 'IN', label: 'Ingresos' },
+  { value: 'TR', label: 'Transf.', accessibilityLabel: 'Transferencias' },
+] as const;
+
 export default function HistoryScreen() {
-  const getStartOfMonth = () => {
-    const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().split('T')[0];
-  };
-
-  const getEndOfMonth = () => {
-    const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth() + 1, 0).toISOString().split('T')[0];
-  };
-
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [type, setType] = useState<'IN' | 'EX' | 'TR' | undefined>(undefined);
-  const [startDate, setStartDate] = useState(getStartOfMonth());
-  const [endDate, setEndDate] = useState(getEndOfMonth());
+  const [period, setPeriod] = useState<HistoryPeriodId>('last30');
+  const [customRange, setCustomRange] = useState<DateRange>(() => historyPeriodRange('last30', new Date()));
+  const [showPeriodModal, setShowPeriodModal] = useState(false);
   const [showFilterModal, setShowFilterModal] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
   const [pendingSection, setPendingSection] = useState<React.ComponentType | null>(null);
   const router = useRouter();
+  const listRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  // Worked out on every render so a screen left open overnight does not keep yesterday's range.
+  const range = period === 'custom' ? customRange : historyPeriodRange(period, new Date());
+  const periodLabel = historyPeriodLabel(period, range);
 
   // Loaded on demand so opening Historial in unrelated flows never pulls the Binance module graph.
   // Historial only renders a neutral pending count and a navigation action; the flows live on
@@ -82,20 +89,25 @@ export default function HistoryScreen() {
   };
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ['transactions', { search: debouncedSearch, type, startDate, endDate, page, pageSize }],
+    queryKey: ['transactions', { search: debouncedSearch, type, startDate: range.start, endDate: range.end, page }],
     queryFn: () => transactionService.getTransactions({
       search: debouncedSearch,
       type,
-      date_from: startDate,
-      date_to: endDate,
+      date_from: range.start,
+      date_to: range.end,
       page,
-      page_size: pageSize
+      page_size: PAGE_SIZE
     }),
   });
 
   const transactions = data?.results || [];
   const totalCount = data?.count || 0;
-  const totalPages = Math.ceil(totalCount / pageSize);
+  const totalPages = Math.ceil(totalCount / PAGE_SIZE);
+
+  const goToPage = (next: number) => {
+    setPage(next);
+    listRef.current?.scrollTo?.({ y: 0, animated: false });
+  };
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -130,116 +142,55 @@ export default function HistoryScreen() {
       />
 
       <View className="px-6 pt-4 pb-2">
-        <Typography variant="h2" weight="bold" className="text-white mb-6">Historial</Typography>
+        <Typography variant="h2" weight="bold" className="text-white mb-4">Historial</Typography>
 
-        {/* Search Bar */}
-        <View className="flex-row items-center bg-white/5 border border-white/10 px-4 h-12 rounded-2xl mb-4">
-          <Ionicons name="search" size={18} color="#64748b" />
-          <TextInput
-            placeholder="Buscar por nota o categoría..."
-            placeholderTextColor="#4b5563"
-            className="flex-1 ml-3 text-white font-medium"
-            value={search}
-            onChangeText={onSearchChange}
-            style={{ fontFamily: 'Outfit_500Medium' }}
-          />
-          {search.length > 0 && (
-            <TouchableOpacity onPress={() => onSearchChange('')}>
-              <Ionicons name="close-circle" size={18} color="#4b5563" />
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* Range Selector Button */}
-        <TouchableOpacity
-          onPress={() => setShowFilterModal(true)}
-          className="flex-row items-center bg-white/5 border border-white/10 px-4 py-3 rounded-2xl mb-6"
-        >
-          <View className="w-10 h-10 bg-brand-500/10 rounded-xl justify-center items-center mr-3">
-            <Ionicons name="calendar-outline" size={20} color="#465fff" />
-          </View>
-          <View className="flex-1">
-            <Typography variant="caption" className="text-gray-500">Rango de fechas</Typography>
-            <Typography weight="semibold" className="text-white">
-              {startDate === endDate ? (
-                startDate === new Date().toISOString().split('T')[0] ? 'Hoy' : startDate
-              ) : (
-                `${startDate} - ${endDate}`
-              )}
-            </Typography>
-          </View>
-          <Ionicons name="options-outline" size={20} color="#64748b" />
-        </TouchableOpacity>
-
-        {/* Row 1: Type Filters */}
-        <View className="flex-row mb-4">
-          <TouchableOpacity
-            onPress={() => { setType(undefined); setPage(1); }}
-            className={`flex-1 py-3 rounded-2xl items-center mr-2 border ${!type ? 'bg-brand-500 border-brand-500 shadow-lg shadow-brand-500/20' : 'bg-white/5 border-white/10'}`}
-          >
-            <Typography variant="label" weight="bold" className={!type ? 'text-white' : 'text-gray-400'}>Todo</Typography>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => { setType('EX'); setPage(1); }}
-            className={`flex-1 py-3 rounded-2xl items-center mr-2 border ${type === 'EX' ? 'bg-rose-500/20 border-rose-500/30' : 'bg-white/5 border-white/10'}`}
-          >
-            <Typography variant="label" weight="bold" className={type === 'EX' ? 'text-rose-400' : 'text-gray-400'}>Gastos</Typography>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => { setType('IN'); setPage(1); }}
-            className={`flex-1 py-3 rounded-2xl items-center mr-2 border ${type === 'IN' ? 'bg-emerald-500/20 border-emerald-500/30' : 'bg-white/5 border-white/10'}`}
-          >
-            <Typography variant="label" weight="bold" className={type === 'IN' ? 'text-emerald-400' : 'text-gray-400'}>Ingresos</Typography>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => { setType('TR'); setPage(1); }}
-            className={`flex-1 py-3 rounded-2xl items-center border ${type === 'TR' ? 'bg-blue-500/20 border-blue-500/30' : 'bg-white/5 border-white/10'}`}
-          >
-            <Typography variant="label" weight="bold" className={type === 'TR' ? 'text-blue-400' : 'text-gray-400'}>Transf.</Typography>
-          </TouchableOpacity>
-        </View>
-
-        {/* Row 2: Pagination Controls & Page Size */}
-        <View className="flex-row mb-6 items-center justify-between">
-          <View className="flex-row items-center bg-white/5 border border-white/10 rounded-2xl px-2 py-1">
-            <TouchableOpacity
-              onPress={() => setPage(p => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className={`w-10 h-10 rounded-xl items-center justify-center ${page === 1 ? 'opacity-20' : ''}`}
-            >
-              <Ionicons name="chevron-back" size={20} color="white" />
-            </TouchableOpacity>
-
-            <View className="px-4">
-              <Typography variant="caption" weight="bold" className="text-white">
-                Página {page} / {totalPages || 1}
-              </Typography>
-            </View>
-
-            <TouchableOpacity
-              onPress={() => setPage(p => Math.min(totalPages, p + 1))}
-              disabled={page >= totalPages}
-              className={`w-10 h-10 rounded-xl items-center justify-center ${page >= totalPages ? 'opacity-20' : ''}`}
-            >
-              <Ionicons name="chevron-forward" size={20} color="white" />
-            </TouchableOpacity>
-          </View>
-
-          <View className="flex-row items-center bg-white/5 border border-white/10 rounded-2xl px-3 py-1.5">
-            {[10, 20, 50].map((size) => (
-              <TouchableOpacity
-                key={size}
-                onPress={() => { setPageSize(size); setPage(1); }}
-                className={`w-8 h-8 rounded-lg items-center justify-center ${pageSize === size ? 'bg-brand-500/20' : ''}`}
-              >
-                <Typography variant="caption" weight="bold" className={pageSize === size ? 'text-brand-500' : 'text-gray-400'}>{size}</Typography>
+        <View className="flex-row gap-2 mb-2">
+          <View className="flex-1 flex-row items-center bg-white/5 border border-white/10 pl-4 rounded-2xl" style={{ height: 50 }}>
+            <TextInput
+              accessibilityLabel="Buscar por nota o categoría"
+              placeholder="Buscar por nota o categoría..."
+              placeholderTextColor="#94a3b8"
+              className="flex-1 text-white"
+              value={search}
+              onChangeText={onSearchChange}
+              style={{ fontFamily: 'Outfit_400Regular', fontSize: 16 }}
+            />
+            {search.length > 0 && (
+              <TouchableOpacity accessibilityLabel="Borrar búsqueda" onPress={() => onSearchChange('')} className="w-11 h-11 items-center justify-center">
+                <Ionicons name="close-circle" size={18} color="#94a3b8" />
               </TouchableOpacity>
-            ))}
+            )}
           </View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`Período: ${periodLabel}`}
+            onPress={() => setShowPeriodModal(true)}
+            className="items-center justify-center bg-white/5 border border-white/10 rounded-2xl"
+            style={{ width: 50, height: 50 }}
+          >
+            <Ionicons name="calendar-outline" size={22} color="white" />
+          </TouchableOpacity>
+        </View>
+
+        <SegmentedControl
+          label="Tipo de movimiento"
+          segments={TYPE_FILTERS}
+          value={type}
+          onChange={next => { setType(next); setPage(1); }}
+        />
+
+        <View className="flex-row justify-between mt-2">
+          <Typography className="text-ink-secondary" style={{ fontSize: 14, lineHeight: 19 }}>{periodLabel}</Typography>
+          {!!data && (
+            <Typography className="text-ink-secondary" style={{ fontSize: 14, lineHeight: 19 }}>
+              {`${totalCount} ${totalCount === 1 ? 'movimiento' : 'movimientos'}`}
+            </Typography>
+          )}
         </View>
       </View>
 
       <ScrollView
+        ref={listRef}
         className="flex-1 px-6"
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#465fff" />
@@ -290,6 +241,33 @@ export default function HistoryScreen() {
                 </TouchableOpacity>
               );
             })}
+            {totalPages > 1 && (
+              <View className="flex-row items-center justify-center mt-2">
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Página anterior"
+                  accessibilityState={{ disabled: page === 1 }}
+                  disabled={page === 1}
+                  onPress={() => goToPage(Math.max(1, page - 1))}
+                  className={`w-12 h-12 rounded-2xl bg-white/5 border border-white/10 items-center justify-center ${page === 1 ? 'opacity-30' : ''}`}
+                >
+                  <Ionicons name="chevron-back" size={20} color="white" />
+                </TouchableOpacity>
+                <Typography weight="semibold" className="text-white mx-5" style={{ fontSize: 15, lineHeight: 20 }}>
+                  {`Página ${page} de ${totalPages}`}
+                </Typography>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Página siguiente"
+                  accessibilityState={{ disabled: page >= totalPages }}
+                  disabled={page >= totalPages}
+                  onPress={() => goToPage(Math.min(totalPages, page + 1))}
+                  className={`w-12 h-12 rounded-2xl bg-white/5 border border-white/10 items-center justify-center ${page >= totalPages ? 'opacity-30' : ''}`}
+                >
+                  <Ionicons name="chevron-forward" size={20} color="white" />
+                </TouchableOpacity>
+              </View>
+            )}
           </>
         ) : (
           <View className="items-center justify-center pt-20">
@@ -300,14 +278,32 @@ export default function HistoryScreen() {
         <View className="h-20" />
       </ScrollView>
 
+      <SelectModal
+        isVisible={showPeriodModal}
+        onClose={() => setShowPeriodModal(false)}
+        title="Período"
+        options={HISTORY_PERIODS}
+        selectedValue={period}
+        onSelect={option => {
+          if (option.id === 'custom') {
+            // iOS cannot present a second modal while the first one is still closing.
+            setTimeout(() => setShowFilterModal(true), 300);
+            return;
+          }
+          setPeriod(option.id as HistoryPeriodId);
+          setPage(1);
+        }}
+      />
+
       <DateFilterBottomSheet
         isVisible={showFilterModal}
         onClose={() => setShowFilterModal(false)}
-        startDate={startDate}
-        endDate={endDate}
+        startDate={range.start}
+        endDate={range.end}
         onSelectRange={(start, end) => {
-          setStartDate(start);
-          setEndDate(end);
+          if (!start) return;
+          setCustomRange({ start, end: end || start });
+          setPeriod('custom');
           setPage(1);
         }}
       />

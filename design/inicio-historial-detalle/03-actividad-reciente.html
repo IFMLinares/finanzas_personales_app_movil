@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cuentas y Actividad reciente — Mejoras</title>
+<style>
+:root{--ink2:#94a3b8;--ink3:#64748b;--brand:#465fff;--soft:#a5b1ff;--ok:#12b76a;--ex:#f43f5e;--tr:#8b9aff;--line:rgba(255,255,255,.08)}
+*{box-sizing:border-box;margin:0;padding:0}body{background:#0a0d14;color:#fff;font:16px/1.35 'Outfit',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+main{max-width:1720px;margin:0 auto;padding:40px 24px 80px}h1{font-size:28px;letter-spacing:-.03em}.lead{color:var(--ink2);max-width:74ch;margin-top:8px}
+.row{display:flex;flex-wrap:wrap;gap:40px 28px;margin-top:28px}figure{width:390px;max-width:100%}figcaption{color:var(--ink2);font-size:14px;min-height:84px}figcaption b{display:block;color:#fff;font-size:17px}
+.device{height:844px;background:radial-gradient(520px 420px at 0 0,rgba(70,95,255,.16),transparent 70%),#07090e;border:1px solid var(--line);border-radius:40px;overflow:hidden;position:relative}
+.in{padding:0 20px}.status{display:flex;justify-content:space-between;padding:16px 28px 10px;font-size:14px;font-weight:600}
+.sec{display:flex;justify-content:space-between;align-items:center;min-height:44px}.sec h2{font-size:20px;font-weight:600;letter-spacing:-.02em}
+.pill{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:14px;background:rgba(70,95,255,.14);border:1px solid rgba(70,95,255,.3);color:var(--soft);font-weight:600;font-size:15px}
+.cards{display:flex;gap:12px;margin:8px -20px 14px 0;overflow:hidden}
+.ac{flex:none;width:184px;padding:16px;border-radius:24px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.065)}.ac .f{width:42px;height:42px;border-radius:14px;background:rgba(255,255,255,.07);display:grid;place-items:center;font-size:21px;margin-bottom:12px}.ac span{display:block;color:var(--ink2);font-size:14px}.ac b{font-size:20px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.box{border:1px solid rgba(255,255,255,.1);border-radius:26px;background:rgba(255,255,255,.06);padding:4px 14px;margin-top:10px}
+.tx{display:flex;align-items:center;gap:12px;min-height:72px;padding:10px 0}.box .tx+.tx{border-top:1px solid var(--line)}
+.d{width:44px;height:44px;border-radius:15px;display:grid;place-items:center;flex:none}.EX .d{background:rgba(244,63,94,.13);color:var(--ex)}.IN .d{background:rgba(18,183,106,.14);color:var(--ok)}.TR .d{background:rgba(139,154,255,.14);color:var(--tr)}
+svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.t{flex:1;min-width:0}.t b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:16px;line-height:1.2;font-weight:600}.now .t b{-webkit-line-clamp:1}.t span{display:block;font-size:14px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.a b{font-size:16px;font-weight:600}.a span{display:block;font-size:14px;color:var(--ink2)}.EX .a b{color:#ff5c77}.IN .a b{color:var(--ok)}.TR .a b{color:var(--tr)}
+.sep .tx{border:1px solid rgba(255,255,255,.08);border-radius:22px;background:rgba(255,255,255,.06);padding:10px 14px;margin-top:8px}
+.day{display:flex;justify-content:space-between;font-size:13px;font-weight:600;color:var(--ink2);padding:14px 2px 2px}.days .box{margin-top:6px}.days .tx{min-height:64px}
+.fab{position:absolute;right:20px;bottom:104px;width:58px;height:58px;border-radius:50%;background:#14b8a6;color:#04110f;display:grid;place-items:center}.fab svg{width:28px;height:28px}
+.tabs{position:absolute;inset:auto 0 0;height:84px;background:#0a0d14;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(3,1fr);padding-top:12px;text-align:center;font-size:13px;color:var(--ink3)}.tabs b{display:block;height:24px;margin-bottom:2px}.tabs .on{color:#6d82ff}
+.hz{display:flex;align-items:center;gap:10px;margin-bottom:8px}.ac .hz .f{width:34px;height:34px;border-radius:11px;font-size:18px;margin:0}.ac .hz span{color:#cbd5e1;font-size:15px}.ac:not(.now .ac){padding:12px 16px;border-radius:22px}
+/* estado actual, con los tamaños que tiene en el teléfono */
+.now .lb{font-size:8.75px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink3);font-weight:700}.now .ac{width:224px;height:180px;padding:17px}.now .ac .tg{float:right;font-size:8px;letter-spacing:.1em;color:#10b981;border:1px solid rgba(16,185,129,.25);background:rgba(16,185,129,.1);border-radius:7px;padding:4px 8px;font-weight:700}.now .ac span{font-size:12.25px;color:var(--ink3)}.now .ac b{font-size:17.5px}.now .ac .lb{display:block;margin-top:16px}
+.now .sec h2{font-size:17.5px}.now .vt{font-size:12.25px;color:var(--ink3);font-weight:700}.now .d{width:42px;height:42px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.05);color:var(--ex)}.now .IN .d{color:#10b981}.now .tx{min-height:71px}.now .t b,.now .a b{font-size:14px;font-weight:700}.now .t span{font-size:8.75px;letter-spacing:.1em;color:#475569}.now .a b{color:#fff}.now .IN .a b{color:#10b981}
+@media(max-width:420px){main{padding:24px 8px 48px}}
+</style></head><body><main>
+<h1>Cuentas y Actividad reciente</h1>
+<p class="lead">La pantalla actual y tres mejoras, de menor a mayor cambio. Importes ficticios. Las tres comparten lo mismo en Cuentas: toda la tarjeta se toca, es más baja, el saldo se lee mejor y sale la etiqueta «Activa», que nunca cambia. Al final de la lista queda espacio libre para que el botón + no tape importes.</p>
+<div class="row" id="r"></div></main>
+<script>
+const I={EX:'<path d="M12 19V5M6 11l6-6 6 6"/>',IN:'<path d="M12 5v14M6 13l6 6 6-6"/>',TR:'<path d="M4 8h15l-3-3M20 16H5l3 3"/>',cart:'<circle cx="9" cy="20" r="1"/><circle cx="17" cy="20" r="1"/><path d="M3 4h2l2.500 11h10L20 7H6"/>',plus:'<path d="M12 5v14M5 12h14"/>',pie:'<path d="M12 3a9 9 0 1 0 9 9h-9z"/>',list:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/>',more:'<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>'};
+const s=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
+const T=[['EX','Almuerzo con el equipo','Comida · Bancamiga','- Bs 3.500,00','Hoy','1/2/2027'],['TR','Cambio a Bancamiga','Efectivo → Bancamiga','$ 20,00','Hoy','1/2/2027'],['IN','Quincena','Trabajo · Banesco','+ Bs 12.500,00','Ayer','1/1/2027'],['EX','Comisión Solicitud Transf. Otros Bancos','Comisiones · Bancamiga','- Bs 34,50','Ayer','1/1/2027'],['EX','Gasolina','Transporte · Efectivo','- $ 10,00','31 dic','12/31/2026']];
+const A=[['🇻🇪','Bancamiga','Bs 15.200,00'],['🇺🇸','Efectivo','$ 320,00'],['🇻🇪','Banesco','Bs 8.450,75']];
+const shell=(c,b)=>`<div class="device ${c}"><div class="status" aria-hidden="true"><span>9:41</span><span>100%</span></div><div class="in">${b}</div><div class="fab" role="img" aria-label="Registrar">${s('plus')}</div><div class="tabs"><span class="on"><b>${s('pie')}</b>Patrimonio</span><span><b>${s('list')}</b>Historial</span><span><b>${s('more')}</b>Más</span></div></div>`;
+const cards=`<div class="sec"><h2>Cuentas</h2><span class="pill">Ver todas</span></div><div class="cards">${A.map(([f,n,v])=>`<div class="ac"><div class="hz"><div class="f">${f}</div><span>${n}</span></div><b>${v}</b></div>`).join('')}</div>`;
+const head='<div class="sec"><h2>Actividad reciente</h2><span class="pill">Ver todo</span></div>';
+const tx=(t,date=true)=>`<div class="tx ${t[0]}"><span class="d">${s(t[0])}</span><div class="t"><b>${t[1]}</b><span>${t[2]}</span></div><div class="a"><b>${t[3]}</b>${date?`<span>${t[4]}</span>`:''}</div></div>`;
+const days=[...new Set(T.map(t=>t[4]))];
+const now=`<div class="sec"><h2>Cuentas</h2><span class="pill" style="font-size:12.25px;min-height:33px">Ver todas</span></div><div class="cards">${A.slice(0,2).map(([f,n,v])=>`<div class="ac"><div class="tg">ACTIVA</div><div class="f">${f}</div><span>${n}</span><b>${v}</b><div class="lb">Ver detalles →</div></div>`).join('')}</div><div class="lb">Historial</div><div class="sec" style="min-height:28px"><h2>Actividad Reciente</h2><span class="vt">Ver todo</span></div><div class="box">${T.map(t=>`<div class="tx ${t[0]}"><span class="d">${s(t[0]==='EX'?'cart':t[0])}</span><div class="t"><b>${t[1]}</b><span>${t[5]}</span></div><div class="a"><b>${t[3].replace('Bs ','BS').replace('$ ','$').replace('- ','-').replace('+ ','+').replace(/^\$/,'-$')}</b></div></div>`).join('')}</div>`;
+const F=[['Actual','Fecha diminuta y en formato inglés. No dice cuenta ni categoría. Una transferencia parece un gasto.',shell('now',now)],
+['A. La misma, más clara','Misma tarjeta única con líneas. Agrega categoría y cuenta, fecha legible y color según el tipo.',shell('',cards+head+`<div class="box">${T.map(t=>tx(t)).join('')}</div>`)],
+['B. Renglones separados (recomendada)','Cada movimiento en su tarjeta, igual que en Historial. Las dos pantallas quedan iguales.',shell('',cards+head+`<div class="sep">${T.map(t=>tx(t)).join('')}</div>`)],
+['C. Por día','Agrupa Hoy, Ayer y antes. Muy ordenada, pero ocupa más alto cuando los días son distintos.',shell('',cards+head+`<div class="days">${days.map(d=>`<div class="day">${d}</div><div class="box">${T.filter(t=>t[4]===d).map(t=>tx(t,false)).join('')}</div>`).join('')}</div>`)]];
+r.innerHTML=F.map(([t,n,h])=>`<figure><figcaption><b>${t}</b>${n}</figcaption>${h}</figure>`).join('');
+</script></body></html>
