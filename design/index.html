@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finanzas Móvil — Mapa de diseño</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #0a0d14; color: #fff; font: 16px/1.5 'Outfit', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 40px 20px 80px; }
+  h1 { font-size: 28px; letter-spacing: -.03em; } h2 { font-size: 20px; margin: 48px 0 12px; }
+  p, li, td { color: #94a3b8; } a { color: #a5b1ff; } :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  ul { padding-left: 20px; margin: 12px 0 16px; }
+  .flow { border: 1px solid rgba(255,255,255,.08); border-radius: 24px; background: #101828; padding: 20px; }
+  .flow h3 { font-size: 18px; } .flow iframe { width: 100%; height: 720px; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; background: #07090e; }
+  .wrap { overflow-x: auto; } table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 12px 12px 12px 0; border-bottom: 1px solid rgba(255,255,255,.08); vertical-align: top; }
+  th { font-size: 13px; color: #94a3b8; font-weight: 600; } td:first-child { color: #fff; }
+  .ok { color: #12b76a; font-weight: 600; } .no { white-space: nowrap; }
+</style>
+</head>
+<body><main>
+  <h1>Mapa de diseño</h1>
+  <p>Qué está aprobado, qué falta y qué se decidió en cada flujo. Un flujo entra en «Aprobados» solo con el visto bueno del dueño de la app. Base visual: <a href="system.html">sistema de diseño</a>.</p>
+
+  <h2>Aprobados</h2>
+  <section class="flow">
+    <h3>Registrar movimiento</h3>
+    <p><span class="ok">Diseño aprobado</span> el 1 ene 2027 · Sin implementar · <a href="registro-movimiento/04-flujo-combinado.html">Abrir completo</a></p>
+    <ul>
+      <li>Tres pasos: monto, datos y confirmación, para Gasto, Ingreso y Transferencia.</li>
+      <li>La cuenta se ve desde el primer paso porque define la moneda. Abre con la última cuenta usada.</li>
+      <li>Cambiar de tipo limpia la categoría elegida.</li>
+      <li>Tasa de cambio: solo Oficial y Manual. Monitor se quita mientras no haya una fuente real.</li>
+    </ul>
+    <iframe src="registro-movimiento/04-flujo-combinado.html" title="Prototipo de registrar movimiento" loading="lazy"></iframe>
+  </section>
+
+  <h2>Por diseñar</h2>
+  <div class="wrap"><table>
+    <thead><tr><th scope="col">Flujo</th><th scope="col">Vistas</th><th scope="col">Estado</th></tr></thead>
+    <tbody>
+      <tr><td>Uso diario</td><td>Inicio, Historial, Detalle de movimiento</td><td class="no"><a href="uso-diario/01-actividad-primero.html">Bocetos sin aprobar</a></td></tr>
+      <tr><td>Cuentas e importaciones</td><td>Cuentas, Binance, Bancamiga</td><td class="no"><a href="bancamiga-filtros/01-segmento-compacto.html">Solo bocetos de filtros</a></td></tr>
+      <tr><td>Vehículos</td><td>Lista, perfil, historial, objetivos</td><td class="no">Pendiente</td></tr>
+      <tr><td>Planificación</td><td>Presupuestos, deudas, gastos fijos</td><td class="no">Pendiente</td></tr>
+      <tr><td>Más y herramientas</td><td>Ajustes, categorías, plantillas, calculadora</td><td class="no">Pendiente</td></tr>
+      <tr><td>Acceso</td><td>Ingreso, registro, recuperar clave</td><td class="no">Pendiente</td></tr>
+    </tbody></table></div>
+</main></body></html>

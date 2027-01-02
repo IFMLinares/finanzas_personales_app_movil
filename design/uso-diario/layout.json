@@ -1,0 +1,21 @@
+{
+  "arrangement": "free",
+  "positions": {
+    "system": {
+      "x": 41,
+      "y": 4
+    },
+    "01-actividad-primero.html": {
+      "x": 1549,
+      "y": 97
+    },
+    "02-busqueda-primero.html": {
+      "x": 2019,
+      "y": 97
+    },
+    "03-registro-primero.html": {
+      "x": 2489,
+      "y": 97
+    }
+  }
+}

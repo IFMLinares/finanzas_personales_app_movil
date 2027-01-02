@@ -1,0 +1,108 @@
+{
+  "title": "Flujo de Uso Diario — Tres Enfoques",
+  "brief": "Tres direcciones de diseño para el flujo diario de la app Finanzas. Cada dirección mantiene la misma estructura de navegación (Inicio → Historial → Detalle) y formulario unificado de creación, pero difieren en el énfasis estructural y jerárquico.",
+  "artboards": [
+    {
+      "file": "01-actividad-primero.html",
+      "title": "Actividad Primero",
+      "tradeoff": "Mantiene la jerarquía existente: balance hero, cuentas, actividad reciente. Historial y Crear (FAB) son decisiones primarias. Ventaja: escaneo rápido del estado financiero. Compromiso: crear requiere un paso extra.",
+      "width": 390,
+      "height": 844,
+      "screens": [
+        "phone-inicio: Balance hero, cuentas horizontales, actividad reciente",
+        "phone-historial: Búsqueda, filtros, lista paginada",
+        "phone-detalle: Ticket de transacción",
+        "phone-crear: Formulario con numpad, precargado desde plantilla",
+        "phone-historial-filtrado: Estado sin resultados de filtro",
+        "phone-historial-error: Estado de error con botón Reintentar",
+        "phone-crear-vacio: Formulario en estado inicial"
+      ],
+      "features": [
+        "Navegación funcional con anchors semánticos",
+        "Panel de filtros con Abrir/Cerrar/Aplicar/Cancelar",
+        "Estado de error con retry funcional",
+        "Contraste AA en placeholders y captions",
+        "Keyboard accessible (Tab, Enter, Escape)"
+      ]
+    },
+    {
+      "file": "02-busqueda-primero.html",
+      "title": "Búsqueda Primero",
+      "tradeoff": "La búsqueda es el punto de entrada principal en Inicio y Historial con scope explícito. Ventaja: ideal para usuarios que buscan transacciones específicas. Compromiso: balance y visión general quedan compactados.",
+      "width": 390,
+      "height": 844,
+      "screens": [
+        "phone-inicio: Search hero arriba, balance compacto, cuentas en lista",
+        "phone-historial: Búsqueda prominente con scope visible, filtros compactos",
+        "phone-detalle: Ticket de transacción",
+        "phone-crear: Formulario precargado desde plantilla",
+        "phone-vacio: Estado de colección vacía (sin transacciones)"
+      ],
+      "features": [
+        "Search hero con borde brand-500",
+        "Scope label: 'Busca en notas, categorías y cuentas'",
+        "Estado vacío diferenciado de 'sin resultados'",
+        "Contraste AA en placeholders y captions"
+      ]
+    },
+    {
+      "file": "03-registro-primero.html",
+      "title": "Registro Primero",
+      "tradeoff": "Crear es la acción más prominente: botón hero en Inicio, tab dedicado, plantillas como cuadrícula 2x2. Ventaja: registro en 1-2 toques. Compromiso: balance y escaneo de estado quedan compactados.",
+      "width": 390,
+      "height": 844,
+      "screens": [
+        "phone-inicio: Botón 'Registrar movimiento' hero, plantillas 2x2, balance compacto",
+        "phone-historial: Botón 'Nuevo' persistente en header, tab bar con 4 items",
+        "phone-detalle: Ticket de transacción",
+        "phone-crear-vacio: Formulario en estado inicial",
+        "phone-crear-prefill: Formulario precargado desde plantilla"
+      ],
+      "features": [
+        "Tab bar con 4 items incluyendo 'Crear' dedicado",
+        "Plantillas en grid 2x2 (no horizontal scroll)",
+        "Botón 'Nuevo' en header de Historial",
+        "Dos estados de Crear: vacío y precargado",
+        "Contraste AA en placeholders y captions"
+      ]
+    }
+  ],
+  "common_features": [
+    "Formato venezolano: punto para miles, coma para decimales (Bs 48.500,00)",
+    "Sin assets externos (fuentes, CDNs, imágenes)",
+    "System font stack para operación offline",
+    "Semantic HTML (anchors, buttons, no div[role=button])",
+    "Keyboard navigation (Tab, Enter, Escape)",
+    "Focus visible indicators",
+    "prefers-reduced-motion support",
+    "Responsive a 320px",
+    "Tokens de design/system.md respetados"
+  ],
+  "contrast_fixes": [
+    {
+      "issue": "Placeholder text (--ink-muted #475569 on #07090e)",
+      "before": "2.63:1 (below AA)",
+      "after": "Changed to --ink-muted: #98a2b3 (gray-400)",
+      "ratio": "7.77:1 (AA compliant)"
+    },
+    {
+      "issue": "Ticket captions (#98a2b3 on white)",
+      "before": "2.58:1 (below AA)",
+      "after": "Changed to #667085 (gray-500)",
+      "ratio": "4.64:1 (AA compliant)"
+    }
+  ],
+  "navigation_patterns": {
+    "semantic_anchors": "All navigation uses <a href='#phone-id'> with proper IDs",
+    "keyboard_support": "Tab navigation, Enter to activate, Escape to close panels",
+    "focus_management": "No focus traps, natural tab order",
+    "screen_switching": "Hash-based navigation between phone screens"
+  },
+  "state_coverage": {
+    "default": "Transacciones existen, filtros inactivos",
+    "filtered": "Filtros activos con chips removibles",
+    "no_results": "Búsqueda + filtros sin coincidencias, mensaje claro con opciones",
+    "no_transactions": "Colección vacía, CTA para crear primer movimiento",
+    "error": "Carga fallida, mensaje explicativo, botón Reintentar funcional"
+  }
+}

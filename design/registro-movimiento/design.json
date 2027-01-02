@@ -1,0 +1,34 @@
+{
+  "title": "Registro de movimiento",
+  "brief": "Tres alternativas para el flujo 'Inicio → registrar movimiento' en la app Finanzas Móvil. Cada artboard muestra el estado inicial y el estado después del tap principal, usando la misma narrativa (Bs 350,00, Alimentación, Bancamiga, 'Almuerzo con el equipo') para que el usuario pueda comparar el tradeoff de cada aproximación.",
+  "artboards": [
+    {
+      "file": "01-form-directo.html",
+      "title": "Formulario directo con Gasto por defecto",
+      "tradeoff": "Todo el flujo a la vista desde el primer tap. Más rápido si 'Gasto' es el caso común; pero obliga a deseleccionar si el usuario quería Ingreso o Transferencia.",
+      "width": 1440,
+      "height": 1200
+    },
+    {
+      "file": "02-selector-tipo.html",
+      "title": "Selector de tipo antes del formulario",
+      "tradeoff": "Elección explícita del tipo de movimiento antes de mostrar el formulario. Reduce errores de tipo; pero agrega un paso adicional para el caso más común.",
+      "width": 1440,
+      "height": 1200
+    },
+    {
+      "file": "03-monto-primero.html",
+      "title": "Monto primero con cambio de modo",
+      "tradeoff": "El primer gesto es siempre ingresar el monto. Los chips de modo permiten cambiar entre Gasto/Ingreso/Transferencia sin pantallas adicionales. Menos fricción inicial; pero revela campos después y puede sentirse menos directo para quienes ya saben todo.",
+      "width": 1440,
+      "height": 1200
+    },
+    {
+      "file": "04-flujo-combinado.html",
+      "title": "Flujo combinado (aprobado)",
+      "tradeoff": "Monto primero y datos después, con los campos reales. Agrega un paso, pero cada pantalla pide una sola cosa.",
+      "width": 1440,
+      "height": 1200
+    }
+  ]
+}

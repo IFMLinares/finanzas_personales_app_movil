@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>02 — Búsqueda Primero</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --brand-500: #465fff; --brand-600: #3641f5;
+      --success-500: #12b76a; --error-500: #f04438;
+      --gray-400: #98a2b3; --gray-500: #667085; --gray-800: #1d2939; --gray-900: #101828; --gray-950: #07090e;
+      --ink-primary: #ffffff; --ink-secondary: #94a3b8; --ink-tertiary: #64748b; --ink-muted: #98a2b3;
+      --vault-usd: #465fff; --vault-usdt: #14b8a6; --vault-ves: #f43f5e;
+      --r2: 16px; --r3: 24px; --r4: 40px;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    body { font-family: var(--font); background: #0c0f18; color: var(--ink-primary); min-height: 100vh; -webkit-font-smoothing: antialiased; }
+    .canvas { padding: 48px 32px 64px; max-width: 2400px; margin: 0 auto; }
+    .canvas-header { margin-bottom: 48px; max-width: 800px; }
+    .canvas-header .direction-num { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 2px; color: var(--brand-500); margin-bottom: 8px; }
+    .canvas-header h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.5px; margin-bottom: 12px; }
+    .canvas-header .tradeoff { font-size: 14px; color: var(--ink-secondary); line-height: 1.6; }
+    .canvas-header .tradeoff strong { color: var(--ink-primary); }
+    .screens-row { display: flex; gap: 32px; overflow-x: auto; padding-bottom: 24px; }
+    .screens-row::-webkit-scrollbar { height: 6px; }
+    .screens-row::-webkit-scrollbar-thumb { background: var(--gray-800); border-radius: 3px; }
+    .phone-wrap { flex-shrink: 0; }
+    .phone-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: var(--ink-tertiary); margin-bottom: 12px; }
+    .phone { width: 390px; height: 844px; background: var(--gray-950); border-radius: var(--r4); overflow: hidden; border: 1px solid var(--gray-800); position: relative; display: flex; flex-direction: column; }
+    .sbar { height: 44px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 600; flex-shrink: 0; }
+    .screen-scroll { flex: 1; overflow-y: auto; }
+    .screen-scroll::-webkit-scrollbar { display: none; }
+    .tabbar { height: 84px; flex-shrink: 0; background: var(--gray-950); border-top: 1px solid rgba(255,255,255,0.06); display: flex; align-items: stretch; }
+    .tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; border: none; background: none; color: var(--ink-muted); font-family: var(--font); font-size: 10px; font-weight: 600; text-decoration: none; }
+    .tab.active { color: var(--brand-500); }
+    .tab svg { width: 24px; height: 24px; }
+    .px6 { padding-left: 24px; padding-right: 24px; }
+    .mb16 { margin-bottom: 16px; } .mb20 { margin-bottom: 20px; } .mb24 { margin-bottom: 24px; } .mb32 { margin-bottom: 32px; }
+    .hero-title { font-size: 28px; font-weight: 700; letter-spacing: -0.5px; }
+    .hero-sub { font-size: 13px; color: var(--ink-tertiary); }
+    
+    /* Search hero */
+    .search-hero {
+      background: rgba(255,255,255,0.08);
+      border: 2px solid var(--brand-500);
+      border-radius: var(--r2);
+      padding: 16px;
+      display: flex; align-items: center; gap: 12px;
+      margin-bottom: 24px;
+    }
+    .search-hero svg { width: 24px; height: 24px; color: var(--brand-500); flex-shrink: 0; }
+    .search-hero input { flex: 1; background: none; border: none; outline: none; font-family: var(--font); font-size: 16px; font-weight: 500; color: var(--ink-primary); }
+    .search-hero input::placeholder { color: var(--gray-400); }
+    .search-scope { font-size: 12px; color: var(--ink-tertiary); margin-bottom: 16px; }
+    
+    /* Compact balance */
+    .bal-compact {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: var(--r2);
+      padding: 16px 20px;
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 24px;
+    }
+    .bal-compact-left { display: flex; align-items: center; gap: 12px; }
+    .bal-compact-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--vault-usd); }
+    .bal-compact-label { font-size: 11px; color: var(--ink-tertiary); font-weight: 600; }
+    .bal-compact-amount { font-size: 22px; font-weight: 700; letter-spacing: -0.5px; }
+    .bal-compact-right { text-align: right; }
+    .bal-compact-monthly { font-size: 12px; font-weight: 700; color: var(--success-500); }
+    
+    .sec-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .sec-header h2 { font-size: 20px; font-weight: 700; }
+    .sec-link { font-size: 14px; font-weight: 700; color: var(--brand-500); text-decoration: none; }
+    
+    .acc-item {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: var(--r2);
+      padding: 14px 16px;
+      display: flex; align-items: center; gap: 12px;
+      margin-bottom: 12px;
+      text-decoration: none;
+      color: inherit;
+    }
+    .acc-icon { font-size: 20px; }
+    .acc-info { flex: 1; }
+    .acc-name { font-size: 14px; font-weight: 700; }
+    .acc-status { font-size: 12px; color: var(--ink-tertiary); }
+    .acc-bal { font-size: 16px; font-weight: 700; }
+    
+    .tx-card { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: var(--r3); padding: 16px; }
+    .tx-row { display: flex; align-items: center; padding: 14px 0; text-decoration: none; color: inherit; }
+    .tx-row + .tx-row { border-top: 1px solid rgba(255,255,255,0.05); }
+    .tx-icon { width: 48px; height: 48px; border-radius: 16px; display: flex; align-items: center; justify-content: center; margin-right: 16px; flex-shrink: 0; }
+    .tx-icon svg { width: 22px; height: 22px; }
+    .tx-icon.in { background: rgba(16,185,129,0.12); }
+    .tx-icon.in svg { color: var(--success-500); }
+    .tx-icon.ex { background: rgba(244,63,94,0.12); }
+    .tx-icon.ex svg { color: var(--vault-ves); }
+    .tx-info { flex: 1; min-width: 0; }
+    .tx-title { font-size: 14px; font-weight: 700; margin-bottom: 2px; }
+    .tx-sub { font-size: 12px; color: var(--ink-tertiary); }
+    .tx-amt { text-align: right; flex-shrink: 0; }
+    .tx-amt-val { font-size: 14px; font-weight: 700; }
+    .tx-amt-val.in { color: var(--success-500); }
+    
+    .fab { position: absolute; bottom: 100px; right: 24px; width: 64px; height: 64px; border-radius: 50%; background: var(--vault-usdt); display: flex; align-items: center; justify-content: center; box-shadow: 0 12px 16px rgba(0,0,0,0.4); border: none; text-decoration: none; }
+    .fab svg { width: 28px; height: 28px; color: #000; }
+    
+    .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px 24px; text-align: center; }
+    .empty-icon { width: 80px; height: 80px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 20px; background: rgba(255,255,255,0.03); }
+    .empty-icon svg { width: 40px; height: 40px; }
+    .empty-title { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+    .empty-desc { font-size: 14px; color: var(--ink-tertiary); margin-bottom: 24px; line-height: 1.5; max-width: 260px; }
+    .empty-action { display: flex; align-items: center; gap: 8px; background: var(--brand-500); padding: 14px 24px; border-radius: var(--r2); font-size: 14px; font-weight: 700; cursor: pointer; border: none; color: white; text-decoration: none; }
+    .empty-action svg { width: 18px; height: 18px; }
+    
+    /* Crear form */
+    .crear-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; }
+    .crear-title { font-size: 20px; font-weight: 700; }
+    .crear-scroll { flex: 1; overflow-y: auto; }
+    .crear-scroll::-webkit-scrollbar { display: none; }
+    .amount-display { text-align: center; padding: 24px 24px 20px; }
+    .amount-lbl { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: var(--ink-tertiary); margin-bottom: 8px; }
+    .amount-val { font-size: 48px; font-weight: 700; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
+    .field { padding: 0 24px; margin-bottom: 16px; }
+    .field-lbl { font-size: 12px; font-weight: 600; color: var(--ink-secondary); margin-bottom: 6px; }
+    .field-btn { height: 56px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: var(--r2); padding: 0 16px; display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 500; cursor: pointer; width: 100%; color: var(--ink-primary); }
+    .field-btn.placeholder { color: var(--gray-400); }
+    .field-notes { height: 80px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: var(--r2); padding: 12px 16px; font-family: var(--font); font-size: 14px; color: var(--ink-primary); resize: none; outline: none; width: 100%; }
+    .field-notes::placeholder { color: var(--gray-400); }
+    .crear-submit { margin: 8px 24px 16px; height: 56px; background: var(--vault-usdt); border-radius: var(--r2); display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; color: #000; cursor: pointer; border: none; width: calc(100% - 48px); }
+    .numpad { padding: 8px 24px 12px; flex-shrink: 0; }
+    .numpad-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+    .np-key { aspect-ratio: 1.6; background: var(--gray-900); border: 1px solid var(--gray-800); border-radius: var(--r2); display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 600; cursor: pointer; color: var(--ink-primary); border: none; }
+    .np-key.del { background: rgba(244,63,94,0.08); border-color: rgba(244,63,94,0.15); }
+    .np-key.del svg { width: 22px; height: 22px; color: var(--vault-ves); }
+    .np-confirm { width: 100%; height: 56px; background: var(--vault-usdt); border-radius: var(--r2); display: flex; align-items: center; justify-content: center; cursor: pointer; border: none; }
+    .np-confirm svg { width: 28px; height: 28px; color: #000; }
+    
+    .detail-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; }
+    .detail-back { width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; cursor: pointer; text-decoration: none; color: inherit; }
+    .detail-back svg { width: 22px; height: 22px; color: var(--ink-primary); }
+    .detail-title { font-size: 20px; font-weight: 700; }
+    .ticket { background: white; border-radius: var(--r3); overflow: hidden; margin: 16px 24px 0; }
+    .ticket-head { padding: 32px; text-align: center; border-bottom: 1px dashed #e4e7ec; }
+    .ticket-icon { width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; }
+    .ticket-icon svg { width: 32px; height: 32px; }
+    .ticket-icon.ex { background: rgba(244,63,94,0.12); }
+    .ticket-icon.ex svg { color: var(--vault-ves); }
+    .ticket-type { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 12px; color: var(--vault-ves); }
+    .ticket-concept { font-size: 22px; font-weight: 700; color: #101828; margin-bottom: 8px; }
+    .ticket-amount { font-size: 40px; font-weight: 700; color: #101828; font-variant-numeric: tabular-nums; }
+    .ticket-id { font-size: 12px; color: var(--gray-500); font-style: italic; margin-top: 8px; }
+    .ticket-body { padding: 24px 32px 32px; }
+    .ticket-row { display: flex; margin-bottom: 20px; }
+    .ticket-field { flex: 1; }
+    .ticket-field:last-child { text-align: right; }
+    .ticket-lbl { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--gray-500); margin-bottom: 4px; }
+    .ticket-val { font-size: 14px; font-weight: 600; color: #1d2939; }
+    
+    @media (max-width: 320px) { .phone { width: 320px; height: 720px; } .amount-val { font-size: 36px; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+    :focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <div class="canvas-header">
+      <div class="direction-num">Dirección 02 de 03</div>
+      <h1>Búsqueda Primero</h1>
+      <div class="tradeoff">
+        <strong>Enfoque:</strong> La búsqueda es el punto de entrada principal, visible en Inicio y heroica en Historial con scope explícito.
+        <br><br>
+        <strong>Ventaja:</strong> Ideal para usuarios que saben qué buscan; el alcance del search reduce ambigüedad.
+        <br>
+        <strong>Compromiso:</strong> El balance y la visión general quedan compactados; el registro sigue siendo un paso extra.
+      </div>
+    </div>
+
+    <div class="screens-row">
+
+      <!-- Phone 1: Inicio with search hero -->
+      <div class="phone-wrap">
+        <div class="phone-label">Inicio — Búsqueda como punto de entrada</div>
+        <div class="phone" id="phone-inicio">
+          <div class="sbar"><span>9:41</span><span style="display:flex;gap:6px;align-items:center;"><svg width="16" height="10" viewBox="0 0 16 10" fill="white"><rect x="0" y="6" width="3" height="4" rx="1"/><rect x="4" y="4" width="3" height="6" rx="1"/><rect x="8" y="2" width="3" height="8" rx="1"/><rect x="12" y="0" width="3" height="10" rx="1"/></svg><svg width="24" height="11" viewBox="0 0 24 11" fill="none" stroke="white" stroke-width="1.5"><rect x="0" y="0" width="22" height="11" rx="3"/><rect x="2" y="2" width="15" height="7" rx="1.5" fill="white"/></svg></span></div>
+          <div class="screen-scroll">
+            <div class="px6" style="padding-top: 8px;">
+              <div class="mb20">
+                <div class="hero-title">Panel Central</div>
+                <div class="hero-sub">Resumen de liquidez global</div>
+              </div>
+
+              <!-- Search hero -->
+              <div class="search-hero">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" placeholder="Buscar movimientos..." aria-label="Buscar movimientos">
+              </div>
+              <div class="search-scope">Busca en notas, categorías y cuentas</div>
+
+              <!-- Compact balance -->
+              <div class="bal-compact">
+                <div class="bal-compact-left">
+                  <div class="bal-compact-dot"></div>
+                  <div>
+                    <div class="bal-compact-label">Saldo Total</div>
+                    <div class="bal-compact-amount">$ 2.847,50</div>
+                  </div>
+                </div>
+                <div class="bal-compact-right">
+                  <div class="bal-compact-monthly">+ $ 450,00</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Accounts -->
+            <div class="px6 mb24">
+              <div class="sec-header">
+                <h2>Cuentas</h2>
+                <a href="#phone-inicio" class="sec-link">Ver todas</a>
+              </div>
+              <a href="#phone-inicio" class="acc-item">
+                <div class="acc-icon">🇺🇸</div>
+                <div class="acc-info">
+                  <div class="acc-name">Zelle — Bank of America</div>
+                  <div class="acc-status">Activa</div>
+                </div>
+                <div class="acc-bal">$ 1.520,00</div>
+              </a>
+              <a href="#phone-inicio" class="acc-item">
+                <div class="acc-icon">🇻🇪</div>
+                <div class="acc-info">
+                  <div class="acc-name">Bancamiga — Bs</div>
+                  <div class="acc-status">Activa</div>
+                </div>
+                <div class="acc-bal">Bs 48.500,00</div>
+              </a>
+            </div>
+
+            <!-- Recent Activity -->
+            <div class="px6 mb24">
+              <div class="sec-header">
+                <div>
+                  <h2>Actividad Reciente</h2>
+                </div>
+                <a href="#phone-historial" class="sec-link">Ver todo</a>
+              </div>
+              <div class="tx-card">
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 8 12 16"/><polyline points="8 12 12 16 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Pago cliente</div><div class="tx-sub">15 de enero</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val in">+ $ 320,00</div></div>
+                </a>
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon ex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Supermercado</div><div class="tx-sub">14 de enero</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val">- $ 85,50</div></div>
+                </a>
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon ex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Netflix</div><div class="tx-sub">13 de enero</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val">- $ 15,99</div></div>
+                </a>
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon ex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Gasolina</div><div class="tx-sub">12 de enero</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val">- $ 25,00</div></div>
+                </a>
+              </div>
+            </div>
+            <div style="height:80px;"></div>
+          </div>
+          <a href="#phone-crear" class="fab" aria-label="Crear movimiento">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </a>
+          <div class="tabbar">
+            <button class="tab active" aria-current="page">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+              Inicio
+            </button>
+            <a href="#phone-historial" class="tab">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              Historial
+            </a>
+            <button class="tab">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+              Ajustes
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phone 2: Historial with prominent search -->
+      <div class="phone-wrap">
+        <div class="phone-label">Historial — Búsqueda con scope visible</div>
+        <div class="phone" id="phone-historial">
+          <div class="sbar"><span>9:41</span><span style="display:flex;gap:6px;align-items:center;"><svg width="16" height="10" viewBox="0 0 16 10" fill="white"><rect x="0" y="6" width="3" height="4" rx="1"/><rect x="4" y="4" width="3" height="6" rx="1"/><rect x="8" y="2" width="3" height="8" rx="1"/><rect x="12" y="0" width="3" height="10" rx="1"/></svg><svg width="24" height="11" viewBox="0 0 24 11" fill="none" stroke="white" stroke-width="1.5"><rect x="0" y="0" width="22" height="11" rx="3"/><rect x="2" y="2" width="15" height="7" rx="1.5" fill="white"/></svg></span></div>
+          <div class="screen-scroll">
+            <div class="px6" style="padding-top: 8px; padding-bottom: 8px;">
+              <div class="hero-title mb24">Historial</div>
+
+              <!-- Large search -->
+              <div class="search-hero" style="padding:20px;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:28px;height:28px;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" placeholder="Buscar en notas, categorías y cuentas..." aria-label="Buscar movimientos" style="font-size:18px;">
+              </div>
+              <div class="search-scope mb24">42 movimientos · Enero 2025</div>
+
+              <div class="sec-header mb16">
+                <h2>Transacciones</h2>
+              </div>
+            </div>
+            <div class="px6">
+              <div class="tx-card">
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 8 12 16"/><polyline points="8 12 12 16 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Pago cliente</div><div class="tx-sub">Zelle — Bank of America</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val in">+ $ 320,00</div><div class="tx-sub">15 ene</div></div>
+                </a>
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon ex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Supermercado</div><div class="tx-sub">Bancamiga — Bs</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val">- $ 85,50</div><div class="tx-sub">14 ene</div></div>
+                </a>
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon ex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Netflix</div><div class="tx-sub">Zelle — Bank of America</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val">- $ 15,99</div><div class="tx-sub">13 ene</div></div>
+                </a>
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon ex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Gasolina</div><div class="tx-sub">Bancamiga — Bs</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val">- $ 25,00</div><div class="tx-sub">12 ene</div></div>
+                </a>
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 8 12 16"/><polyline points="8 12 12 16 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Salario quincenal</div><div class="tx-sub">Zelle — Bank of America</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val in">+ $ 450,00</div><div class="tx-sub">10 ene</div></div>
+                </a>
+              </div>
+            </div>
+            <div style="height:80px;"></div>
+          </div>
+          <a href="#phone-crear" class="fab" aria-label="Crear movimiento">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </a>
+          <div class="tabbar">
+            <a href="#phone-inicio" class="tab">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+              Inicio
+            </a>
+            <button class="tab active" aria-current="page">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              Historial
+            </button>
+            <button class="tab">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+              Ajustes
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phone 3: Detalle -->
+      <div class="phone-wrap">
+        <div class="phone-label">Detalle</div>
+        <div class="phone" id="phone-detalle">
+          <div class="sbar"><span>9:41</span><span style="display:flex;gap:6px;align-items:center;"><svg width="16" height="10" viewBox="0 0 16 10" fill="white"><rect x="0" y="6" width="3" height="4" rx="1"/><rect x="4" y="4" width="3" height="6" rx="1"/><rect x="8" y="2" width="3" height="8" rx="1"/><rect x="12" y="0" width="3" height="10" rx="1"/></svg><svg width="24" height="11" viewBox="0 0 24 11" fill="none" stroke="white" stroke-width="1.5"><rect x="0" y="0" width="22" height="11" rx="3"/><rect x="2" y="2" width="15" height="7" rx="1.5" fill="white"/></svg></span></div>
+          <div class="screen-scroll">
+            <div class="detail-header">
+              <a href="#phone-historial" class="detail-back" aria-label="Regresar"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></a>
+              <div class="detail-title">Detalle</div>
+              <div style="width:40px;"></div>
+            </div>
+            <div class="px6" style="padding-top:24px;">
+              <div class="ticket">
+                <div class="ticket-head">
+                  <div class="ticket-icon ex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg></div>
+                  <div class="ticket-type">Gasto Realizado</div>
+                  <div class="ticket-concept">Supermercado</div>
+                  <div class="ticket-amount">$ 85,50</div>
+                  <div class="ticket-id">ID: TX-001246</div>
+                </div>
+                <div class="ticket-body">
+                  <div class="ticket-row">
+                    <div class="ticket-field">
+                      <div class="ticket-lbl">Fecha</div>
+                      <div class="ticket-val">14 de enero de 2025</div>
+                    </div>
+                    <div class="ticket-field">
+                      <div class="ticket-lbl">Cuenta</div>
+                      <div class="ticket-val">Bancamiga — Bs</div>
+                    </div>
+                  </div>
+                  <div class="ticket-row">
+                    <div class="ticket-field">
+                      <div class="ticket-lbl">Categoría</div>
+                      <div class="ticket-val">Alimentación</div>
+                    </div>
+                    <div class="ticket-field">
+                      <div class="ticket-lbl">Notas</div>
+                      <div class="ticket-val">Compra quincenal</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex;gap:12px;padding:24px;">
+                <button class="crear-submit" style="flex:1;background:rgba(96,165,250,0.1);color:#60a5fa;margin:0;">Editar</button>
+                <button class="crear-submit" style="flex:1;background:rgba(244,63,94,0.08);color:var(--vault-ves);margin:0;">Eliminar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phone 4: Crear prefilled -->
+      <div class="phone-wrap">
+        <div class="phone-label">Crear — Prellenado desde plantilla</div>
+        <div class="phone" id="phone-crear">
+          <div class="sbar"><span>9:41</span><span style="display:flex;gap:6px;align-items:center;"><svg width="16" height="10" viewBox="0 0 16 10" fill="white"><rect x="0" y="6" width="3" height="4" rx="1"/><rect x="4" y="4" width="3" height="6" rx="1"/><rect x="8" y="2" width="3" height="8" rx="1"/><rect x="12" y="0" width="3" height="10" rx="1"/></svg><svg width="24" height="11" viewBox="0 0 24 11" fill="none" stroke="white" stroke-width="1.5"><rect x="0" y="0" width="22" height="11" rx="3"/><rect x="2" y="2" width="15" height="7" rx="1.5" fill="white"/></svg></span></div>
+          <div class="crear-header">
+            <a href="#phone-inicio" class="detail-back" aria-label="Cerrar"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></a>
+            <div class="crear-title">Nuevo Movimiento</div>
+            <div style="width:40px;"></div>
+          </div>
+          <div class="crear-scroll">
+            <div class="amount-display">
+              <div class="amount-lbl">Monto</div>
+              <div class="amount-val">$ 15,99</div>
+            </div>
+            <div class="field">
+              <div class="field-lbl">Concepto</div>
+              <button class="field-btn"><span>Netflix</span><span style="color:var(--ink-muted);">›</span></button>
+            </div>
+            <div class="field">
+              <div class="field-lbl">Cuenta</div>
+              <button class="field-btn"><span>Zelle — Bank of America</span><span style="color:var(--ink-muted);">›</span></button>
+            </div>
+            <div class="field">
+              <div class="field-lbl">Categoría</div>
+              <button class="field-btn"><span>Entretenimiento</span><span style="color:var(--ink-muted);">›</span></button>
+            </div>
+            <div class="field">
+              <div class="field-lbl">Fecha</div>
+              <button class="field-btn"><span>16 de enero de 2025</span><span style="color:var(--ink-muted);">›</span></button>
+            </div>
+            <div class="field">
+              <div class="field-lbl">Notas (opcional)</div>
+              <textarea class="field-notes" placeholder="Ej: Suscripción mensual...">Suscripción mensual enero</textarea>
+            </div>
+            <button class="crear-submit">Registrar Movimiento</button>
+          </div>
+          <div class="numpad">
+            <div class="numpad-grid">
+              <button class="np-key">1</button><button class="np-key">2</button><button class="np-key">3</button>
+              <button class="np-key">4</button><button class="np-key">5</button><button class="np-key">6</button>
+              <button class="np-key">7</button><button class="np-key">8</button><button class="np-key">9</button>
+              <button class="np-key">.</button><button class="np-key">0</button>
+              <button class="np-key del"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H8l-7 8 7 8h13a2 2 0 002-2V6a2 2 0 00-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></svg></button>
+            </div>
+            <button class="np-confirm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phone 5: Empty state (no transactions) -->
+      <div class="phone-wrap">
+        <div class="phone-label">Inicio — Sin movimientos</div>
+        <div class="phone" id="phone-vacio">
+          <div class="sbar"><span>9:41</span><span style="display:flex;gap:6px;align-items:center;"><svg width="16" height="10" viewBox="0 0 16 10" fill="white"><rect x="0" y="6" width="3" height="4" rx="1"/><rect x="4" y="4" width="3" height="6" rx="1"/><rect x="8" y="2" width="3" height="8" rx="1"/><rect x="12" y="0" width="3" height="10" rx="1"/></svg><svg width="24" height="11" viewBox="0 0 24 11" fill="none" stroke="white" stroke-width="1.5"><rect x="0" y="0" width="22" height="11" rx="3"/><rect x="2" y="2" width="15" height="7" rx="1.5" fill="white"/></svg></span></div>
+          <div class="screen-scroll">
+            <div class="px6" style="padding-top:8px;">
+              <div class="mb20">
+                <div class="hero-title">Panel Central</div>
+                <div class="hero-sub">Resumen de liquidez global</div>
+              </div>
+              <div class="search-hero">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" placeholder="Buscar movimientos..." aria-label="Buscar movimientos">
+              </div>
+              <div class="search-scope">Busca en notas, categorías y cuentas</div>
+              <div class="bal-compact">
+                <div class="bal-compact-left">
+                  <div class="bal-compact-dot"></div>
+                  <div>
+                    <div class="bal-compact-label">Saldo Total</div>
+                    <div class="bal-compact-amount">$ 0,00</div>
+                  </div>
+                </div>
+                <div class="bal-compact-right">
+                  <div class="bal-compact-monthly" style="color:var(--ink-muted);">+ $ 0,00</div>
+                </div>
+              </div>
+            </div>
+            <div class="empty-state">
+              <div class="empty-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="var(--ink-muted)" stroke-width="1.5"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><line x1="12" y1="14" x2="16" y2="14"/></svg>
+              </div>
+              <div class="empty-title">Sin movimientos aún</div>
+              <div class="empty-desc">Registra tu primer ingreso o gasto para comenzar a organizar tus finanzas.</div>
+              <a href="#phone-crear" class="empty-action">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Registrar movimiento
+              </a>
+            </div>
+            <div style="height:80px;"></div>
+          </div>
+          <a href="#phone-crear" class="fab" aria-label="Crear movimiento">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </a>
+          <div class="tabbar">
+            <button class="tab active" aria-current="page">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+              Inicio
+            </button>
+            <a href="#phone-historial" class="tab">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              Historial
+            </a>
+            <button class="tab">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+              Ajustes
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</body>
+</html>

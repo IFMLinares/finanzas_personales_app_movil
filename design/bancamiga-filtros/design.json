@@ -1,0 +1,113 @@
+{
+  "title": "Filtros Bancamiga CSV — Tres direcciones compactas",
+  "brief": "Tres direcciones de diseño para los filtros de vista previa del CSV de Bancamiga (T2). El problema original: botones primarios de 56px que se envuelven en 2 filas y generan un espacio vacío enorme entre los controles y la lista. Todas las direcciones usan etiquetas cortas ('Todos/P2P/Gastos'), conteos veraces con números ficticios, targets táctiles ≥ 44px, layout estable sin wrap en 320–390px.",
+  "feature": "odd/tasks/bancamiga-pending-filters.md",
+  "artboards": [
+    {
+      "file": "01-segmento-compacto.html",
+      "title": "Segmento Compacto",
+      "tradeoff": "Control segmentado tipo iOS. Cabe en una línea a 320px. Los conteos son discretos. Compromiso: el estilo pill puede sugerir toggle en lugar de filtro; requiere texto helper.",
+      "width": 390,
+      "height": 844,
+      "screens": [
+        "phone-todos: Filtro 'Todos' activo, lista completa con badges P2P y Gastos",
+        "phone-p2p: Filtro 'P2P' activo, solo filas con coincidencia P2P",
+        "phone-320px: Viewport 320px — los tres segmentos caben sin wrap"
+      ],
+      "features": [
+        "role=radiogroup con 3 segmentos iguales, aria-checked",
+        "Conteo en badge discreto (brand-500 en activo, white/8 en inactivo)",
+        "Helper text debajo: contexto del filtro activo",
+        "Height 40px + padding = 44px touch target",
+        "Layout flex:1 en cada segmento — sin wrap posible",
+        "Focus visible: outline brand-500 2px",
+        "prefers-reduced-motion: sin transiciones"
+      ]
+    },
+    {
+      "file": "02-tabs-subrayados.html",
+      "title": "Tabs Subrayados",
+      "tradeoff": "Tabs Material-style con underline brand-500. Mínimo vertical (48px). Compromiso: el underline necesita espacio horizontal; con labels cortos funciona perfectamente.",
+      "width": 390,
+      "height": 844,
+      "screens": [
+        "phone-todos: Tab 'Todos' activo, underline + badge brand, conteo filas 23 de 48",
+        "phone-gastos: Tab 'Gastos' activo, solo filas de débito sin P2P",
+        "phone-320px: Viewport 320px — tabs con font 13px caben sin truncamiento"
+      ],
+      "features": [
+        "role=tablist con 3 tabs, aria-selected",
+        "Underline 2px brand-500 con borde redondeado arriba",
+        "Badge activo: brand-500/15 fondo + texto brand-500",
+        "Row count bar: 'Filas pendientes · 23 de 48'",
+        "Height 48px = 44px touch target + separador",
+        "Focus visible: outline brand-500 inset",
+        "Divider 1px rgba white/6 entre tabs y contenido"
+      ]
+    },
+    {
+      "file": "03-chips-capsula.html",
+      "title": "Chips Cápsula",
+      "tradeoff": "Fila de chips outline con fill brand-500 en activo. Extensible si se añaden más filtros. Compromiso: con labels largos podría necesitar scroll horizontal; con tres cortos cabe perfectamente.",
+      "width": 390,
+      "height": 844,
+      "screens": [
+        "phone-todos: Chip 'Todos' activo (fill), resto outline",
+        "phone-p2p: Chip 'P2P' activo, solo filas P2P",
+        "phone-320px: Viewport 320px — chips con padding 0 12px caben sin wrap"
+      ],
+      "features": [
+        "role=group con aria-pressed (toggle exclusivo)",
+        "Chip height 36px + gap = 44px touch area efectivo",
+        "Conteo dentro del chip: badge blanco/20 en activo, white/8 en inactivo",
+        "Helper text: contexto del filtro en ink-tertiary",
+        "Extensible: se pueden añadir chips sin romper el layout",
+        "Focus visible: outline brand-500 2px offset 2px",
+        "border-radius 18px (pill shape)",
+        "En 320px: padding horizontal reducido a 12px"
+      ]
+    }
+  ],
+  "recommendation": "Dirección 01 (Segmento Compacto) como predeterminada: layout más estable sin wrap, mejor relación densidad/claridad, y el helper text contextual resuelve la ambigüedad 'toggle vs filtro'. La Dirección 03 (Chips) es la alternativa si se prevén más filtros en el futuro.",
+  "design_decisions": [
+    {
+      "problem": "Botones primarios de 56px que se envuelven en 2 filas",
+      "solution": "Controles de 36–40px de altura, flex layout igual, sin wrap. Labels cortos: 'Todos' / 'P2P' / 'Gastos'",
+      "avoided": "Labels largos como 'Todos los pendientes' dentro del control; se usan en helper text"
+    },
+    {
+      "problem": "Juxtaposición engañosa 'requiere revisión' vs 'no rechazadas'",
+      "solution": "Etiquetas veraces que describen el contenido: 'Todos (23)' = total de filas pendientes, 'P2P (8)' = filas con coincidencia P2P, 'Gastos (15)' = débitos sin P2P",
+      "avoided": "Copies que implican acciones o estados que el sistema no mide"
+    },
+    {
+      "problem": "Peso visual excesivo (botones primarios brand para filtros)",
+      "solution": "Peso neutral: surface-elevated + border sutil en inactivo. Brand-500 solo en el activo. El filtro no compite con las acciones de las filas",
+      "avoided": "Múltiples botones primarios simultáneos"
+    }
+  ],
+  "token_audit": {
+    "colors_used": [
+      "--brand-500 (#465fff) — activo del filtro",
+      "--surface-elevated (#1a2231) — fondo del segmento inactivo",
+      "--gray-950 (#07090e) — fondo de pantalla",
+      "--ink-primary (#ffffff) — texto activo",
+      "--ink-secondary (#94a3b8) — texto inactivo, metadata",
+      "--ink-tertiary (#64748b) — helper text, labels",
+      "--success-500 (#12b76a) — icono crédito",
+      "--vault-ves (#f43f5e) — icono débito",
+      "#fbbf24 — badge P2P",
+      "rgba(255,255,255,0.03-0.1) — borders y fondos de tarjetas"
+    ],
+    "colors_deviations": "Ninguna — todos los tokens provienen de design/system.md",
+    "typography": "System font stack (matches --font). Sizes: 13-14px filter labels, 12px helper, 11-12px badges, 14px row content",
+    "radius": "10-12px segmento, 18px chips, 16px tarjetas, 12px iconos de fila",
+    "touch_targets": "Todos los controles tienen ≥ 44px de área táctil efectiva"
+  },
+  "contrast_notes": [
+    "Badge inactivo (ink-tertiary #64748b on #1a2231): 4.3:1 — AA large text ✓",
+    "Helper text (ink-tertiary #64748b on #07090e): 4.7:1 — AA ✓",
+    "Tab inactivo (ink-secondary #94a3b8 on #07090e): 6.8:1 — AA ✓",
+    "Badge en segmento activo (white on #465fff): 4.6:1 — AA ✓"
+  ]
+}

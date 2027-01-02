@@ -1,0 +1,1517 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>01 — Actividad Primero</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --brand-50: #eef2ff; --brand-100: #e0e7ff; --brand-500: #465fff; --brand-600: #3641f5;
+      --success-500: #12b76a; --success-50: #ecfdf3;
+      --error-500: #f04438; --error-50: #fef3f2;
+      --warning-500: #f79009;
+      --gray-50: #f9fafb; --gray-100: #f2f4f7; --gray-200: #e4e7ec; --gray-300: #d0d5dd;
+      --gray-400: #98a2b3; --gray-500: #667085; --gray-800: #1d2939; --gray-900: #101828; --gray-950: #07090e;
+      --ink-primary: #ffffff; --ink-secondary: #94a3b8; --ink-tertiary: #64748b; --ink-muted: #98a2b3;
+      --surface-base: #101828; --surface-elevated: #1a2231; --surface-overlay: #262f41;
+      --vault-usd: #465fff; --vault-usdt: #14b8a6; --vault-ves: #f43f5e;
+      --r2: 16px; --r3: 24px; --r4: 40px;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    body { font-family: var(--font); background: #0c0f18; color: var(--ink-primary); min-height: 100vh; -webkit-font-smoothing: antialiased; }
+    .canvas { padding: 48px 32px 64px; max-width: 2400px; margin: 0 auto; }
+    .canvas-header { margin-bottom: 48px; max-width: 800px; }
+    .canvas-header .direction-num { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 2px; color: var(--brand-500); margin-bottom: 8px; }
+    .canvas-header h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.5px; margin-bottom: 12px; }
+    .canvas-header .tradeoff { font-size: 14px; color: var(--ink-secondary); line-height: 1.6; }
+    .canvas-header .tradeoff strong { color: var(--ink-primary); }
+    .screens-row { display: flex; gap: 32px; overflow-x: auto; padding-bottom: 24px; scroll-snap-type: x proximity; }
+    .screens-row::-webkit-scrollbar { height: 6px; }
+    .screens-row::-webkit-scrollbar-thumb { background: var(--gray-800); border-radius: 3px; }
+    .phone-wrap { flex-shrink: 0; scroll-snap-align: start; }
+    .phone-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: var(--ink-tertiary); margin-bottom: 12px; padding-left: 4px; }
+    .phone-label .flow-arrow { color: var(--brand-500); margin: 0 6px; }
+    .phone { width: 390px; height: 844px; background: var(--gray-950); border-radius: var(--r4); overflow: hidden; border: 1px solid var(--gray-800); position: relative; display: flex; flex-direction: column; }
+    .sbar { height: 44px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 600; flex-shrink: 0; }
+    .sbar-r { display: flex; gap: 6px; align-items: center; }
+    .sbar-signal { width: 16px; height: 10px; display: flex; gap: 1px; align-items: flex-end; }
+    .sbar-signal span { width: 3px; background: white; border-radius: 1px; }
+    .sbar-signal span:nth-child(1) { height: 4px; } .sbar-signal span:nth-child(2) { height: 6px; } .sbar-signal span:nth-child(3) { height: 8px; } .sbar-signal span:nth-child(4) { height: 10px; }
+    .sbar-batt { width: 24px; height: 11px; border: 1.5px solid white; border-radius: 3px; position: relative; }
+    .sbar-batt::after { content: ''; position: absolute; right: -4px; top: 2.5px; width: 2px; height: 4px; background: white; border-radius: 0 1px 1px 0; }
+    .sbar-batt-fill { width: 70%; height: 100%; background: white; border-radius: 1.5px; }
+    .screen-scroll { flex: 1; overflow-y: auto; }
+    .screen-scroll::-webkit-scrollbar { display: none; }
+    .tabbar { height: 84px; flex-shrink: 0; background: var(--gray-950); border-top: 1px solid rgba(255,255,255,0.06); display: flex; align-items: stretch; padding-bottom: 8px; }
+    .tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; border: none; background: none; color: var(--ink-muted); font-family: var(--font); font-size: 10px; font-weight: 600; letter-spacing: 0.3px; text-decoration: none; }
+    .tab.active { color: var(--brand-500); }
+    .tab svg { width: 24px; height: 24px; }
+    .px6 { padding-left: 24px; padding-right: 24px; }
+    .mb4 { margin-bottom: 4px; } .mb6 { margin-bottom: 6px; } .mb8 { margin-bottom: 8px; }
+    .mb12 { margin-bottom: 12px; } .mb16 { margin-bottom: 16px; } .mb20 { margin-bottom: 20px; }
+    .mb24 { margin-bottom: 24px; } .mb32 { margin-bottom: 32px; } .mb40 { margin-bottom: 40px; }
+    .mt4 { margin-top: 4px; } .mt6 { margin-top: 6px; } .mt8 { margin-top: 8px; }
+    .mt16 { margin-top: 16px; } .mt24 { margin-top: 24px; }
+    .section-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: rgba(255,255,255,0.35); }
+    .hero-title { font-size: 28px; font-weight: 700; letter-spacing: -0.5px; }
+    .hero-sub { font-size: 13px; color: var(--ink-tertiary); }
+    .balance-card {
+      background: rgba(255,255,255,0.10);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: var(--r3);
+      padding: 24px;
+      position: relative;
+      overflow: hidden;
+    }
+    .balance-card::before {
+      content: '';
+      position: absolute;
+      top: -60px; left: -60px;
+      width: 200px; height: 200px;
+      background: radial-gradient(circle, rgba(70,95,255,0.15), transparent 70%);
+      pointer-events: none;
+    }
+    .bal-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+    .bal-label { display: flex; align-items: center; gap: 8px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: rgba(255,255,255,0.7); }
+    .bal-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--vault-usd); }
+    .bal-controls { display: flex; gap: 8px; }
+    .bal-cur { background: rgba(255,255,255,0.05); padding: 6px 12px; border-radius: 12px; font-size: 10px; font-weight: 700; display: flex; align-items: center; gap: 6px; border: 1px solid rgba(255,255,255,0.05); }
+    .bal-eye { width: 36px; height: 36px; background: rgba(255,255,255,0.05); border-radius: 12px; display: flex; align-items: center; justify-content: center; border: 1px solid rgba(255,255,255,0.05); }
+    .bal-amount { font-size: 36px; font-weight: 700; letter-spacing: -1.5px; margin-bottom: 20px; }
+    .bal-footer { display: flex; justify-content: space-between; align-items: center; }
+    .bcv-pill { background: rgba(255,255,255,0.08); padding: 8px 14px; border-radius: 12px; font-size: 10px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+    .bcv-pill svg { width: 14px; height: 14px; }
+    .monthly-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: rgba(255,255,255,0.5); text-align: right; }
+    .monthly-amount { font-size: 18px; font-weight: 700; color: var(--success-500); text-align: right; }
+    .qa-scroll { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; }
+    .qa-scroll::-webkit-scrollbar { display: none; }
+    .qa-chip {
+      display: flex; align-items: center; gap: 12px;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.05);
+      border-radius: var(--r2);
+      padding: 12px 16px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .qa-icon { width: 32px; height: 32px; border-radius: 8px; background: rgba(70,95,255,0.10); display: flex; align-items: center; justify-content: center; }
+    .qa-icon svg { width: 16px; height: 16px; }
+    .qa-name { font-size: 12px; font-weight: 700; }
+    .qa-amt { font-size: 10px; font-weight: 700; color: rgba(255,255,255,0.5); }
+    .sec-header { display: flex; justify-content: space-between; align-items: flex-end; }
+    .sec-header h2 { font-size: 20px; font-weight: 700; }
+    .sec-link { font-size: 14px; font-weight: 700; color: var(--brand-500); background: rgba(70,95,255,0.10); padding: 8px 16px; border-radius: 12px; border: 1px solid rgba(70,95,255,0.15); cursor: pointer; white-space: nowrap; text-decoration: none; display: inline-block; }
+    .acc-scroll { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 4px; }
+    .acc-scroll::-webkit-scrollbar { display: none; }
+    .acc-card {
+      width: 256px; flex-shrink: 0;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: var(--r3);
+      padding: 20px;
+      text-decoration: none;
+      color: inherit;
+    }
+    .acc-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    .acc-icon { width: 48px; height: 48px; border-radius: 16px; background: rgba(255,255,255,0.05); display: flex; align-items: center; justify-content: center; font-size: 24px; border: 1px solid rgba(255,255,255,0.05); }
+    .acc-badge { background: rgba(16,185,129,0.10); font-size: 8px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--success-500); padding: 4px 8px; border-radius: 8px; border: 1px solid rgba(16,185,129,0.20); }
+    .acc-name { font-size: 14px; color: var(--ink-tertiary); margin-bottom: 4px; }
+    .acc-bal { font-size: 20px; font-weight: 700; }
+    .acc-link { font-size: 10px; color: var(--ink-tertiary); display: flex; align-items: center; gap: 4px; margin-top: 16px; }
+    .tx-card {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: var(--r3);
+      padding: 16px;
+    }
+    .tx-row {
+      display: flex; align-items: center;
+      padding: 14px 0;
+      text-decoration: none;
+      color: inherit;
+    }
+    .tx-row + .tx-row { border-top: 1px solid rgba(255,255,255,0.05); }
+    .tx-icon { width: 48px; height: 48px; border-radius: 16px; background: rgba(255,255,255,0.05); display: flex; align-items: center; justify-content: center; margin-right: 16px; flex-shrink: 0; border: 1px solid rgba(255,255,255,0.05); }
+    .tx-icon svg { width: 22px; height: 22px; }
+    .tx-icon.in { background: rgba(16,185,129,0.12); }
+    .tx-icon.in svg { color: var(--success-500); }
+    .tx-icon.ex { background: rgba(244,63,94,0.12); }
+    .tx-icon.ex svg { color: var(--vault-ves); }
+    .tx-info { flex: 1; min-width: 0; }
+    .tx-title { font-size: 14px; font-weight: 700; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tx-sub { font-size: 12px; color: var(--ink-tertiary); }
+    .tx-amt { text-align: right; flex-shrink: 0; }
+    .tx-amt-val { font-size: 14px; font-weight: 700; }
+    .tx-amt-val.in { color: var(--success-500); }
+    .tx-amt-date { font-size: 12px; color: var(--ink-tertiary); margin-top: 2px; }
+    .fab {
+      position: absolute; bottom: 100px; right: 24px;
+      width: 64px; height: 64px; border-radius: 50%;
+      background: var(--vault-usdt);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 12px 16px rgba(0,0,0,0.4);
+      cursor: pointer;
+      z-index: 10;
+      border: none;
+      text-decoration: none;
+    }
+    .fab svg { width: 28px; height: 28px; color: #000; }
+    .search-bar {
+      display: flex; align-items: center; gap: 12px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: var(--r2);
+      padding: 12px 16px;
+    }
+    .search-bar svg { width: 18px; height: 18px; color: var(--ink-muted); flex-shrink: 0; }
+    .search-bar input { flex: 1; background: none; border: none; outline: none; font-family: var(--font); font-size: 14px; font-weight: 500; color: var(--ink-primary); }
+    .search-bar input::placeholder { color: var(--gray-400); }
+    .search-clear { cursor: pointer; background: none; border: none; padding: 0; }
+    .search-clear svg { width: 18px; height: 18px; color: var(--ink-muted); }
+    .date-filter-btn {
+      display: flex; align-items: center; gap: 12px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: var(--r2);
+      padding: 12px 16px;
+      margin-top: 12px;
+    }
+    .df-icon { width: 40px; height: 40px; border-radius: 12px; background: rgba(70,95,255,0.10); display: flex; align-items: center; justify-content: center; }
+    .df-icon svg { width: 20px; height: 20px; color: var(--brand-500); }
+    .df-label { font-size: 12px; color: var(--gray-500); }
+    .df-value { font-size: 14px; font-weight: 600; }
+    .type-chips { display: flex; gap: 8px; }
+    .type-chip {
+      flex: 1; padding: 12px; text-align: center;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: var(--r2);
+      font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
+      color: var(--gray-400);
+      cursor: pointer;
+      border: none;
+    }
+    .type-chip.active { background: var(--brand-500); border-color: var(--brand-500); color: white; box-shadow: 0 4px 12px rgba(70,95,255,0.3); }
+    .filters-row { display: flex; align-items: center; gap: 8px; }
+    .filtros-btn {
+      display: flex; align-items: center; gap: 6px;
+      background: rgba(70,95,255,0.08);
+      border: 1px solid rgba(70,95,255,0.15);
+      border-radius: 12px;
+      padding: 8px 14px;
+      font-size: 12px; font-weight: 600;
+      color: var(--brand-500);
+      cursor: pointer;
+      border: none;
+    }
+    .filtros-btn svg { width: 14px; height: 14px; }
+    .active-filter {
+      display: flex; align-items: center; gap: 4px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.10);
+      border-radius: 12px;
+      padding: 6px 10px;
+      font-size: 11px; font-weight: 600;
+      color: var(--ink-secondary);
+    }
+    .active-filter .x { color: var(--ink-muted); cursor: pointer; margin-left: 2px; background: none; border: none; padding: 0; }
+    .results-count { font-size: 12px; color: var(--ink-tertiary); margin-left: auto; }
+    .pager { display: flex; justify-content: space-between; align-items: center; }
+    .pager-ctrl { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: var(--r2); padding: 4px 8px; display: flex; align-items: center; gap: 4px; }
+    .pager-btn { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; cursor: pointer; border: none; background: none; color: var(--ink-primary); }
+    .pager-btn svg { width: 20px; height: 20px; }
+    .pager-btn.disabled { opacity: 0.2; pointer-events: none; }
+    .pager-info { font-size: 14px; font-weight: 700; padding: 0 12px; }
+    .pager-sizes { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: var(--r2); padding: 6px 12px; display: flex; gap: 8px; }
+    .pager-size { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; cursor: pointer; color: var(--gray-400); border: none; background: none; }
+    .pager-size.active { background: rgba(70,95,255,0.20); color: var(--brand-500); }
+    .detail-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; }
+    .detail-back, .detail-share {
+      width: 40px; height: 40px; border-radius: 50%;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.08);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      text-decoration: none;
+      color: inherit;
+    }
+    .detail-back svg, .detail-share svg { width: 22px; height: 22px; color: var(--ink-primary); }
+    .detail-title { font-size: 20px; font-weight: 700; }
+    .ticket {
+      background: white;
+      border-radius: var(--r3);
+      overflow: hidden;
+      margin: 16px 24px 0;
+    }
+    .ticket-head {
+      padding: 32px; text-align: center;
+      border-bottom: 1px dashed #e4e7ec;
+    }
+    .ticket-icon { width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; }
+    .ticket-icon svg { width: 32px; height: 32px; }
+    .ticket-icon.in { background: rgba(16,185,129,0.12); }
+    .ticket-icon.in svg { color: var(--success-500); }
+    .ticket-type { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 12px; color: var(--success-500); }
+    .ticket-concept { font-size: 22px; font-weight: 700; color: var(--gray-900); margin-bottom: 8px; }
+    .ticket-amount { font-size: 40px; font-weight: 700; color: var(--gray-900); font-variant-numeric: tabular-nums; }
+    .ticket-id { font-size: 12px; color: var(--gray-500); font-style: italic; margin-top: 8px; }
+    .ticket-body { padding: 24px 32px 32px; }
+    .ticket-row { display: flex; margin-bottom: 20px; }
+    .ticket-field { flex: 1; }
+    .ticket-field:last-child { text-align: right; }
+    .ticket-lbl { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--gray-500); margin-bottom: 4px; }
+    .ticket-val { font-size: 14px; font-weight: 600; color: #1d2939; }
+    .ticket-perf { display: flex; justify-content: center; gap: 8px; padding: 12px 0; }
+    .ticket-perf-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--gray-950); }
+    .ticket-brand { text-align: center; font-size: 8px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: var(--gray-300); font-style: italic; padding-bottom: 8px; }
+    .detail-actions { display: flex; gap: 12px; padding: 24px; }
+    .detail-act {
+      flex: 1; padding: 16px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: var(--r2);
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      font-size: 14px; font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      color: inherit;
+    }
+    .detail-act svg { width: 20px; height: 20px; }
+    .detail-act.edit { color: #60a5fa; }
+    .detail-act.del { background: rgba(244,63,94,0.08); border-color: rgba(244,63,94,0.15); color: var(--vault-ves); }
+    /* === Crear — Redesigned === */
+    .crear-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 24px 10px; flex-shrink: 0; }
+    .crear-close { width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; cursor: pointer; text-decoration: none; color: inherit; flex-shrink: 0; }
+    .crear-close svg { width: 20px; height: 20px; }
+    .crear-seg { display: flex; background: var(--surface-base); border-radius: 14px; padding: 3px; gap: 2px; }
+    .crear-seg-btn { padding: 7px 14px; border-radius: 11px; font-size: 10px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--gray-500); background: none; border: 1px solid transparent; cursor: pointer; white-space: nowrap; font-family: var(--font); transition: background 0.15s, color 0.15s, border-color 0.15s; }
+    .crear-seg-btn:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 1px; }
+    .crear-seg-btn.active-gasto { background: rgba(244,63,94,0.15); border-color: rgba(244,63,94,0.25); color: var(--vault-ves); }
+    .crear-seg-btn.active-ingreso { background: rgba(18,183,106,0.15); border-color: rgba(18,183,106,0.25); color: var(--success-500); }
+    .crear-seg-btn.active-transf { background: rgba(70,95,255,0.15); border-color: rgba(70,95,255,0.25); color: var(--brand-500); }
+    .crear-header-spacer { width: 40px; flex-shrink: 0; }
+    .crear-amount { text-align: center; padding: 8px 24px 12px; flex-shrink: 0; }
+    .crear-amount-lbl { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: var(--ink-tertiary); margin-bottom: 2px; }
+    .crear-amount-val { font-size: 42px; font-weight: 700; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; transition: color 0.15s; }
+    .crear-amount-val.c-gasto { color: var(--vault-ves); }
+    .crear-amount-val.c-ingreso { color: var(--success-500); }
+    .crear-amount-val.c-transf { color: var(--brand-500); }
+    .crear-fields { padding: 0 24px; display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+    .crear-card { height: 48px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: var(--r2); padding: 0 14px; display: flex; align-items: center; gap: 10px; cursor: pointer; width: 100%; color: var(--ink-primary); font-family: var(--font); text-decoration: none; flex-shrink: 0; }
+    .crear-card:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 1px; }
+    .crear-card-icon { width: 28px; height: 28px; border-radius: 8px; background: rgba(255,255,255,0.05); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .crear-card-icon svg { width: 15px; height: 15px; color: var(--ink-tertiary); }
+    .crear-card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0; }
+    .crear-card-label { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--ink-tertiary); line-height: 1.2; }
+    .crear-card-value { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+    .crear-card-value.placeholder { color: var(--gray-400); }
+    .crear-card-chevron { color: var(--ink-muted); flex-shrink: 0; font-size: 16px; font-weight: 400; }
+    .crear-input-wrap { height: 44px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: var(--r2); padding: 0 14px; display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    .crear-input-wrap svg { width: 15px; height: 15px; color: var(--ink-tertiary); flex-shrink: 0; }
+    .crear-input { flex: 1; background: none; border: none; outline: none; font-family: var(--font); font-size: 13px; font-weight: 500; color: var(--ink-primary); }
+    .crear-input::placeholder { color: var(--gray-400); }
+    .crear-transfer-row { display: flex; gap: 8px; }
+    .crear-transfer-row .crear-card { flex: 1; height: 52px; }
+    .crear-transfer-arrow { width: 28px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .crear-transfer-arrow svg { width: 16px; height: 16px; color: var(--ink-muted); }
+    .crear-numpad { padding: 6px 24px 6px; flex-shrink: 0; }
+    .crear-numpad-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 6px; }
+    .crear-key { height: 40px; background: var(--surface-base); border: 1px solid var(--gray-800); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 600; cursor: pointer; color: var(--ink-primary); font-family: var(--font); }
+    .crear-key:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 1px; }
+    .crear-key-back { background: rgba(255,255,255,0.03); }
+    .crear-key-back svg { width: 20px; height: 20px; color: var(--ink-secondary); }
+    .crear-confirm { display: flex; align-items: center; justify-content: center; height: 48px; border-radius: var(--r2); font-size: 15px; font-weight: 700; cursor: pointer; border: none; font-family: var(--font); transition: background 0.15s, opacity 0.15s; margin: 0 24px 8px; flex-shrink: 0; }
+    .crear-confirm:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+    .crear-confirm.c-gasto { background: var(--vault-ves); color: white; }
+    .crear-confirm.c-ingreso { background: var(--success-500); color: white; }
+    .crear-confirm.c-transf { background: var(--brand-500); color: white; }
+    .crear-confirm.disabled { opacity: 0.4; pointer-events: none; }
+    /* Legacy aliases for phone-crear-vacio empty state */
+    .amount-display { text-align: center; padding: 8px 24px 12px; flex-shrink: 0; }
+    .amount-lbl { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: var(--ink-tertiary); margin-bottom: 2px; }
+    .amount-val { font-size: 42px; font-weight: 700; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; }
+    /* === Historial compact controls === */
+    .hist-controls { display: flex; align-items: center; gap: 8px; }
+    .hist-filtros-btn { width: 40px; height: 40px; border-radius: 12px; background: rgba(70,95,255,0.08); border: 1px solid rgba(70,95,255,0.15); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; position: relative; }
+    .hist-filtros-btn svg { width: 16px; height: 16px; color: var(--brand-500); }
+    .hist-filtros-btn:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }
+    .hist-filtros-btn.has-active::after { content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--brand-500); }
+    .hist-pager-compact { display: flex; align-items: center; gap: 2px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 2px; flex-shrink: 0; }
+    .hist-pager-btn { width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; border: none; background: none; color: var(--ink-primary); }
+    .hist-pager-btn svg { width: 16px; height: 16px; }
+    .hist-pager-btn.disabled { opacity: 0.2; pointer-events: none; }
+    .hist-pager-btn:focus-visible { outline: 2px solid var(--brand-500); outline-offset: -2px; }
+    .hist-pager-info { font-size: 12px; font-weight: 700; padding: 0 6px; white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 48px; text-align: center; }
+    .hist-page-size { display: flex; align-items: center; gap: 2px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 2px; margin-left: auto; }
+    .hist-page-size-btn { min-width: 28px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; cursor: pointer; color: var(--gray-400); border: none; background: none; font-family: var(--font); padding: 0 6px; }
+    .hist-page-size-btn.active { background: rgba(70,95,255,0.20); color: var(--brand-500); }
+    .hist-page-size-btn:focus-visible { outline: 2px solid var(--brand-500); outline-offset: -2px; }
+    .empty-state {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 60px 24px;
+      text-align: center;
+    }
+    .empty-icon { width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 16px; background: rgba(255,255,255,0.03); }
+    .empty-icon svg { width: 32px; height: 32px; }
+    .empty-title { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+    .empty-desc { font-size: 14px; color: var(--ink-tertiary); margin-bottom: 20px; line-height: 1.5; }
+    .empty-action {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--brand-500);
+      padding: 12px 20px;
+      border-radius: var(--r2);
+      font-size: 14px; font-weight: 700;
+      cursor: pointer;
+      border: none;
+      color: white;
+    }
+    .empty-action svg { width: 18px; height: 18px; }
+    .filtered-chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 16px; }
+    .filtered-chip {
+      background: rgba(70,95,255,0.08);
+      border: 1px solid rgba(70,95,255,0.15);
+      border-radius: 12px;
+      padding: 6px 12px;
+      font-size: 12px; font-weight: 600;
+      color: var(--brand-500);
+    }
+    .clear-link { font-size: 14px; font-weight: 700; color: var(--brand-500); cursor: pointer; background: none; border: none; }
+    .error-state {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 60px 24px;
+      text-align: center;
+    }
+    .error-icon { width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 16px; background: rgba(240,68,56,0.10); }
+    .error-icon svg { width: 32px; height: 32px; color: var(--error-500); }
+    .error-title { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+    .error-desc { font-size: 14px; color: var(--ink-tertiary); margin-bottom: 20px; line-height: 1.5; }
+    .retry-btn {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--brand-500);
+      padding: 12px 20px;
+      border-radius: var(--r2);
+      font-size: 14px; font-weight: 700;
+      cursor: pointer;
+      border: none;
+      color: white;
+    }
+    .retry-btn svg { width: 18px; height: 18px; }
+    .filter-panel-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.60);
+      backdrop-filter: blur(20px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 1000;
+    }
+    .filter-panel-overlay.open { display: flex; }
+    .filter-panel {
+      background: var(--gray-950);
+      border-top-left-radius: var(--r4);
+      border-top-right-radius: var(--r4);
+      width: 390px;
+      max-height: 80%;
+      padding: 24px;
+      border: 1px solid var(--gray-800);
+    }
+    .filter-panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+    .filter-panel-title { font-size: 20px; font-weight: 700; }
+    .filter-panel-close { width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; cursor: pointer; background: none; border: none; }
+    .filter-panel-close svg { width: 18px; height: 18px; color: var(--ink-primary); }
+    .filter-section { margin-bottom: 24px; }
+    .filter-section-label { font-size: 12px; font-weight: 600; color: var(--ink-secondary); margin-bottom: 12px; }
+    .filter-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+    .filter-chip {
+      padding: 8px 16px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 12px;
+      font-size: 12px; font-weight: 600;
+      color: var(--ink-secondary);
+      cursor: pointer;
+    }
+    .filter-chip.selected { background: var(--brand-500); border-color: var(--brand-500); color: white; }
+    .filter-panel-actions { display: flex; gap: 12px; margin-top: 24px; }
+    .filter-panel-btn {
+      flex: 1; padding: 14px;
+      border-radius: var(--r2);
+      font-size: 14px; font-weight: 700;
+      cursor: pointer;
+      border: none;
+    }
+    .filter-panel-btn.cancel { background: rgba(255,255,255,0.05); color: var(--ink-primary); }
+    .filter-panel-btn.apply { background: var(--brand-500); color: white; }
+    @media (max-width: 420px) {
+      .canvas { padding: 24px 16px 40px; }
+      .screens-row { gap: 20px; }
+    }
+    @media (max-width: 320px) {
+      .phone { width: 320px; height: 720px; }
+      .bal-amount { font-size: 28px; }
+      .ticket-amount { font-size: 32px; }
+      .amount-val { font-size: 36px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
+    :focus-visible {
+      outline: 2px solid var(--brand-500);
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <div class="canvas-header">
+      <div class="direction-num">Dirección 01 de 03</div>
+      <h1>Actividad Primero</h1>
+      <div class="tradeoff">
+        <strong>Enfoque:</strong> La jerarquía existente se mantiene — balance, cuentas y actividad reciente en Inicio.
+        <strong>Historial</strong> y <strong>Crear</strong> (FAB) son las decisiones primarias de navegación.
+        <br><br>
+        <strong>Ventaja:</strong> Escaneo rápido del estado financiero actual; familiar para quien ya usa la app.
+        <br>
+        <strong>Compromiso:</strong> Crear un movimiento requiere un paso extra (FAB → formulario). No es la dirección más rápida para registro frecuente.
+      </div>
+    </div>
+
+    <div class="screens-row">
+      <!-- Phone 1: Inicio -->
+      <div class="phone-wrap">
+        <div class="phone-label">Inicio <span class="flow-arrow">→</span> Historial</div>
+        <div class="phone" id="phone-inicio">
+          <div class="sbar">
+            <span>9:41</span>
+            <div class="sbar-r">
+              <div class="sbar-signal"><span></span><span></span><span></span><span></span></div>
+              <div class="sbar-batt"><div class="sbar-batt-fill"></div></div>
+            </div>
+          </div>
+          <div class="screen-scroll">
+            <div class="px6" style="padding-top: 8px;">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 32px;">
+                <div>
+                  <div class="hero-title">Panel Central</div>
+                  <div class="hero-sub">Resumen de liquidez global</div>
+                </div>
+                <button style="width: 48px; height: 48px; background: var(--surface-elevated); border-radius: var(--r2); display: flex; align-items: center; justify-content: center; border: 1px solid rgba(255,255,255,0.05);" aria-label="Calculadora">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" style="width: 22px; height: 22px;"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="12" y2="14"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="px6 mb32">
+              <div class="balance-card">
+                <div class="bal-top">
+                  <div class="bal-label"><div class="bal-dot"></div> Saldo Total</div>
+                  <div class="bal-controls">
+                    <button class="bal-cur" aria-label="Seleccionar moneda">USD <svg viewBox="0 0 12 12" fill="white" style="width: 10px; height: 10px; opacity: 0.6;"><path d="M3 5l3 3 3-3"/></svg></button>
+                    <button class="bal-eye" aria-label="Ocultar saldo">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" style="width: 16px; height: 16px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="bal-amount">$ 2.847,50</div>
+                <div class="bal-footer">
+                  <div class="bcv-pill">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="#14b8a6" stroke-width="2.5" style="width: 14px; height: 14px;"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+                    BCV: 36,52 VES
+                  </div>
+                  <div>
+                    <div class="monthly-label">Mensual</div>
+                    <div class="monthly-amount">+ $ 450,00</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="px6 mb24">
+              <div class="section-label mb12">Acciones Rápidas</div>
+              <div class="qa-scroll">
+                <button class="qa-chip" data-template="Netflix">
+                  <div class="qa-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#465fff" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></div>
+                  <div><div class="qa-name">Netflix</div><div class="qa-amt">$ 15,99</div></div>
+                </button>
+                <button class="qa-chip" data-template="Almuerzo">
+                  <div class="qa-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#465fff" stroke-width="2"><path d="M18 8h1a4 4 0 010 8h-1"/><path d="M2 8h16v9a4 4 0 01-4 4H6a4 4 0 01-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></svg></div>
+                  <div><div class="qa-name">Almuerzo</div><div class="qa-amt">$ 8,50</div></div>
+                </button>
+                <button class="qa-chip" data-template="Gasolina">
+                  <div class="qa-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#465fff" stroke-width="2"><path d="M3 22V12h4v10"/><path d="M10 22V8h4v14"/><path d="M17 22V2h4v20"/></svg></div>
+                  <div><div class="qa-name">Gasolina</div><div class="qa-amt">$ 25,00</div></div>
+                </button>
+              </div>
+            </div>
+            <div class="px6 mb24">
+              <div class="sec-header mb16">
+                <h2>Cuentas</h2>
+                <a href="#phone-inicio" class="sec-link">Ver todas</a>
+              </div>
+              <div class="acc-scroll">
+                <a href="#phone-inicio" class="acc-card">
+                  <div class="acc-top">
+                    <div class="acc-icon">🇺🇸</div>
+                    <div class="acc-badge">Activa</div>
+                  </div>
+                  <div class="acc-name">Zelle — Bank of America</div>
+                  <div class="acc-bal">$ 1.520,00</div>
+                  <div class="acc-link">Ver detalles <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" style="width: 12px; height: 12px;"><path d="M4 2l4 4-4 4"/></svg></div>
+                </a>
+                <a href="#phone-inicio" class="acc-card">
+                  <div class="acc-top">
+                    <div class="acc-icon">🇻🇪</div>
+                    <div class="acc-badge">Activa</div>
+                  </div>
+                  <div class="acc-name">Bancamiga — Bs</div>
+                  <div class="acc-bal">Bs 48.500,00</div>
+                  <div class="acc-link">Ver detalles <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" style="width: 12px; height: 12px;"><path d="M4 2l4 4-4 4"/></svg></div>
+                </a>
+              </div>
+            </div>
+            <div class="px6 mb24">
+              <div class="sec-header mb16">
+                <div>
+                  <div class="section-label mb4">Historial</div>
+                  <h2>Actividad Reciente</h2>
+                </div>
+                <a href="#phone-historial" class="sec-link">Ver todo</a>
+              </div>
+              <div class="tx-card">
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 8 12 16"/><polyline points="8 12 12 16 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Pago cliente</div><div class="tx-sub">15 de enero</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val in">+ $ 320,00</div></div>
+                </a>
+                <a href="#phone-historial-filtrado" class="tx-row">
+                  <div class="tx-icon ex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Supermercado</div><div class="tx-sub">14 de enero</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val">- $ 85,50</div></div>
+                </a>
+                <a href="#phone-crear" class="tx-row">
+                  <div class="tx-icon ex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Netflix</div><div class="tx-sub">13 de enero</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val">- $ 15,99</div></div>
+                </a>
+              </div>
+            </div>
+          </div>
+          <a href="#phone-crear" class="fab" aria-label="Crear movimiento">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </a>
+          <div class="tabbar">
+            <button class="tab active" aria-current="page">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+              Inicio
+            </button>
+            <a href="#phone-historial" class="tab">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              Historial
+            </a>
+            <button class="tab">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+              Ajustes
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phone 2: Historial -->
+      <div class="phone-wrap">
+        <div class="phone-label">Historial <span class="flow-arrow">→</span> Detalle</div>
+        <div class="phone" id="phone-historial">
+          <div class="sbar">
+            <span>9:41</span>
+            <div class="sbar-r">
+              <div class="sbar-signal"><span></span><span></span><span></span><span></span></div>
+              <div class="sbar-batt"><div class="sbar-batt-fill"></div></div>
+            </div>
+          </div>
+          <div class="screen-scroll">
+            <div class="px6" style="padding-top: 8px; padding-bottom: 8px;">
+              <div class="hero-title mb24">Historial</div>
+              <div class="search-bar mb12">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" placeholder="Buscar por nota o categoría..." aria-label="Buscar movimientos">
+              </div>
+              <button class="date-filter-btn mb12">
+                <div class="df-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
+                <div style="flex: 1; text-align: left;">
+                  <div class="df-label">Rango de fechas</div>
+                  <div class="df-value">1 ene 2025 – 31 ene 2025</div>
+                </div>
+              </button>
+              <div class="hist-controls mb16">
+                <button class="hist-filtros-btn has-active" id="btn-open-filter" aria-label="Abrir filtros" title="Filtros activos">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                </button>
+                <div class="hist-pager-compact">
+                  <button class="hist-pager-btn disabled" aria-label="Página anterior" disabled><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>
+                  <div class="hist-pager-info">1 / 3</div>
+                  <button class="hist-pager-btn" aria-label="Página siguiente"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button>
+                </div>
+                <div class="hist-page-size">
+                  <button class="hist-page-size-btn">10</button>
+                  <button class="hist-page-size-btn active">20</button>
+                  <button class="hist-page-size-btn">50</button>
+                </div>
+              </div>
+            </div>
+            <div class="px6">
+              <div class="tx-card">
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 8 12 16"/><polyline points="8 12 12 16 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Pago cliente</div><div class="tx-sub">Zelle — Bank of America</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val in">+ $ 320,00</div><div class="tx-amt-date">15 de enero</div></div>
+                </a>
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon ex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Supermercado</div><div class="tx-sub">Bancamiga — Bs</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val">- $ 85,50</div><div class="tx-amt-date">14 de enero</div></div>
+                </a>
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon ex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Netflix</div><div class="tx-sub">Zelle — Bank of America</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val">- $ 15,99</div><div class="tx-amt-date">13 de enero</div></div>
+                </a>
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon ex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Gasolina</div><div class="tx-sub">Bancamiga — Bs</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val">- $ 25,00</div><div class="tx-amt-date">12 de enero</div></div>
+                </a>
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 8 12 16"/><polyline points="8 12 12 16 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Salario quincenal</div><div class="tx-sub">Zelle — Bank of America</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val in">+ $ 450,00</div><div class="tx-amt-date">10 de enero</div></div>
+                </a>
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon ex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Farmacia</div><div class="tx-sub">Bancamiga — Bs</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val">- $ 12,50</div><div class="tx-amt-date">8 de enero</div></div>
+                </a>
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon ex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Restaurante</div><div class="tx-sub">Binance — USDT</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val">- $ 45,00</div><div class="tx-amt-date">5 de enero</div></div>
+                </a>
+                <a href="#phone-detalle" class="tx-row">
+                  <div class="tx-icon in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 8 12 16"/><polyline points="8 12 12 16 16 12"/></svg></div>
+                  <div class="tx-info"><div class="tx-title">Venta artículo</div><div class="tx-sub">Binance — USDT</div></div>
+                  <div class="tx-amt"><div class="tx-amt-val in">+ 125,00 USDT</div><div class="tx-amt-date">3 de enero</div></div>
+                </a>
+              </div>
+            </div>
+            <div style="height: 80px;"></div>
+          </div>
+          <a href="#phone-crear" class="fab" aria-label="Crear movimiento">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </a>
+          <div class="tabbar">
+            <a href="#phone-inicio" class="tab">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+              Inicio
+            </a>
+            <button class="tab active" aria-current="page">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              Historial
+            </button>
+            <button class="tab">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+              Ajustes
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phone 3: Detalle -->
+      <div class="phone-wrap">
+        <div class="phone-label">Detalle</div>
+        <div class="phone" id="phone-detalle">
+          <div class="sbar">
+            <span>9:41</span>
+            <div class="sbar-r">
+              <div class="sbar-signal"><span></span><span></span><span></span><span></span></div>
+              <div class="sbar-batt"><div class="sbar-batt-fill"></div></div>
+            </div>
+          </div>
+          <div class="screen-scroll">
+            <div class="detail-header">
+              <a href="#phone-historial" class="detail-back" aria-label="Regresar"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></a>
+              <div class="detail-title">Detalle</div>
+              <button class="detail-share" aria-label="Compartir"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg></button>
+            </div>
+            <div class="px6" style="padding-top: 24px;">
+              <div class="ticket">
+                <div class="ticket-head">
+                  <div class="ticket-icon in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 8 12 16"/><polyline points="8 12 12 16 16 12"/></svg></div>
+                  <div class="ticket-type">Ingreso Recibido</div>
+                  <div class="ticket-concept">Pago cliente</div>
+                  <div class="ticket-amount">$ 320,00</div>
+                  <div class="ticket-id">ID: TX-001247</div>
+                </div>
+                <div class="ticket-body">
+                  <div class="ticket-row">
+                    <div class="ticket-field">
+                      <div class="ticket-lbl">Fecha</div>
+                      <div class="ticket-val">15 de enero de 2025</div>
+                    </div>
+                    <div class="ticket-field">
+                      <div class="ticket-lbl">Cuenta</div>
+                      <div class="ticket-val">Zelle — Bank of America</div>
+                    </div>
+                  </div>
+                  <div class="ticket-row">
+                    <div class="ticket-field">
+                      <div class="ticket-lbl">Categoría</div>
+                      <div class="ticket-val">Servicios profesionales</div>
+                    </div>
+                    <div class="ticket-field">
+                      <div class="ticket-lbl">Notas</div>
+                      <div class="ticket-val">Pago por diseño de landing page.</div>
+                    </div>
+                  </div>
+                  <div class="ticket-perf">
+                    <div class="ticket-perf-dot"></div><div class="ticket-perf-dot"></div><div class="ticket-perf-dot"></div><div class="ticket-perf-dot"></div><div class="ticket-perf-dot"></div><div class="ticket-perf-dot"></div><div class="ticket-perf-dot"></div>
+                  </div>
+                  <div class="ticket-brand">Finanzas App • Comprobante Digital</div>
+                </div>
+              </div>
+              <div class="detail-actions">
+                <button class="detail-act edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Editar</button>
+                <button class="detail-act del"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg> Eliminar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phone 4: Crear (prellenado) -->
+      <div class="phone-wrap">
+        <div class="phone-label">Crear — Prellenado</div>
+        <div class="phone" id="phone-crear">
+          <div class="sbar">
+            <span>9:41</span>
+            <div class="sbar-r">
+              <div class="sbar-signal"><span></span><span></span><span></span><span></span></div>
+              <div class="sbar-batt"><div class="sbar-batt-fill"></div></div>
+            </div>
+          </div>
+          <div class="crear-header">
+            <a href="#phone-inicio" class="crear-close" aria-label="Cerrar"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></a>
+            <div class="crear-seg" role="tablist" aria-label="Tipo de movimiento">
+              <button class="crear-seg-btn active-gasto" role="tab" aria-selected="true" data-mode="gasto">Gasto</button>
+              <button class="crear-seg-btn" role="tab" aria-selected="false" data-mode="ingreso">Ingreso</button>
+              <button class="crear-seg-btn" role="tab" aria-selected="false" data-mode="transf">Transf</button>
+            </div>
+            <div class="crear-header-spacer"></div>
+          </div>
+          <div class="crear-amount">
+            <div class="crear-amount-lbl">Monto</div>
+            <div class="crear-amount-val c-gasto">- $ 15,99</div>
+          </div>
+          <div class="crear-fields" data-mode="gasto">
+            <button class="crear-card" aria-label="Fecha: 16 ene 2025">
+              <div class="crear-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
+              <div class="crear-card-body"><span class="crear-card-label">Fecha</span><span class="crear-card-value">16 ene 2025</span></div>
+              <span class="crear-card-chevron">›</span>
+            </button>
+            <button class="crear-card" aria-label="Cuenta: Zelle — Bank of America">
+              <div class="crear-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></div>
+              <div class="crear-card-body"><span class="crear-card-label">Cuenta</span><span class="crear-card-value">Zelle — Bank of America</span></div>
+              <span class="crear-card-chevron">›</span>
+            </button>
+            <button class="crear-card" aria-label="Categoría: Entretenimiento">
+              <div class="crear-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg></div>
+              <div class="crear-card-body"><span class="crear-card-label">Categoría</span><span class="crear-card-value">Entretenimiento</span></div>
+              <span class="crear-card-chevron">›</span>
+            </button>
+            <div class="crear-input-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              <input class="crear-input" type="text" value="Netflix" placeholder="Concepto" aria-label="Concepto">
+            </div>
+            <div class="crear-input-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/><line x1="5" y1="6" x2="19" y2="6"/><line x1="5" y1="18" x2="13" y2="18"/></svg>
+              <input class="crear-input" type="text" value="Suscripción mensual enero" placeholder="Notas (opcional)" aria-label="Notas">
+            </div>
+          </div>
+          <div class="crear-numpad">
+            <div class="crear-numpad-grid">
+              <button class="crear-key" aria-label="1">1</button><button class="crear-key" aria-label="2">2</button><button class="crear-key" aria-label="3">3</button>
+              <button class="crear-key" aria-label="4">4</button><button class="crear-key" aria-label="5">5</button><button class="crear-key" aria-label="6">6</button>
+              <button class="crear-key" aria-label="7">7</button><button class="crear-key" aria-label="8">8</button><button class="crear-key" aria-label="9">9</button>
+              <button class="crear-key" aria-label="00">00</button><button class="crear-key" aria-label="0">0</button><button class="crear-key crear-key-back" aria-label="Borrar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H8l-7 8 7 8h13a2 2 0 002-2V6a2 2 0 00-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></svg></button>
+            </div>
+            <button class="crear-confirm c-gasto" aria-label="Confirmar movimiento">Confirmar</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phone 5: Historial Filtrado (sin resultados) -->
+      <div class="phone-wrap">
+        <div class="phone-label">Historial — Sin resultados</div>
+        <div class="phone" id="phone-historial-filtrado">
+          <div class="sbar">
+            <span>9:41</span>
+            <div class="sbar-r">
+              <div class="sbar-signal"><span></span><span></span><span></span><span></span></div>
+              <div class="sbar-batt"><div class="sbar-batt-fill"></div></div>
+            </div>
+          </div>
+          <div class="screen-scroll">
+            <div class="px6" style="padding-top: 8px; padding-bottom: 8px;">
+              <div class="hero-title mb24">Historial</div>
+              <div class="search-bar mb12">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" value="seguro" aria-label="Buscar movimientos">
+                <button class="search-clear" aria-label="Limpiar búsqueda"><svg viewBox="0 0
+24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></button>
+              </div>
+              <div class="filters-row mb12">
+                <button class="filtros-btn" id="btn-open-filter2">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                  Filtros
+                </button>
+                <div class="active-filter">Gastos <button class="x" aria-label="Quitar filtro">×</button></div>
+                <div class="results-count">0 resultados</div>
+              </div>
+              <div class="empty-state">
+                <div class="empty-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="var(--ink-muted)" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                </div>
+                <div class="empty-title">Sin resultados</div>
+                <div class="empty-desc">No hay movimientos que coincidan con "<strong style="color:var(--ink-primary)">seguro</strong>" en Gastos durante enero 2025.</div>
+                <div class="filtered-chips">
+                  <div class="filtered-chip">"seguro" <button class="x" aria-label="Quitar">×</button></div>
+                  <div class="filtered-chip">Gastos <button class="x" aria-label="Quitar">×</button></div>
+                </div>
+                <button class="clear-link">Limpiar filtros</button>
+              </div>
+            </div>
+          </div>
+          <a href="#phone-crear-vacio" class="fab" aria-label="Crear movimiento">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </a>
+          <div class="tabbar">
+            <a href="#phone-inicio" class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>Inicio</a>
+            <button class="tab active" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>Historial</button>
+            <button class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/></svg>Ajustes</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phone 6: Error con reintentar -->
+      <div class="phone-wrap">
+        <div class="phone-label">Historial — No se pudo cargar</div>
+        <div class="phone" id="phone-historial-error">
+          <div class="sbar"><span>9:41</span><div class="sbar-r"><div class="sbar-signal"><span></span><span></span><span></span><span></span></div><div class="sbar-batt"><div class="sbar-batt-fill"></div></div></div></div>
+          <div class="screen-scroll">
+            <div class="px6" style="padding-top:8px;padding-bottom:8px;">
+              <div class="hero-title mb24">Historial</div>
+            </div>
+            <div class="error-state">
+              <div class="error-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              </div>
+              <div class="error-title">No se pudo cargar el historial</div>
+              <div class="error-desc">Verifica tu conexión e intenta nuevamente. Tus movimientos están seguros en el servidor.</div>
+              <button class="retry-btn" id="btn-retry">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>
+                Reintentar
+              </button>
+            </div>
+          </div>
+          <div class="tabbar">
+            <a href="#phone-inicio" class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>Inicio</a>
+            <button class="tab active" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/></svg>Historial</button>
+            <button class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/></svg>Ajustes</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phone 7: Crear vacío -->
+      <div class="phone-wrap">
+        <div class="phone-label">Crear — Estado inicial</div>
+        <div class="phone" id="phone-crear-vacio">
+          <div class="sbar"><span>9:41</span><div class="sbar-r"><div class="sbar-signal"><span></span><span></span><span></span><span></span></div><div class="sbar-batt"><div class="sbar-batt-fill"></div></div></div></div>
+          <div class="crear-header">
+            <a href="#phone-inicio" class="crear-close" aria-label="Cerrar"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></a>
+            <div class="crear-seg" role="tablist" aria-label="Tipo de movimiento">
+              <button class="crear-seg-btn active-gasto" role="tab" aria-selected="true" data-mode="gasto">Gasto</button>
+              <button class="crear-seg-btn" role="tab" aria-selected="false" data-mode="ingreso">Ingreso</button>
+              <button class="crear-seg-btn" role="tab" aria-selected="false" data-mode="transf">Transf</button>
+            </div>
+            <div class="crear-header-spacer"></div>
+          </div>
+          <div class="crear-amount">
+            <div class="crear-amount-lbl">Monto</div>
+            <div class="crear-amount-val c-gasto" style="opacity:0.3">$ 0,00</div>
+          </div>
+          <div class="crear-fields" data-mode="gasto">
+            <button class="crear-card" aria-label="Fecha: Hoy, 16 de enero de 2025">
+              <div class="crear-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
+              <div class="crear-card-body"><span class="crear-card-label">Fecha</span><span class="crear-card-value">Hoy, 16 ene 2025</span></div>
+              <span class="crear-card-chevron">›</span>
+            </button>
+            <button class="crear-card" aria-label="Cuenta: Seleccionar cuenta">
+              <div class="crear-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></div>
+              <div class="crear-card-body"><span class="crear-card-label">Cuenta</span><span class="crear-card-value placeholder">Seleccionar cuenta</span></div>
+              <span class="crear-card-chevron">›</span>
+            </button>
+            <button class="crear-card" aria-label="Categoría: Seleccionar categoría">
+              <div class="crear-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg></div>
+              <div class="crear-card-body"><span class="crear-card-label">Categoría</span><span class="crear-card-value placeholder">Seleccionar categoría</span></div>
+              <span class="crear-card-chevron">›</span>
+            </button>
+            <div class="crear-input-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              <input class="crear-input" type="text" placeholder="Concepto" aria-label="Concepto">
+            </div>
+            <div class="crear-input-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/><line x1="5" y1="6" x2="19" y2="6"/><line x1="5" y1="18" x2="13" y2="18"/></svg>
+              <input class="crear-input" type="text" placeholder="Notas (opcional)" aria-label="Notas">
+            </div>
+          </div>
+          <div class="crear-numpad">
+            <div class="crear-numpad-grid">
+              <button class="crear-key" aria-label="1">1</button><button class="crear-key" aria-label="2">2</button><button class="crear-key" aria-label="3">3</button>
+              <button class="crear-key" aria-label="4">4</button><button class="crear-key" aria-label="5">5</button><button class="crear-key" aria-label="6">6</button>
+              <button class="crear-key" aria-label="7">7</button><button class="crear-key" aria-label="8">8</button><button class="crear-key" aria-label="9">9</button>
+              <button class="crear-key" aria-label="00">00</button><button class="crear-key" aria-label="0">0</button><button class="crear-key crear-key-back" aria-label="Borrar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H8l-7 8 7 8h13a2 2 0 002-2V6a2 2 0 00-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></svg></button>
+            </div>
+            <button class="crear-confirm c-gasto disabled" aria-label="Confirmar movimiento" disabled>Confirmar</button>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /screens-row -->
+
+    <!-- Filter Panel Overlay -->
+    <div class="filter-panel-overlay" id="filter-panel" role="dialog" aria-label="Filtros adicionales" aria-modal="true">
+      <div class="filter-panel">
+        <div class="filter-panel-header">
+          <div class="filter-panel-title">Filtros</div>
+          <button class="filter-panel-close" id="btn-close-filter" aria-label="Cerrar filtros"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        </div>
+        <div class="filter-section">
+          <div class="filter-section-label">Tipo de movimiento</div>
+          <div class="filter-chips">
+            <button class="filter-chip selected" data-type="all">Todos</button>
+            <button class="filter-chip" data-type="EX">Gastos</button>
+            <button class="filter-chip" data-type="IN">Ingresos</button>
+            <button class="filter-chip" data-type="TR">Transferencias</button>
+          </div>
+        </div>
+        <div class="filter-section">
+          <div class="filter-section-label">Cuenta</div>
+          <div class="filter-chips">
+            <button class="filter-chip selected">Todas</button>
+            <button class="filter-chip">Zelle — BofA</button>
+            <button class="filter-chip">Bancamiga</button>
+            <button class="filter-chip">Binance</button>
+          </div>
+        </div>
+        <div class="filter-section">
+          <div class="filter-section-label">Categoría</div>
+          <div class="filter-chips">
+            <button class="filter-chip selected">Todas</button>
+            <button class="filter-chip">Alimentación</button>
+            <button class="filter-chip">Transporte</button>
+            <button class="filter-chip">Entretenimiento</button>
+            <button class="filter-chip">Servicios</button>
+          </div>
+        </div>
+        <div class="filter-panel-actions">
+          <button class="filter-panel-btn cancel" id="btn-cancel-filter">Cancelar</button>
+          <button class="filter-panel-btn apply" id="btn-apply-filter">Aplicar filtros</button>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /canvas -->
+
+  <script>
+  // Pure state functions (testable in Node)
+  function createHistorialState() {
+    return {
+      applied: { type: 'all', search: '', account: 'all', category: 'all' },
+      draft: { type: 'all', search: '', account: 'all', category: 'all' },
+      pageSize: 20,
+      currentPage: 1
+    };
+  }
+
+  function filterTransactions(transactions, filters) {
+    return transactions.filter(function(tx) {
+      // Type filter
+      if (filters.type !== 'all' && tx.type !== filters.type) return false;
+      // Search filter
+      if (filters.search) {
+        var search = filters.search.toLowerCase();
+        var match = tx.concept.toLowerCase().includes(search) ||
+                    tx.account.toLowerCase().includes(search) ||
+                    tx.category.toLowerCase().includes(search);
+        if (!match) return false;
+      }
+      // Account filter
+      if (filters.account !== 'all' && !tx.account.includes(filters.account)) return false;
+      // Category filter
+      if (filters.category !== 'all' && !tx.category.includes(filters.category)) return false;
+      return true;
+    });
+  }
+
+  function paginateResults(results, pageSize, currentPage) {
+    var start = (currentPage - 1) * pageSize;
+    var end = start + pageSize;
+    return {
+      items: results.slice(start, end),
+      total: results.length,
+      totalPages: Math.ceil(results.length / pageSize),
+      currentPage: currentPage
+    };
+  }
+
+  function formatMoney(amount, currency) {
+    // Venezuelan format: 1.234,56
+    var parts = amount.toFixed(2).split('.');
+    var intPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    var decPart = parts[1];
+    return currency + ' ' + intPart + ',' + decPart;
+  }
+
+  // Fictional transaction dataset
+  var transactions = [
+    { id: 1, type: 'IN', concept: 'Pago cliente', account: 'Zelle — Bank of America', category: 'Servicios profesionales', amount: 320.00, date: '15 ene 2025' },
+    { id: 2, type: 'EX', concept: 'Supermercado', account: 'Bancamiga — Bs', category: 'Alimentación', amount: 85.50, date: '14 ene 2025' },
+    { id: 3, type: 'EX', concept: 'Netflix', account: 'Zelle — Bank of America', category: 'Entretenimiento', amount: 15.99, date: '13 ene 2025' },
+    { id: 4, type: 'EX', concept: 'Gasolina', account: 'Bancamiga — Bs', category: 'Transporte', amount: 25.00, date: '12 ene 2025' },
+    { id: 5, type: 'IN', concept: 'Salario quincenal', account: 'Zelle — Bank of America', category: 'Salario', amount: 450.00, date: '10 ene 2025' },
+    { id: 6, type: 'EX', concept: 'Farmacia', account: 'Bancamiga — Bs', category: 'Salud', amount: 12.50, date: '8 ene 2025' },
+    { id: 7, type: 'EX', concept: 'Restaurante', account: 'Binance — USDT', category: 'Alimentación', amount: 45.00, date: '5 ene 2025' },
+    { id: 8, type: 'IN', concept: 'Venta artículo', account: 'Binance — USDT', category: 'Ventas', amount: 125.00, date: '3 ene 2025' },
+    { id: 9, type: 'TR', concept: 'Transferencia propia', account: 'Zelle → Bancamiga', category: 'Transferencias', amount: 200.00, date: '2 ene 2025' },
+    { id: 10, type: 'EX', concept: 'Spotify', account: 'Zelle — Bank of America', category: 'Entretenimiento', amount: 9.99, date: '1 ene 2025' },
+    { id: 11, type: 'EX', concept: 'Uber', account: 'Zelle — Bank of America', category: 'Transporte', amount: 18.50, date: '31 dic 2024' },
+    { id: 12, type: 'IN', concept: 'Reembolso', account: 'Bancamiga — Bs', category: 'Reembolsos', amount: 35.00, date: '30 dic 2024' },
+    { id: 13, type: 'EX', concept: 'Café', account: 'Bancamiga — Bs', category: 'Alimentación', amount: 4.50, date: '29 dic 2024' },
+    { id: 14, type: 'EX', concept: 'Amazon', account: 'Zelle — Bank of America', category: 'Compras', amount: 67.80, date: '28 dic 2024' },
+    { id: 15, type: 'TR', concept: 'Envío a familiar', account: 'Bancamiga → Zelle', category: 'Transferencias', amount: 150.00, date: '27 dic 2024' },
+    { id: 16, type: 'EX', concept: 'Gimnasio', account: 'Zelle — Bank of America', category: 'Salud', amount: 40.00, date: '26 dic 2024' },
+    { id: 17, type: 'IN', concept: 'Freelance', account: 'Binance — USDT', category: 'Servicios profesionales', amount: 280.00, date: '25 dic 2024' },
+    { id: 18, type: 'EX', concept: 'Cine', account: 'Bancamiga — Bs', category: 'Entretenimiento', amount: 22.00, date: '24 dic 2024' },
+    { id: 19, type: 'EX', concept: 'Estacionamiento', account: 'Bancamiga — Bs', category: 'Transporte', amount: 5.00, date: '23 dic 2024' },
+    { id: 20, type: 'EX', concept: 'Almuerzo', account: 'Bancamiga — Bs', category: 'Alimentación', amount: 15.00, date: '22 dic 2024' },
+    { id: 21, type: 'IN', concept: 'Dividendos', account: 'Binance — USDT', category: 'Inversiones', amount: 95.00, date: '21 dic 2024' },
+    { id: 22, type: 'EX', concept: 'Internet', account: 'Zelle — Bank of America', category: 'Servicios', amount: 50.00, date: '20 dic 2024' },
+    { id: 23, type: 'EX', concept: 'Teléfono', account: 'Zelle — Bank of America', category: 'Servicios', amount: 35.00, date: '19 dic 2024' },
+    { id: 24, type: 'TR', concept: 'Ahorro', account: 'Zelle → Bancamiga', category: 'Transferencias', amount: 300.00, date: '18 dic 2024' },
+    { id: 25, type: 'EX', concept: 'Ropa', account: 'Zelle — Bank of America', category: 'Compras', amount: 89.99, date: '17 dic 2024' },
+    { id: 26, type: 'EX', concept: 'Panadería', account: 'Bancamiga — Bs', category: 'Alimentación', amount: 8.50, date: '16 dic 2024' },
+    { id: 27, type: 'IN', concept: 'Venta online', account: 'PayPal', category: 'Ventas', amount: 175.00, date: '15 dic 2024' },
+    { id: 28, type: 'EX', concept: 'Libros', account: 'Zelle — Bank of America', category: 'Educación', amount: 42.00, date: '14 dic 2024' },
+    { id: 29, type: 'EX', concept: 'Parqueo', account: 'Bancamiga — Bs', category: 'Transporte', amount: 3.00, date: '13 dic 2024' },
+    { id: 30, type: 'EX', concept: 'Cena', account: 'Bancamiga — Bs', category: 'Alimentación', amount: 38.00, date: '12 dic 2024' },
+    { id: 31, type: 'IN', concept: 'Bonus', account: 'Zelle — Bank of America', category: 'Salario', amount: 500.00, date: '11 dic 2024' },
+    { id: 32, type: 'EX', concept: 'Médico', account: 'Bancamiga — Bs', category: 'Salud', amount: 120.00, date: '10 dic 2024' },
+    { id: 33, type: 'EX', concept: 'YouTube Premium', account: 'Zelle — Bank of America', category: 'Entretenimiento', amount: 13.99, date: '9 dic 2024' },
+    { id: 34, type: 'TR', concept: 'Pago servicios', account: 'Bancamiga → Zelle', category: 'Transferencias', amount: 250.00, date: '8 dic 2024' },
+    { id: 35, type: 'EX', concept: 'Desayuno', account: 'Bancamiga — Bs', category: 'Alimentación', amount: 6.50, date: '7 dic 2024' }
+  ];
+
+  // Historial state
+  var historialState = createHistorialState();
+
+  // Render transaction row HTML
+  function renderTxRow(tx) {
+    var isIn = tx.type === 'IN';
+    var isEx = tx.type === 'EX';
+    var iconClass = isIn ? 'in' : (isEx ? 'ex' : '');
+    var amountClass = isIn ? 'in' : '';
+    var prefix = isIn ? '+' : (isEx ? '-' : '');
+    var iconSvg = isIn ?
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 8 12 16"/><polyline points="8 12 12 16 16 12"/></svg>' :
+      (isEx ?
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 16 12 8"/><polyline points="8 12 12 8 16 12"/></svg>' :
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>');
+    var amountStr = formatMoney(tx.amount, '$');
+    return '<a href="#phone-detalle" class="tx-row">' +
+      '<div class="tx-icon ' + iconClass + '">' + iconSvg + '</div>' +
+      '<div class="tx-info"><div class="tx-title">' + tx.concept + '</div><div class="tx-sub">' + tx.account + '</div></div>' +
+      '<div class="tx-amt"><div class="tx-amt-val ' + amountClass + '">' + prefix + ' ' + amountStr + '</div><div class="tx-amt-date">' + tx.date + '</div></div>' +
+      '</a>';
+  }
+
+  // Render historial list
+  function renderHistorial() {
+    var phone = document.getElementById('phone-historial');
+    if (!phone) return;
+    var txCard = phone.querySelector('.tx-card');
+    if (!txCard) return;
+
+    var filtered = filterTransactions(transactions, historialState.applied);
+    var paginated = paginateResults(filtered, historialState.pageSize, historialState.currentPage);
+
+    // Render transactions
+    if (paginated.items.length === 0) {
+      txCard.innerHTML = '<div style="padding: 40px 20px; text-align: center; color: var(--ink-tertiary);">No hay movimientos que coincidan</div>';
+    } else {
+      txCard.innerHTML = paginated.items.map(renderTxRow).join('');
+    }
+
+    // Update pager
+    var pagerInfo = phone.querySelector('.hist-pager-info');
+    if (pagerInfo) {
+      pagerInfo.textContent = paginated.currentPage + ' / ' + paginated.totalPages;
+    }
+
+    // Update pager buttons
+    var prevBtn = phone.querySelector('.hist-pager-btn:first-child');
+    var nextBtn = phone.querySelector('.hist-pager-btn:last-child');
+    if (prevBtn) {
+      if (paginated.currentPage <= 1) {
+        prevBtn.classList.add('disabled');
+        prevBtn.disabled = true;
+      } else {
+        prevBtn.classList.remove('disabled');
+        prevBtn.disabled = false;
+      }
+    }
+    if (nextBtn) {
+      if (paginated.currentPage >= paginated.totalPages) {
+        nextBtn.classList.add('disabled');
+        nextBtn.disabled = true;
+      } else {
+        nextBtn.classList.remove('disabled');
+        nextBtn.disabled = false;
+      }
+    }
+
+    // Update page size buttons
+    var sizeBtns = phone.querySelectorAll('.hist-page-size-btn');
+    sizeBtns.forEach(function(btn) {
+      var size = parseInt(btn.textContent);
+      if (size === historialState.pageSize) {
+        btn.classList.add('active');
+      } else {
+        btn.classList.remove('active');
+      }
+    });
+
+    // Update filter button indicator
+    var filtrosBtn = phone.querySelector('.hist-filtros-btn');
+    if (filtrosBtn) {
+      var hasFilters = historialState.applied.type !== 'all' || historialState.applied.search || historialState.applied.account !== 'all' || historialState.applied.category !== 'all';
+      if (hasFilters) {
+        filtrosBtn.classList.add('has-active');
+      } else {
+        filtrosBtn.classList.remove('has-active');
+      }
+    }
+  }
+
+  // Apply filters
+  function applyFilters() {
+    historialState.applied = JSON.parse(JSON.stringify(historialState.draft));
+    historialState.currentPage = 1;
+    renderHistorial();
+  }
+
+  // Cancel filters (restore to applied)
+  function cancelFilters() {
+    historialState.draft = JSON.parse(JSON.stringify(historialState.applied));
+    // Update UI to reflect restored state
+    var overlay = document.getElementById('filter-panel');
+    if (overlay) {
+      // Reset type chips
+      var typeChips = overlay.querySelectorAll('.filter-chips')[0].querySelectorAll('.filter-chip');
+      typeChips.forEach(function(chip) {
+        var type = chip.getAttribute('data-type');
+        if (type === historialState.draft.type) {
+          chip.classList.add('selected');
+        } else {
+          chip.classList.remove('selected');
+        }
+      });
+    }
+  }
+
+  // Crear state
+  function createCrearState(initialCents) {
+    return {
+      mode: 'gasto',
+      amountCents: initialCents || 0
+    };
+  }
+
+  var crearStates = {
+    'phone-crear': createCrearState(1599), // $15.99
+    'phone-crear-vacio': createCrearState(0)
+  };
+
+  // Format amount for display
+  function formatAmountDisplay(amountCents, mode) {
+    var dollars = amountCents / 100;
+    var formatted = formatMoney(dollars, '$');
+    if (mode === 'gasto') {
+      return '- ' + formatted;
+    } else if (mode === 'ingreso') {
+      return '+ ' + formatted;
+    }
+    return formatted;
+  }
+
+  // Handle keypad input
+  function handleKeypad(phoneId, key) {
+    var state = crearStates[phoneId];
+    if (!state) return;
+
+    if (key === 'backspace') {
+      state.amountCents = Math.floor(state.amountCents / 10);
+    } else if (key === '00') {
+      state.amountCents = state.amountCents * 100;
+    } else {
+      // digit
+      var digit = parseInt(key);
+      state.amountCents = state.amountCents * 10 + digit;
+    }
+
+    // Update display
+    var phone = document.getElementById(phoneId);
+    if (phone) {
+      var amountVal = phone.querySelector('.crear-amount-val');
+      if (amountVal) {
+        amountVal.textContent = formatAmountDisplay(state.amountCents, state.mode);
+      }
+      // Enable/disable confirm button
+      var confirmBtn = phone.querySelector('.crear-confirm');
+      if (confirmBtn) {
+        if (state.amountCents > 0) {
+          confirmBtn.classList.remove('disabled');
+          confirmBtn.disabled = false;
+        } else {
+          confirmBtn.classList.add('disabled');
+          confirmBtn.disabled = true;
+        }
+      }
+    }
+  }
+
+  // Navigation via hash anchors (no external scripts, no focus traps)
+  // Filter panel open/close with Apply/Cancel
+  // Historial filtering and pagination
+  // Crear mode switching and keypad
+  (function(){
+    var overlay = document.getElementById('filter-panel');
+    var btns = ['btn-open-filter','btn-open-filter2'];
+    var closeBtn = document.getElementById('btn-close-filter');
+    var cancelBtn = document.getElementById('btn-cancel-filter');
+    var applyBtn = document.getElementById('btn-apply-filter');
+    var retryBtn = document.getElementById('btn-retry');
+
+    function openFilter(){
+      // Sync draft with current UI state
+      var phone = document.getElementById('phone-historial');
+      if (phone) {
+        var typeChips = overlay.querySelectorAll('.filter-chips')[0].querySelectorAll('.filter-chip');
+        typeChips.forEach(function(chip) {
+          if (chip.classList.contains('selected')) {
+            var type = chip.getAttribute('data-type');
+            if (type) historialState.draft.type = type;
+          }
+        });
+      }
+      overlay.classList.add('open');
+      closeBtn.focus();
+    }
+    function closeFilter(){ overlay.classList.remove('open'); }
+
+    btns.forEach(function(id){
+      var b = document.getElementById(id);
+      if(b) b.addEventListener('click', openFilter);
+    });
+    if(closeBtn) closeBtn.addEventListener('click', closeFilter);
+    if(cancelBtn) cancelBtn.addEventListener('click', function(){
+      cancelFilters();
+      closeFilter();
+    });
+    if(applyBtn) applyBtn.addEventListener('click', function(){
+      applyFilters();
+      closeFilter();
+    });
+
+    // Retry demo: scroll to default historial
+    if(retryBtn) retryBtn.addEventListener('click', function(){
+      var target = document.getElementById('phone-historial');
+      if(target) target.scrollIntoView({behavior:'smooth', inline:'center'});
+    });
+
+    // Filter chip toggle (updates draft)
+    document.querySelectorAll('.filter-chips').forEach(function(group, groupIndex){
+      group.addEventListener('click', function(e){
+        var chip = e.target.closest('.filter-chip');
+        if(!chip) return;
+        group.querySelectorAll('.filter-chip').forEach(function(c){ c.classList.remove('selected'); });
+        chip.classList.add('selected');
+
+        // Update draft based on which group
+        if (groupIndex === 0) {
+          // Type filter
+          var type = chip.getAttribute('data-type');
+          if (type) historialState.draft.type = type;
+        } else if (groupIndex === 1) {
+          // Account filter
+          var account = chip.textContent.trim();
+          historialState.draft.account = account === 'Todas' ? 'all' : account;
+        } else if (groupIndex === 2) {
+          // Category filter
+          var category = chip.textContent.trim();
+          historialState.draft.category = category === 'Todas' ? 'all' : category;
+        }
+      });
+    });
+
+    // Escape closes filter panel
+    document.addEventListener('keydown', function(e){
+      if(e.key === 'Escape' && overlay.classList.contains('open')){
+        cancelFilters();
+        closeFilter();
+      }
+    });
+
+    // Search input
+    var searchInputs = document.querySelectorAll('.search-bar input');
+    searchInputs.forEach(function(input) {
+      var phone = input.closest('.phone');
+      if (phone && phone.id === 'phone-historial') {
+        input.addEventListener('input', function(e) {
+          historialState.draft.search = e.target.value;
+          historialState.applied.search = e.target.value;
+          historialState.currentPage = 1;
+          renderHistorial();
+        });
+      }
+    });
+
+    // Page size buttons
+    var phoneHistorial = document.getElementById('phone-historial');
+    if (phoneHistorial) {
+      var sizeBtns = phoneHistorial.querySelectorAll('.hist-page-size-btn');
+      sizeBtns.forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          var size = parseInt(btn.textContent);
+          historialState.pageSize = size;
+          historialState.currentPage = 1;
+          renderHistorial();
+        });
+      });
+
+      // Pager buttons
+      var pagerBtns = phoneHistorial.querySelectorAll('.hist-pager-btn');
+      if (pagerBtns.length >= 2) {
+        pagerBtns[0].addEventListener('click', function() {
+          if (!pagerBtns[0].disabled && historialState.currentPage > 1) {
+            historialState.currentPage--;
+            renderHistorial();
+          }
+        });
+        pagerBtns[1].addEventListener('click', function() {
+          var filtered = filterTransactions(transactions, historialState.applied);
+          var totalPages = Math.ceil(filtered.length / historialState.pageSize);
+          if (!pagerBtns[1].disabled && historialState.currentPage < totalPages) {
+            historialState.currentPage++;
+            renderHistorial();
+          }
+        });
+      }
+    }
+
+    // Initial render
+    renderHistorial();
+
+    // === Crear mode switching ===
+    function setupCrearMode(phoneId) {
+      var phone = document.getElementById(phoneId);
+      if (!phone) return;
+      var segBtns = phone.querySelectorAll('.crear-seg-btn');
+      var amountVal = phone.querySelector('.crear-amount-val');
+      var fields = phone.querySelector('.crear-fields');
+      var confirmBtn = phone.querySelector('.crear-confirm');
+      if (!segBtns.length || !amountVal || !fields || !confirmBtn) return;
+
+      // Store original fields HTML for each mode
+      var gastoFields = fields.innerHTML;
+      var transfFields = '<button class="crear-card" aria-label="Fecha: Hoy, 16 ene 2025">' +
+        '<div class="crear-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>' +
+        '<div class="crear-card-body"><span class="crear-card-label">Fecha</span><span class="crear-card-value">Hoy, 16 ene 2025</span></div>' +
+        '<span class="crear-card-chevron">›</span></button>' +
+        '<div class="crear-transfer-row">' +
+        '<button class="crear-card" aria-label="Desde: Zelle — Bank of America">' +
+        '<div class="crear-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></div>' +
+        '<div class="crear-card-body"><span class="crear-card-label">Desde</span><span class="crear-card-value">Zelle — BofA</span></div>' +
+        '<span class="crear-card-chevron">›</span></button>' +
+        '<div class="crear-transfer-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg></div>' +
+        '<button class="crear-card" aria-label="Hacia: Bancamiga — Bs">' +
+        '<div class="crear-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></div>' +
+        '<div class="crear-card-body"><span class="crear-card-label">Hacia</span><span class="crear-card-value">Bancamiga — Bs</span></div>' +
+        '<span class="crear-card-chevron">›</span></button>' +
+        '</div>';
+
+      var state = crearStates[phoneId];
+
+      segBtns.forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          var mode = btn.getAttribute('data-mode');
+          state.mode = mode;
+
+          // Update segmented buttons
+          segBtns.forEach(function(b) {
+            b.classList.remove('active-gasto', 'active-ingreso', 'active-transf');
+            b.setAttribute('aria-selected', 'false');
+          });
+          btn.classList.add('active-' + mode);
+          btn.setAttribute('aria-selected', 'true');
+
+          // Update amount color and display (preserve amount)
+          amountVal.classList.remove('c-gasto', 'c-ingreso', 'c-transf');
+          amountVal.classList.add('c-' + mode);
+          amountVal.textContent = formatAmountDisplay(state.amountCents, mode);
+
+          // Update fields
+          if (mode === 'transf') {
+            fields.innerHTML = transfFields;
+          } else {
+            fields.innerHTML = gastoFields;
+          }
+          fields.setAttribute('data-mode', mode);
+
+          // Update confirm button
+          confirmBtn.classList.remove('c-gasto', 'c-ingreso', 'c-transf');
+          confirmBtn.classList.add('c-' + mode);
+          if (mode === 'transf') {
+            confirmBtn.textContent = 'Transferir';
+          } else {
+            confirmBtn.textContent = 'Confirmar';
+          }
+        });
+      });
+
+      // Keypad handlers
+      var keys = phone.querySelectorAll('.crear-key');
+      keys.forEach(function(key) {
+        key.addEventListener('click', function() {
+          var value = key.getAttribute('aria-label');
+          if (value === 'Borrar') {
+            handleKeypad(phoneId, 'backspace');
+          } else {
+            handleKeypad(phoneId, value);
+          }
+        });
+      });
+    }
+
+    setupCrearMode('phone-crear');
+    setupCrearMode('phone-crear-vacio');
+  })();
+  </script>
+</body>
+</html>
