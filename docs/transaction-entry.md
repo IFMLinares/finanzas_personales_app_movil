@@ -23,7 +23,7 @@ Each CSV row opens directly on the data step (`DataStep` with `imported`); there
 
 - Type, amount, account and date come from the CSV: visible with a lock icon and disabled. The account name and currency of the session stand in until accounts load.
 - Order: Categoría (required), Descripción del CSV (read-only), Concepto, Notas with its combined counter, Cuenta, Fecha.
-- Footer (`ImportedRowFooter`): "Guardar y continuar", "Omitir", "Salir". The header close and Android hardware back do what "Salir" does, and nothing while a row is saving.
+- Footer (`ImportedRowFooter`): "Omitir" and "Guardar y continuar". The header shows "Fila N de M" over the rows that can be registered. The header close and Android hardware back leave to the preview, and do nothing while a row is saving.
 - Errors are pinned above the scrolling fields. Each row starts scrolled to the top.
 
 The last-used account is neither read nor written. Queue and payload rules are in `docs/bancamiga-csv-preview.md`.

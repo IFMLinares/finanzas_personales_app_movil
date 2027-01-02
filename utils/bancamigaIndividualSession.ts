@@ -165,6 +165,12 @@ export function nextBancamigaIndividualStep(
   return null;
 }
 
+// Position among the rows this queue can register; resolved rows keep counting so the total is stable.
+export function bancamigaIndividualPosition(session: BancamigaIndividualSession, line: number | null) {
+  const queue = session.rows.filter(row => (session.candidates[String(row.line)] ?? []).length === 0);
+  return { position: queue.findIndex(row => row.line === line) + 1, total: queue.length };
+}
+
 export function markBancamigaIndividualRowResolved(
   token: unknown,
   line: number,

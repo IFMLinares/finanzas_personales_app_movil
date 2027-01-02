@@ -27,7 +27,7 @@ function FieldError({ error }: { error: unknown }) {
   return <Typography accessibilityRole="alert" variant="caption" className="text-error-500 mt-1 ml-1" style={ENTRY_TEXT.detail}>{message}</Typography>;
 }
 
-function SelectField({ name, label, optional, value, placeholder, detail, error, locked, onPress }: {
+function SelectField({ name, label, optional, value, placeholder, detail, error, quiet, locked, onPress }: {
   name: string;
   label: string;
   optional?: boolean;
@@ -35,6 +35,8 @@ function SelectField({ name, label, optional, value, placeholder, detail, error,
   placeholder: string;
   detail?: string;
   error?: unknown;
+  /** Marks the field only; the message is already shown elsewhere. */
+  quiet?: boolean;
   locked?: boolean;
   onPress: () => void;
 }) {
@@ -57,17 +59,19 @@ function SelectField({ name, label, optional, value, placeholder, detail, error,
         </View>
         <Ionicons name={locked ? 'lock-closed-outline' : 'chevron-forward'} size={18} color="#94a3b8" />
       </TouchableOpacity>
-      <FieldError error={error} />
+      {!quiet && <FieldError error={error} />}
     </View>
   );
 }
 
-function TextField({ name, label, value, placeholder, error, counter, onChange }: {
+function TextField({ name, label, value, placeholder, error, quiet, counter, onChange }: {
   name: string;
   label: string;
   value: string;
   placeholder: string;
   error?: unknown;
+  /** Marks the field only; the message is already shown elsewhere. */
+  quiet?: boolean;
   counter?: string;
   onChange: (value: string) => void;
 }) {
@@ -84,7 +88,7 @@ function TextField({ name, label, value, placeholder, error, counter, onChange }
         style={{ height: 54, fontSize: 16, fontFamily: 'Outfit_400Regular' }}
       />
       {!!counter && <Typography variant="caption" className="text-ink-secondary mt-1 ml-1" style={ENTRY_TEXT.detail}>{counter}</Typography>}
-      <FieldError error={error} />
+      {!quiet && <FieldError error={error} />}
     </View>
   );
 }
@@ -156,7 +160,7 @@ export interface ImportedRow {
   description: string;
   notesCounter: string;
   error: string;
-  notice: string;
+  progress: string;
   saving: boolean;
   footer: React.ReactNode;
 }
@@ -206,6 +210,7 @@ export function DataStep({
   // A rate error must stay visible even if the rate field is not.
   const hiddenRateError = rate ? '' : errorText(errors.exchange_rate);
   const locked = imported ? true : undefined;
+  const quiet = !!imported?.error;
 
   const accountField = (
     <SelectField name="account" label="Cuenta" value={accountName} placeholder="Seleccionar cuenta" error={errors.account} locked={locked} onPress={onPickAccount} />
@@ -214,11 +219,10 @@ export function DataStep({
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} className="flex-1">
       {imported
-        ? <EntryHeader icon="close" label="Cerrar" onPress={onBack} disabled={imported.saving} title="Nuevo movimiento" />
+        ? <EntryHeader icon="close" label="Cerrar" onPress={onBack} disabled={imported.saving} title="Nuevo movimiento" subtitle={imported.progress} />
         : <EntryHeader icon="arrow-back" label="Volver al monto" onPress={onBack} title="Nuevo movimiento" />}
       <TypeSegmentedControl value={type} onChange={onTypeChange} locked={locked} />
       {!!imported?.error && <Typography accessibilityRole="alert" className="text-error-500 px-5 mt-2" style={ENTRY_TEXT.detail}>{imported.error}</Typography>}
-      {!!imported?.notice && <Typography accessibilityLiveRegion="polite" className="text-ink-secondary px-5 mt-2" style={ENTRY_TEXT.detail}>{imported.notice}</Typography>}
       {/* Keyed so the next imported row starts scrolled to the top. */}
       <ScrollView key={imported?.key} className="flex-1 px-5" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 12, gap: 12 }}>
         <View className="items-center mt-2">
@@ -245,7 +249,7 @@ export function DataStep({
           </>
         ) : (
           <>
-            <SelectField name="category" label="Categoría" optional={!locked} value={categoryName} placeholder="Seleccionar categoría" error={errors.category} onPress={onPickCategory} />
+            <SelectField name="category" label="Categoría" optional={!locked} value={categoryName} placeholder="Seleccionar categoría" error={errors.category} quiet={quiet} onPress={onPickCategory} />
             {!imported && accountField}
             {imported && (
               <View testID="field-csv_description">
@@ -257,8 +261,8 @@ export function DataStep({
                 </View>
               </View>
             )}
-            <TextField name="title" label="Concepto" value={title} placeholder={type === 'IN' ? 'Ej. Quincena, Venta' : 'Ej. Almuerzo, Gasolina'} error={errors.title} onChange={onTitleChange} />
-            <TextField name="notes" label="Notas" value={notes} placeholder="Notas adicionales" error={errors.notes} counter={imported?.notesCounter} onChange={onNotesChange} />
+            <TextField name="title" label="Concepto" value={title} placeholder={type === 'IN' ? 'Ej. Quincena, Venta' : 'Ej. Almuerzo, Gasolina'} error={errors.title} quiet={quiet} onChange={onTitleChange} />
+            <TextField name="notes" label="Notas" value={notes} placeholder="Notas adicionales" error={errors.notes} quiet={quiet} counter={imported?.notesCounter} onChange={onNotesChange} />
             {imported && accountField}
           </>
         )}

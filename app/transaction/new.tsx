@@ -30,6 +30,7 @@ import {
   countBancamigaTitle,
 } from '@/utils/bancamigaConfirmation';
 import {
+  bancamigaIndividualPosition,
   closeBancamigaIndividualSession,
   getBancamigaIndividualSession,
   markBancamigaIndividualRowResolved,
@@ -101,7 +102,6 @@ export default function NewTransactionScreen() {
   const [individualFinished, setIndividualFinished] = useState(() => !!individualSession && individualStart === null);
   const [individualSaving, setIndividualSaving] = useState(false);
   const [individualError, setIndividualError] = useState('');
-  const [individualNotice, setIndividualNotice] = useState('');
   const individualInFlight = useRef(false);
   const individualEpoch = useRef(0);
   const individualMounted = useRef(true);
@@ -229,7 +229,6 @@ export default function NewTransactionScreen() {
     setErrors({});
     setDate(new Date(row.occurred_at));
     setIndividualError('');
-    setIndividualNotice('');
   }, [individualToken, individualLine]);
 
   useEffect(() => {
@@ -537,7 +536,6 @@ export default function NewTransactionScreen() {
     individualAbort.current = controller;
     setIndividualSaving(true);
     setIndividualError('');
-    setIndividualNotice('');
     setErrors({});
     confirmBancamigaStatement(
       individualSession.scope,
@@ -563,7 +561,7 @@ export default function NewTransactionScreen() {
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
       queryClient.invalidateQueries({ queryKey: ['recentTransactions'] });
       queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] });
-      showToast({ message: `Línea ${individualLine}: movimiento registrado`, type: 'success' });
+      showToast({ message: `Fila ${bancamigaIndividualPosition(individualSession, individualLine).position}: movimiento registrado`, type: 'success' });
       advanceIndividual(token, individualLine);
     }).catch(error => {
       if (!individualMounted.current || individualEpoch.current !== epoch) return;
@@ -580,7 +578,7 @@ export default function NewTransactionScreen() {
 
   const handleIndividualSkip = () => {
     if (!individualSession || individualLine === null || individualSaving || individualInFlight.current) return;
-    setIndividualNotice(`Línea ${individualLine}: queda pendiente.`);
+    showToast({ message: `Fila ${bancamigaIndividualPosition(individualSession, individualLine).position} omitida: queda pendiente`, type: 'info' });
     advanceIndividual(individualSession.token, individualLine);
   };
 
@@ -765,7 +763,9 @@ export default function NewTransactionScreen() {
     // The statement currency stands in until the account list loads.
     const symbol = currencyLabel(selectedAccount?.currency_detail?.code || individualSession.currency);
     const accountName = selectedAccount?.name || individualSession.accountName || `Cuenta #${individualSession.scope.accountId}`;
+    const progress = bancamigaIndividualPosition(individualSession, individualLine);
     const locked = () => {};
+    const edited = (field: string) => { clearError(field); setIndividualError(''); };
 
     return (
       <SafeAreaView className="flex-1 bg-gray-950" edges={['top', 'bottom']}>
@@ -786,18 +786,18 @@ export default function NewTransactionScreen() {
             description: csvDescription,
             notesCounter: `${countBancamigaNotes(countedNotes)}/${BANCAMIGA_CONFIRM_MAX_NOTES} caracteres`,
             error: individualError,
-            notice: individualNotice,
+            progress: `Fila ${progress.position} de ${progress.total}`,
             saving: individualSaving,
-            footer: <ImportedRowFooter saving={individualSaving} onSave={handleIndividualSave} onSkip={handleIndividualSkip} onExit={exitIndividual} />,
+            footer: <ImportedRowFooter saving={individualSaving} onSave={handleIndividualSave} onSkip={handleIndividualSkip} />,
           }}
           onTypeChange={locked}
           onBack={exitIndividual}
-          onPickCategory={() => { setShowCategoryModal(true); clearError('category'); }}
+          onPickCategory={() => { setShowCategoryModal(true); edited('category'); }}
           onPickAccount={locked}
           onPickDestination={locked}
           onPickDate={locked}
-          onTitleChange={value => { setTitle(value); clearError('title'); }}
-          onNotesChange={value => { setNotes(value); clearError('notes'); }}
+          onTitleChange={value => { setTitle(value); edited('title'); }}
+          onNotesChange={value => { setNotes(value); edited('notes'); }}
           onSave={handleIndividualSave}
         />
         {modals}

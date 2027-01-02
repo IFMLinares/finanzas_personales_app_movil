@@ -14,11 +14,12 @@ export const ENTRY_TEXT = {
   label: { fontSize: 13, lineHeight: 18 },
 } as const;
 
-export function EntryHeader({ icon, label, onPress, title, disabled }: {
+export function EntryHeader({ icon, label, onPress, title, subtitle, disabled }: {
   icon: 'close' | 'arrow-back';
   label: string;
   onPress: () => void;
   title?: string;
+  subtitle?: string;
   disabled?: boolean;
 }) {
   return (
@@ -33,7 +34,10 @@ export function EntryHeader({ icon, label, onPress, title, disabled }: {
       >
         <Ionicons name={icon} size={22} color="white" />
       </TouchableOpacity>
-      {!!title && <Typography accessibilityRole="header" weight="semibold" className="text-white" style={ENTRY_TEXT.title}>{title}</Typography>}
+      <View className="items-center">
+        {!!title && <Typography accessibilityRole="header" weight="semibold" className="text-white" style={ENTRY_TEXT.title}>{title}</Typography>}
+        {!!subtitle && <Typography className="text-ink-secondary" style={ENTRY_TEXT.label}>{subtitle}</Typography>}
+      </View>
       <View className="w-11" />
     </View>
   );
