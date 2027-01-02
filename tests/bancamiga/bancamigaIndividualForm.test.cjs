@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { harness, text } = require('../vehicles/finance-options-harness.cjs');
+const { harness, elements, text } = require('../vehicles/finance-options-harness.cjs');
 
 const DIGEST = 'a'.repeat(64);
 const accounts = [{ id: 42, name: 'Bancamiga VES', currency_detail: { code: 'VES', symbol: 'Bs' }, balance: '1000.00' }];
@@ -23,18 +23,31 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 
-function setup({ rows, candidates = {}, confirm } = {}) {
+function setup({ rows, candidates = {}, confirm, data = { accounts, categories } } = {}) {
+  const toasts = [];
   const calls = [];
   const navigation = [];
+  const listeners = [];
   const h = harness(({ react }) => ({
+    'react-native': {
+      ...Object.fromEntries(['View', 'ScrollView', 'FlatList', 'Modal', 'TouchableOpacity', 'TextInput', 'ActivityIndicator', 'KeyboardAvoidingView'].map(name => [name, name])),
+      Platform: { OS: 'android' },
+      BackHandler: {
+        addEventListener: (event, listener) => {
+          assert.equal(event, 'hardwareBackPress');
+          listeners.push(listener);
+          return { remove: () => { const index = listeners.indexOf(listener); if (index >= 0) listeners.splice(index, 1); } };
+        },
+      },
+    },
     'expo-router': {
       useLocalSearchParams: () => ({ bancamigaIndividual: token }),
       useRouter: () => ({ back: () => navigation.push('back'), push: () => {} }),
-      useFocusEffect: () => {},
+      useFocusEffect: effect => react.useEffect(() => effect(), [effect]),
     },
     '@tanstack/react-query': {
       useQueryClient: () => ({ invalidateQueries() {} }),
-      useQuery: ({ queryKey }) => ({ data: queryKey[0] === 'accounts' ? accounts : queryKey[0] === 'categories' ? categories : undefined }),
+      useQuery: ({ queryKey }) => ({ data: queryKey[0] === 'accounts' ? data.accounts : queryKey[0] === 'categories' ? data.categories : undefined }),
       useMutation: () => ({ mutate: () => assert.fail('the normal create endpoint must not be used') }),
     },
     '@/services/financeService': {
@@ -53,7 +66,7 @@ function setup({ rows, candidates = {}, confirm } = {}) {
         getTransactionById: async () => null,
       },
     },
-    '@/contexts/ToastContext': { useToast: () => ({ showToast: () => {} }) },
+    '@/contexts/ToastContext': { useToast: () => ({ showToast: toast => toasts.push(toast.message) }) },
     '@/services/bancamigaConfirmationService': {
       BancamigaConfirmationError: class extends Error {},
       confirmBancamigaStatement: (...args) => {
@@ -79,7 +92,7 @@ function setup({ rows, candidates = {}, confirm } = {}) {
     accountName: 'Bancamiga VES',
   });
   const Component = h.load('app/transaction/new.tsx').default;
-  return { h, calls, navigation, sessions, token, Component, sessionsModule: sessions };
+  return { h, calls, toasts, navigation, listeners, sessions, token, Component };
 }
 
 function chooseCategory(h, id = 13) {
@@ -89,11 +102,11 @@ function chooseCategory(h, id = 13) {
 }
 
 function notesInput(h) {
-  return h.find(node => node.type === 'TextInput' && node.props.placeholder === 'Notas adicionales (opcional)');
+  return h.find(node => node.type === 'TextInput' && node.props.accessibilityLabel === 'Notas');
 }
 
 function conceptInput(h) {
-  return h.find(node => node.type === 'TextInput' && node.props.placeholder === 'Concepto (ej. Almuerzo, Gasolina)');
+  return h.find(node => node.type === 'TextInput' && node.props.accessibilityLabel === 'Concepto');
 }
 
 test('the normal form pins CSV facts, sends one new decision with notes and advances in order', async () => {
@@ -148,7 +161,7 @@ test('a matched first row is skipped without a substitute screen and the next ne
 
   assert.doesNotMatch(screen, /Esta fila tiene coincidencias/, 'the matched row never opens a separate screen');
   assert.equal(conceptInput(ctx.h).props.value, '', 'concept starts empty on eligible row');
-  assert.match(screen, /\+\s+BS\s+25,50/);
+  assert.match(screen, /\+\s+Bs\s+25,50/);
   assert.match(screen, /Depósito 4/, 'CSV description appears in banner');
 
   chooseCategory(ctx.h, 12);
@@ -212,7 +225,7 @@ test('leaving the form keeps the session for resume while the route carries no r
   const screen = text(ctx.h.render());
   assert.equal(conceptInput(ctx.h).props.value, '', 'concept starts empty');
   assert.match(screen, /Pago 4/, 'CSV description appears in banner');
-  ctx.h.button('Salir').props.onPress();
+  ctx.h.button('Cerrar').props.onPress();
   assert.deepEqual(ctx.navigation, ['back']);
   assert.ok(ctx.sessions.getBancamigaIndividualSession(ctx.token), 'exit keeps the scoped session until the preview closes it');
 });
@@ -312,4 +325,159 @@ test('the individual mode keeps only the safe exceptional copy, not an extra hea
   assert.equal(ctx.calls.length, 1, 'empty concept is allowed and posts without error');
   assert.doesNotMatch(text(ctx.h.render()), /El concepto no puede quedar vacío/,
     'no error message for empty concept');
+});
+
+const all = ctx => elements(ctx.h.render());
+const field = (ctx, name) => all(ctx).find(node => node.props.testID === `field-${name}`);
+const control = (ctx, prefix) => all(ctx).find(node => node.type === 'TouchableOpacity'
+  && String(node.props.accessibilityLabel).startsWith(`${prefix}:`));
+const amountText = ctx => text(all(ctx).find(node => node.props.testID === 'entry-amount')).replace(/\s+/g, ' ').trim();
+const lockCount = node => elements(node).filter(item => item.type === 'Ionicons' && item.props.name === 'lock-closed-outline').length;
+const formScroll = ctx => all(ctx).find(node => node.type === 'ScrollView');
+const pressBack = ctx => ctx.listeners[ctx.listeners.length - 1]();
+
+test('S9: every CSV row opens on the data step with type, amount, account and date locked', () => {
+  const ctx = setup({ rows: [row(3)] });
+  ctx.h.mount(ctx.Component, {});
+
+  assert.equal(amountText(ctx), '- Bs 1.234,56');
+  assert.doesNotMatch(text(ctx.h.render()), /Tocar para editar/);
+  for (const label of ['Editar monto', 'Volver al monto', 'Continuar']) {
+    assert.equal(all(ctx).some(node => node.props.accessibilityLabel === label), false, `${label} would lead to step 1`);
+  }
+  assert.equal(all(ctx).some(node => node.type === 'CustomNumpad'), false);
+
+  for (const name of ['Gasto', 'Ingreso', 'Transferencia']) {
+    const tab = all(ctx).find(node => node.props.accessibilityLabel === name);
+    assert.equal(tab.props.disabled, true);
+    assert.deepEqual({ ...tab.props.accessibilityState }, { selected: name === 'Gasto', disabled: true });
+    assert.equal(lockCount(tab), name === 'Gasto' ? 1 : 0);
+  }
+  const amount = all(ctx).find(node => node.props.testID === 'entry-amount-locked');
+  assert.deepEqual({ ...amount.props.accessibilityState }, { disabled: true });
+  assert.equal(lockCount(amount), 1);
+  for (const [label, value] of [['Cuenta', 'Bancamiga VES · Bs'], ['Fecha', '31 ene 2025']]) {
+    const locked = control(ctx, label);
+    assert.equal(locked.props.accessibilityLabel, `${label}: ${value}`);
+    assert.equal(locked.props.disabled, true);
+    assert.equal(locked.props.onPress, undefined);
+    assert.deepEqual({ ...locked.props.accessibilityState }, { disabled: true });
+    assert.equal(lockCount(locked), 1);
+  }
+
+  assert.deepEqual(all(ctx).map(node => node.props.testID).filter(id => /^field-/.test(id || '')),
+    ['field-category', 'field-csv_description', 'field-title', 'field-notes', 'field-account', 'field-date']);
+  assert.ok(control(ctx, 'Categoría'), 'the category is required, so it is not marked optional');
+  assert.doesNotMatch(text(field(ctx, 'category')), /opcional/);
+  assert.match(text(field(ctx, 'csv_description')), /Descripción del CSV\s+Pago 3/);
+  assert.equal(elements(field(ctx, 'csv_description')).some(node => node.type === 'TextInput' || node.type === 'TouchableOpacity'), false);
+  assert.match(text(field(ctx, 'notes')), /0\/1000 caracteres/);
+  assert.deepEqual(all(ctx).filter(node => node.type === 'Button').map(node => node.props.title),
+    ['Omitir', 'Guardar y continuar']);
+});
+
+test('S9: the session facts stand in while accounts are still loading', async () => {
+  const data = { accounts: [], categories };
+  const ctx = setup({ rows: [row(3)], data });
+  ctx.h.mount(ctx.Component, {});
+  assert.equal(amountText(ctx), '- Bs 1.234,56');
+  assert.equal(control(ctx, 'Cuenta').props.accessibilityLabel, 'Cuenta: Bancamiga VES · Bs');
+
+  data.accounts = [{ ...accounts[0], name: 'Cuenta cargada' }];
+  await ctx.h.settle();
+  assert.equal(control(ctx, 'Cuenta').props.accessibilityLabel, 'Cuenta: Cuenta cargada · Bs');
+});
+
+test('S9: header close and Android back leave to the preview, and do nothing while saving', async () => {
+  const request = deferred();
+  const ctx = setup({ rows: [row(3), row(4)], confirm: () => request.promise });
+  ctx.h.mount(ctx.Component, {});
+
+  ctx.h.button('Cerrar').props.onPress();
+  assert.equal(ctx.listeners.length, 1);
+  assert.equal(pressBack(ctx), true);
+  assert.deepEqual(ctx.navigation, ['back', 'back']);
+  assert.equal(ctx.calls.length, 0);
+  assert.ok(ctx.sessions.getBancamigaIndividualSession(ctx.token));
+
+  ctx.navigation.length = 0;
+  chooseCategory(ctx.h, 13);
+  ctx.h.render();
+  ctx.h.button('Guardar y continuar').props.onPress();
+  const save = ctx.h.button('Guardar y continuar');
+  assert.equal(save.props.loading, true);
+  assert.deepEqual({ ...save.props.accessibilityState }, { busy: true, disabled: true });
+  for (const title of ['Guardar y continuar', 'Omitir']) assert.equal(ctx.h.button(title).props.disabled, true, title);
+  assert.equal(ctx.h.button('Cerrar').props.disabled, true);
+  assert.match(text(ctx.h.render()), /Registrando esta fila\. No cierres esta pantalla\./);
+  ctx.h.button('Cerrar').props.onPress();
+  assert.equal(pressBack(ctx), true, 'back is consumed, not passed to the navigator');
+  ctx.h.button('Omitir').props.onPress();
+  ctx.h.button('Guardar y continuar').props.onPress();
+  assert.deepEqual(ctx.navigation, []);
+  assert.equal(ctx.calls.length, 1);
+
+  request.resolve(result(3));
+  await ctx.h.settle();
+  assert.equal(pressBack(ctx), true);
+  assert.deepEqual(ctx.navigation, ['back']);
+});
+
+test('S13: one error message, outside the scroll, that clears when the field changes', async () => {
+  const ctx = setup({ rows: [row(3)] });
+  ctx.h.mount(ctx.Component, {});
+  ctx.h.button('Guardar y continuar').props.onPress();
+  await ctx.h.settle();
+
+  const message = 'Elige una categoría de gasto para esta fila.';
+  const isError = node => node.props.accessibilityRole === 'alert' && text(node) === message;
+  assert.equal(all(ctx).some(isError), true);
+  assert.equal(elements(formScroll(ctx)).some(isError), false, 'visible without scrolling');
+  assert.equal(all(ctx).filter(node => node.props.accessibilityRole === 'alert').length, 1, 'the field is marked without repeating the message');
+  assert.match(control(ctx, 'Categoría').props.className, /border-error-500/);
+  assert.equal(ctx.calls.length, 0);
+
+  control(ctx, 'Categoría').props.onPress();
+  assert.equal(all(ctx).some(isError), false);
+});
+
+test('S9: the next row starts with a fresh scroll view after saving and after skipping', async () => {
+  const ctx = setup({ rows: [row(3), row(4), row(5)] });
+  ctx.h.mount(ctx.Component, {});
+  const keys = [formScroll(ctx).props.key];
+
+  chooseCategory(ctx.h, 13);
+  ctx.h.render();
+  notesInput(ctx.h).props.onChangeText('nota');
+  ctx.h.render();
+  await ctx.h.button('Guardar y continuar').props.onPress();
+  await ctx.h.settle();
+  keys.push(formScroll(ctx).props.key);
+  assert.equal(notesInput(ctx.h).props.value, '');
+  assert.match(control(ctx, 'Categoría').props.accessibilityLabel, /Seleccionar categoría/);
+
+  conceptInput(ctx.h).props.onChangeText('Algo');
+  ctx.h.render();
+  ctx.h.button('Omitir').props.onPress();
+  await ctx.h.settle();
+  keys.push(formScroll(ctx).props.key);
+  assert.equal(conceptInput(ctx.h).props.value, '');
+  assert.match(text(field(ctx, 'csv_description')), /Pago 5/);
+  assert.deepEqual(keys, [3, 4, 5]);
+});
+
+test('S13: the header tells the row position, counting only rows that can be registered', async () => {
+  const ctx = setup({ rows: [row(3), row(4), row(5), row(6)], candidates: { 4: [{ id: '9' }] } });
+  ctx.h.mount(ctx.Component, {});
+  assert.match(text(ctx.h.render()), /Fila 1 de 3/);
+  ctx.h.button('Omitir').props.onPress();
+  await ctx.h.settle();
+  assert.match(text(ctx.h.render()), /Fila 2 de 3/);
+  assert.deepEqual(ctx.toasts, ['Fila 1 omitida: queda pendiente']);
+  chooseCategory(ctx.h, 13);
+  ctx.h.render();
+  ctx.h.button('Guardar y continuar').props.onPress();
+  await ctx.h.settle();
+  assert.match(text(ctx.h.render()), /Fila 3 de 3/, 'a registered row keeps the count');
+  assert.equal(ctx.toasts[1], 'Fila 2: movimiento registrado');
 });

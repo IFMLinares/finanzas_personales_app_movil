@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { harness, elements, text } = require('../vehicles/finance-options-harness.cjs');
+const { harness, keypad, elements, text } = require('../vehicles/finance-options-harness.cjs');
 
-test('/transaction/new uses its own step keypad for ordinary creation', () => {
+test('/transaction/new uses the shared keypad with its confirm button below', () => {
   const h = harness(({ react }) => ({
     'expo-router': {
       useLocalSearchParams: () => ({ type: 'EX' }),
@@ -17,15 +17,13 @@ test('/transaction/new uses its own step keypad for ordinary creation', () => {
     '@/services/transactionService': { transactionService: {} },
     '@/contexts/ToastContext': { useToast: () => ({ showToast() {} }) },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
-    '@/components/ui/CustomNumpad': { CustomNumpad: 'CustomNumpad' },
+    '@/components/ui/CustomNumpad': keypad(react, path => h.load(path)),
     '@/components/ui/CreateCategoryModal': { CreateCategoryModal: 'CreateCategoryModal' },
     '@/components/ui/ConfirmModal': { ConfirmModal: 'ConfirmModal' },
     '@/components/ui/SelectModal': { SelectModal: props => react.createElement('SelectModal', props) },
   }));
   h.mount(h.load('app/transaction/new.tsx').default, {});
-  const nodes = elements(h.render());
-  assert.equal(nodes.some(node => node.type === 'CustomNumpad'), false, 'ordinary creation has no confirm-in-keypad layout');
-  for (const label of ['00', '0', 'Borrar']) assert.ok(h.button(label), `step keypad must keep ${label}`);
+  for (const label of ['00', '0', 'Borrar']) assert.ok(h.button(label), `keypad must keep ${label}`);
   assert.equal(h.button('Continuar').props.disabled, true);
   h.unmount();
 });

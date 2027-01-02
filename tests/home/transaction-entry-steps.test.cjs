@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { harness, elements, text } = require('../vehicles/finance-options-harness.cjs');
+const { harness, keypad, elements, text } = require('../vehicles/finance-options-harness.cjs');
 
 const VES = { id: 1, name: 'Bancamiga', balance: '12480.50', currency_detail: { code: 'VES', symbol: 'Bs' } };
 const VES2 = { id: 2, name: 'Banesco', balance: '3860.00', currency_detail: { code: 'VES', symbol: 'Bs' } };
@@ -57,7 +57,7 @@ function setup({ params = {}, accounts = ACCOUNTS, categories = CATEGORIES, rate
     } },
     '@/contexts/ToastContext': { useToast: () => ({ showToast: value => toasts.push(value) }) },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0 }) },
-    '@/components/ui/CustomNumpad': { CustomNumpad: 'CustomNumpad' },
+    '@/components/ui/CustomNumpad': keypad(react, path => h.load(path)),
     '@/components/ui/CreateCategoryModal': { CreateCategoryModal: 'CreateCategoryModal' },
     '@/components/ui/ConfirmModal': { ConfirmModal: 'ConfirmModal' },
     '@/components/ui/SelectModal': { SelectModal: props => react.createElement('SelectModal', props) },
@@ -113,7 +113,6 @@ test('S1: amount step starts without a currency and cannot continue without amou
   assert.equal(ui.amount(), '0,00');
   assert.ok(ui.query('Elegir cuenta'));
   assert.equal(ui.query('Continuar').props.disabled, true);
-  assert.equal(ui.h.render() && elements(ui.h.render()).some(node => node.type === 'CustomNumpad'), false);
   ui.type(['1', '2', '00', '0']);
   assert.equal(ui.amount(), '- 120,00');
   assert.equal(ui.query('Continuar').props.disabled, true, 'an amount alone is not enough');
@@ -137,9 +136,9 @@ test('S1: the symbol follows the account and bolivars are never labelled BS or V
   ui.chooseAccount(1);
   assert.equal(ui.amount(), '- Bs 0,05');
   assert.ok(ui.field('Cuenta').props.accessibilityLabel.includes('Bancamiga · Bs'));
-  const labels = [ui.screen(), ...ui.modal('Seleccionar Cuenta').props.options.map(option => option.sublabel)].join(' ');
+  const labels = [ui.screen(), ...ui.modal('Seleccionar Cuenta').props.options.map(option => option.value)].join(' ');
   assert.doesNotMatch(labels, /\bBS\b|VES/);
-  assert.match(ui.modal('Seleccionar Cuenta').props.options[0].sublabel, /^Bs 12\.480,50$/);
+  assert.match(ui.modal('Seleccionar Cuenta').props.options[0].value, /^Bs 12\.480,50$/);
 });
 
 test('S2: expense and income data steps show the real fields', async () => {
@@ -435,6 +434,46 @@ test('S5: a malformed or empty manual rate is rejected next to the rate', async 
     const group = elements(ui.h.render()).find(node => node.props.testID === 'field-exchange_rate');
     assert.match(text(group), /La tasa debe ser mayor a 0/);
   }
+});
+
+const USDT = { id: 4, name: 'Binance', balance: '96.20', currency_detail: { code: 'USDT', symbol: 'USDT' } };
+
+test('S11: a pair without bolivars never uses the bolivar rate', async () => {
+  const ui = await onDataStep({ accounts: [...ACCOUNTS, USDT], rates: { USD: 250, USDT: 300 } }, { type: 'Transferencia', account: 3, keys: ['2', '0', '00'] });
+  ui.chooseDestination(4);
+  assert.equal(ui.query('Tasa Oficial'), undefined);
+  assert.match(ui.screen(), /No hay tasa oficial para estas monedas/);
+  assert.equal(ui.query('Tasa manual').props.value, '');
+  assert.doesNotMatch(ui.screen(), /Llega:/);
+  await ui.save('Guardar transferencia');
+  assert.equal(ui.calls.length, 0);
+  ui.write('Tasa manual', '0,99');
+  await ui.save('Guardar transferencia');
+  assert.equal(ui.calls[0].exchange_rate, 0.99);
+  assert.equal(ui.calls[0].destination_amount, 19.8);
+});
+
+test('S11: a missing official rate asks for a manual one instead of using 1', async () => {
+  for (const rates of [{}, { USD: 0 }]) {
+    const ui = await onDataStep({ rates }, { type: 'Transferencia', account: 3 });
+    ui.chooseDestination(1);
+    assert.equal(ui.query('Tasa Oficial'), undefined);
+    await ui.save('Guardar transferencia');
+    assert.equal(ui.calls.length, 0);
+  }
+});
+
+test('S11: a rate belongs to its pair and a refresh never replaces a typed one', async () => {
+  const ui = await onDataStep({}, { type: 'Transferencia', account: 3 });
+  ui.chooseDestination(1);
+  ui.press('Tasa Manual');
+  ui.write('Tasa manual', '300,5');
+  ui.data.summary = { rates: { USD: 260 } };
+  ui.h.render();
+  assert.equal(ui.query('Tasa manual').props.value, '300,5');
+  ui.chooseAccount(2);
+  ui.chooseAccount(3);
+  assert.match(ui.screen(), /1 \$ =\s+260\s+Bs/);
 });
 
 const editingTransfer = {

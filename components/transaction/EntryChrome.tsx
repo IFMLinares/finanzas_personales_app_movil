@@ -14,31 +14,39 @@ export const ENTRY_TEXT = {
   label: { fontSize: 13, lineHeight: 18 },
 } as const;
 
-export function EntryHeader({ icon, label, onPress, title }: {
+export function EntryHeader({ icon, label, onPress, title, subtitle, disabled }: {
   icon: 'close' | 'arrow-back';
   label: string;
   onPress: () => void;
   title?: string;
+  subtitle?: string;
+  disabled?: boolean;
 }) {
   return (
     <View className="flex-row items-center justify-between px-5 py-2">
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={label}
+        accessibilityState={disabled === undefined ? undefined : { disabled }}
+        disabled={disabled}
         onPress={onPress}
         className="w-11 h-11 rounded-xl bg-white/5 items-center justify-center"
       >
         <Ionicons name={icon} size={22} color="white" />
       </TouchableOpacity>
-      {!!title && <Typography accessibilityRole="header" weight="semibold" className="text-white" style={ENTRY_TEXT.title}>{title}</Typography>}
+      <View className="items-center">
+        {!!title && <Typography accessibilityRole="header" weight="semibold" className="text-white" style={ENTRY_TEXT.title}>{title}</Typography>}
+        {!!subtitle && <Typography className="text-ink-secondary" style={ENTRY_TEXT.label}>{subtitle}</Typography>}
+      </View>
       <View className="w-11" />
     </View>
   );
 }
 
-export function TypeSegmentedControl({ value, onChange }: {
+export function TypeSegmentedControl({ value, onChange, locked }: {
   value: TransactionType;
   onChange: (type: TransactionType) => void;
+  locked?: boolean;
 }) {
   return (
     <View accessibilityLabel="Tipo de movimiento" className="flex-row mx-5 p-1 gap-1 rounded-2xl bg-white/5">
@@ -47,11 +55,13 @@ export function TypeSegmentedControl({ value, onChange }: {
           key={type}
           accessibilityRole="button"
           accessibilityLabel={TRANSACTION_TYPE_NAMES[type]}
-          accessibilityState={{ selected: value === type }}
+          accessibilityState={locked ? { selected: value === type, disabled: true } : { selected: value === type }}
+          disabled={locked}
           onPress={() => onChange(type)}
-          className={`flex-auto px-1 rounded-xl items-center justify-center ${value === type ? 'bg-brand-500' : ''}`}
+          className={`flex-auto px-1 rounded-xl items-center justify-center ${locked ? 'flex-row ' : ''}${value === type ? 'bg-brand-500' : ''}`}
           style={{ minHeight: 48 }}
         >
+          {locked && value === type && <Ionicons name="lock-closed-outline" size={14} color="white" style={{ marginRight: 4 }} />}
           <Typography weight="semibold" numberOfLines={1} className={value === type ? 'text-white' : 'text-ink-secondary'} style={ENTRY_TEXT.control}>
             {TRANSACTION_TYPE_NAMES[type]}
           </Typography>

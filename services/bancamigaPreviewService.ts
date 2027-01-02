@@ -1,3 +1,5 @@
+// require() instead of import(): in development import() downloads a bundle, and once the file picker has sent
+// the app to the background Expo Go answers by reloading, which Android blocks, so the app just closed.
 import apiClient from '@/api/apiClient';
 import { API_BASE_URL } from '@/api/apiBaseUrl';
 import { ENDPOINTS } from '@/constants/Endpoints';
@@ -277,7 +279,7 @@ export function validateBancamigaPickedFile(file: BancamigaPickedFile | null): s
 
 async function readSessionToken(): Promise<string> {
   try {
-    const SecureStore = await import('expo-secure-store');
+    const SecureStore = require('expo-secure-store') as typeof import('expo-secure-store');
     const token = await SecureStore.getItemAsync('accessToken');
     if (!token || !SESSION_TOKEN.test(token)) fail('session', 'Tu sesión no está disponible. Inicia sesión nuevamente.');
     return token;
@@ -324,7 +326,7 @@ function checkFileSize(size: number) {
 async function prepareFile(pick: BancamigaPickedFile): Promise<{ name: string; entry: Blob }> {
   const name = safeBancamigaFileName(pick?.name);
   if (!name) fail('file_invalid_name', FILE_NAME_ERROR);
-  const { Platform } = await import('react-native');
+  const { Platform } = require('react-native') as typeof import('react-native');
   if (pick.size !== -1) checkFileSize(pick.size);
   if (Platform.OS === 'web') {
     if (!pick.browserFile || typeof pick.browserFile !== 'object') fail('file_unreadable', FILE_UNREADABLE);
@@ -335,7 +337,7 @@ async function prepareFile(pick: BancamigaPickedFile): Promise<{ name: string; e
     fail('file_unreadable', FILE_UNREADABLE);
   }
   try {
-    const { File } = await import('expo-file-system');
+    const { File } = require('expo-file-system') as typeof import('expo-file-system');
     const entry = new File(pick.uri);
     if (!entry.exists) fail('file_unreadable', FILE_UNREADABLE);
     checkFileSize(entry.size);
@@ -535,7 +537,7 @@ async function sendBancamigaPreview(
   const timeout = setTimeout(abort, REQUEST_TIMEOUT_MS);
   try {
     if (options.signal?.aborted || controller.signal.aborted) fail('cancelled', 'Vista previa cancelada.');
-    const { fetch } = await import('expo/fetch');
+    const { fetch } = require('expo/fetch') as typeof import('expo/fetch');
     const form = new FormData();
     if (part.filename === undefined) {
       form.append(part.name, part.value as Blob);
@@ -603,7 +605,7 @@ function syntheticBytes(): Uint8Array {
 }
 
 async function prepareSyntheticPart(): Promise<PreviewPart> {
-  const { Platform } = await import('react-native');
+  const { Platform } = require('react-native') as typeof import('react-native');
   if (Platform.OS === 'web') {
     return {
       name: 'file',

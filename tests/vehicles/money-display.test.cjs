@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { harness, text } = require('./finance-options-harness.cjs');
+const { harness, keypad, text } = require('./finance-options-harness.cjs');
 
 test('shared monetary formatting groups thousands and fixes exactly two display decimals', () => {
   const { formatCurrency, formatCurrencyWithSymbol } = harness().load('utils/formatters.ts');
@@ -66,7 +66,7 @@ for (const context of [
       } } },
       '@/contexts/ToastContext': { useToast: () => ({ showToast() {} }) },
       'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
-      '@/components/ui/CustomNumpad': { CustomNumpad: 'CustomNumpad' },
+      '@/components/ui/CustomNumpad': keypad(react, path => h.load(path)),
       '@/components/ui/CreateCategoryModal': { CreateCategoryModal: 'CreateCategoryModal' },
       '@/components/ui/ConfirmModal': { ConfirmModal: 'ConfirmModal' },
       '@/components/ui/SelectModal': { SelectModal: props => react.createElement('SelectModal', props) },
@@ -75,11 +75,11 @@ for (const context of [
     h.mount(h.load('app/transaction/new.tsx').default, {});
     const hero = () => h.find(node => node.props.variant === 'h1');
     assert.match(text(hero()), /0,00/);
-    // Manual creation uses the stepped keypad; the vehicle return keeps the shared one.
-    const keypad = () => h.find(node => node.type === 'CustomNumpad').props;
-    const press = digit => { if (context.vehicle) keypad().onPress(digit); else h.button(digit).props.onPress(); h.render(); };
-    const erase = () => { if (context.vehicle) keypad().onDelete(); else h.button('Borrar').props.onPress(); h.render(); };
-    const clear = () => { if (context.vehicle) { keypad().onClear(); h.render(); } else for (let index = 0; index < 8; index++) erase(); };
+    // The vehicle return keeps the keypad with its side column.
+    const sideKeypad = () => h.find(node => node.type === 'CustomNumpad').props;
+    const press = digit => { if (context.vehicle) sideKeypad().onPress(digit); else h.button(digit).props.onPress(); h.render(); };
+    const erase = () => { if (context.vehicle) sideKeypad().onDelete(); else h.button('Borrar').props.onPress(); h.render(); };
+    const clear = () => { if (context.vehicle) { sideKeypad().onClear(); h.render(); } else for (let index = 0; index < 8; index++) erase(); };
     for (const digit of '12587787') press(digit);
     assert.match(text(hero()), /125\.877,87/);
     erase();
@@ -90,7 +90,7 @@ for (const context of [
 
     h.find(node => node.type === 'TouchableOpacity' && text(node).includes(context.vehicle ? 'Seleccionar cuenta' : 'Elegir cuenta')).props.onPress();
     const accountModal = h.find(node => node.type === 'SelectModal' && node.props.title === 'Seleccionar Cuenta' && node.props.isVisible);
-    assert.match(accountModal.props.options[0].sublabel, /1\.234,57/);
+    assert.match(accountModal.props.options[0].value, /1\.234,57/);
     accountModal.props.onSelect({ id: 1 });
     if (!context.vehicle) { h.button('Continuar').props.onPress(); h.render(); }
     if (context.type === 'TR') {
@@ -101,7 +101,7 @@ for (const context of [
       h.find(node => node.type === 'TouchableOpacity' && text(node).includes('Seleccionar categoría')).props.onPress();
       h.find(node => node.type === 'SelectModal' && node.props.title === 'Selecciona Categoría' && node.props.isVisible).props.onSelect({ id: context.type === 'IN' ? 4 : 3 });
     }
-    if (context.vehicle) keypad().onConfirm();
+    if (context.vehicle) sideKeypad().onConfirm();
     else h.button({ EX: 'Guardar gasto', IN: 'Guardar ingreso', TR: 'Guardar transferencia' }[context.type]).props.onPress();
     await h.settle();
     assert.equal(calls.length, 1);

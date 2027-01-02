@@ -1,3 +1,5 @@
+// require() instead of import(): in development import() downloads a bundle, and once the file picker has sent
+// the app to the background Expo Go answers by reloading, which Android blocks, so the app just closed.
 import {
   BancamigaPreviewError,
   checkBancamigaScope,
@@ -281,7 +283,7 @@ export async function confirmBancamigaStatement(
   const timeout = setTimeout(abort, REQUEST_TIMEOUT_MS);
   const url = `${origin}${confirmPath(scope.accountId)}`;
   try {
-    const { fetch } = await import('expo/fetch');
+    const { fetch } = require('expo/fetch') as typeof import('expo/fetch');
     const form = new FormData();
     form.append('file', prepared.entry as Blob, prepared.name);
     form.append('statement_sha256', request.statementSha256);

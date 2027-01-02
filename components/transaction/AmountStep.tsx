@@ -2,16 +2,9 @@ import React from 'react';
 import { View, ScrollView, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Typography } from '@/components/ui/Typography';
-import { Button } from '@/components/ui/Button';
+import { CustomNumpad } from '@/components/ui/CustomNumpad';
 import { TransactionType } from '@/utils/transactionEntry';
 import { ENTRY_TEXT, EntryAmount, EntryHeader, TypeSegmentedControl } from './EntryChrome';
-
-const KEY_ROWS = [
-  ['1', '2', '3'],
-  ['4', '5', '6'],
-  ['7', '8', '9'],
-  ['00', '0', '⌫'],
-];
 
 export function AmountStep({ type, amount, symbol, account, onTypeChange, onPickAccount, onKey, onDelete, onContinue, onClose }: {
   type: TransactionType;
@@ -50,32 +43,14 @@ export function AmountStep({ type, amount, symbol, account, onTypeChange, onPick
           <Ionicons name="chevron-down" size={18} color="#94a3b8" style={{ marginLeft: 6 }} />
         </TouchableOpacity>
       </ScrollView>
-      <View className="shrink-0 mx-5 mb-3 p-3 gap-2 rounded-3xl bg-surface-base border border-white/10">
-        {KEY_ROWS.map(row => (
-          <View key={row[0]} className="flex-row gap-2">
-            {row.map(key => (
-              <TouchableOpacity
-                key={key}
-                accessibilityRole="button"
-                accessibilityLabel={key === '⌫' ? 'Borrar' : key}
-                onPress={() => key === '⌫' ? onDelete() : onKey(key)}
-                className="flex-1 items-center justify-center rounded-2xl bg-gray-900 border border-gray-800 active:bg-gray-800"
-                style={{ height: 58 }}
-              >
-                {key === '⌫'
-                  ? <Ionicons name="backspace-outline" size={24} color="#94a3b8" />
-                  : <Typography weight="semibold" className="text-white" style={{ fontSize: 26, lineHeight: 32 }}>{key}</Typography>}
-              </TouchableOpacity>
-            ))}
-          </View>
-        ))}
-        <Button
-          title="Continuar"
-          accessibilityRole="button"
-          accessibilityLabel="Continuar"
-          accessibilityState={{ disabled: !canContinue }}
-          disabled={!canContinue}
-          onPress={onContinue}
+      <View className="shrink-0 mx-5 mb-3">
+        <CustomNumpad
+          confirmBelow
+          onPress={onKey}
+          onDelete={onDelete}
+          onConfirm={onContinue}
+          confirmLabel="Continuar"
+          confirmDisabled={!canContinue}
         />
       </View>
     </>
