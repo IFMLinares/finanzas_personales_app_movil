@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Typography } from '@/components/ui/Typography';
 import { formatCurrency } from '@/utils/formatters';
 import { TRANSACTION_TYPE_NAMES, TransactionType } from '@/utils/transactionEntry';
@@ -43,32 +44,14 @@ export function EntryHeader({ icon, label, onPress, title, subtitle, disabled }:
   );
 }
 
+const TYPE_SEGMENTS = (['EX', 'IN', 'TR'] as const).map(value => ({ value, label: TRANSACTION_TYPE_NAMES[value] }));
+
 export function TypeSegmentedControl({ value, onChange, locked }: {
   value: TransactionType;
   onChange: (type: TransactionType) => void;
   locked?: boolean;
 }) {
-  return (
-    <View accessibilityLabel="Tipo de movimiento" className="flex-row mx-5 p-1 gap-1 rounded-2xl bg-white/5">
-      {(['EX', 'IN', 'TR'] as const).map(type => (
-        <TouchableOpacity
-          key={type}
-          accessibilityRole="button"
-          accessibilityLabel={TRANSACTION_TYPE_NAMES[type]}
-          accessibilityState={locked ? { selected: value === type, disabled: true } : { selected: value === type }}
-          disabled={locked}
-          onPress={() => onChange(type)}
-          className={`flex-auto px-1 rounded-xl items-center justify-center ${locked ? 'flex-row ' : ''}${value === type ? 'bg-brand-500' : ''}`}
-          style={{ minHeight: 48 }}
-        >
-          {locked && value === type && <Ionicons name="lock-closed-outline" size={14} color="white" style={{ marginRight: 4 }} />}
-          <Typography weight="semibold" numberOfLines={1} className={value === type ? 'text-white' : 'text-ink-secondary'} style={ENTRY_TEXT.control}>
-            {TRANSACTION_TYPE_NAMES[type]}
-          </Typography>
-        </TouchableOpacity>
-      ))}
-    </View>
-  );
+  return <SegmentedControl label="Tipo de movimiento" segments={TYPE_SEGMENTS} value={value} onChange={onChange} locked={locked} className="mx-5" />;
 }
 
 const AMOUNT_COLORS: Record<TransactionType, string> = { EX: '#f43f5e', IN: '#12b76a', TR: '#8b9aff' };

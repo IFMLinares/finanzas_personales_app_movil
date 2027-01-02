@@ -84,6 +84,7 @@ test('ordinary finance history forwards selected local dates to unchanged transa
     },
     // This probe does not edit search; debounce effects are covered by home/performance.test.cjs.
     useEffect() {},
+    useRef: value => ({ current: value }),
   };
   const boundaries = {
     react,
@@ -97,6 +98,8 @@ test('ordinary finance history forwards selected local dates to unchanged transa
     '@/services/transactionService': { transactionService: { getTransactions: async params => { requests.push(params); return { count: 0, results: [] }; } } },
     '@/components/ui/BackgroundAura': { BackgroundAura: 'BackgroundAura' },
     '@/components/ui/DateFilterBottomSheet': { DateFilterBottomSheet: 'DateFilterBottomSheet' },
+    '@/components/ui/SelectModal': { SelectModal: 'SelectModal' }, '@/components/ui/SegmentedControl': { SegmentedControl: 'SegmentedControl' },
+    '@/utils/historyPeriods': transpile('utils/historyPeriods.ts'),
     '@/utils/binanceTransactionNotes': transpile('utils/binanceTransactionNotes.ts'),
   };
   const Screen = transpile('app/(tabs)/history.tsx', boundaries, react).default;

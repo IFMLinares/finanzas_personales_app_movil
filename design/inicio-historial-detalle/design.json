@@ -4,14 +4,14 @@
   "artboards": [
     {
       "file": "01-flujo.html",
-      "title": "Primera propuesta (descartada en parte)",
+      "title": "Primera propuesta: aprobados los controles del Historial y el período",
       "tradeoff": "A muestra más saldos; B acerca los últimos movimientos.",
       "width": 1440,
       "height": 1200
     },
     {
       "file": "02-propuesta.html",
-      "title": "Segunda propuesta: estilo actual con controles nuevos",
+      "title": "Segunda propuesta (descartada)",
       "tradeoff": "Separa mejor cada renglón; entran menos movimientos por pantalla.",
       "width": 1440,
       "height": 1200
