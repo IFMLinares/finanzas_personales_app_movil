@@ -193,8 +193,8 @@ test('Home tab uses its new title and home icons without changing the other tabs
   h.unmount();
 });
 
-test('recent activity shows only the first ten API-ordered records, or all records when fewer exist', () => {
-  for (const count of [3, 10, 17]) {
+test('recent activity shows only the first five API-ordered records, or all records when fewer exist', () => {
+  for (const count of [3, 5, 20]) {
     const transactions = Array.from({ length: count }, (_, index) => ({
       ...dashboardData.recentTransactions[0], id: index + 1, display_title: `Recent #${index + 1}!`,
       date: `2026-10-${String(31 - index).padStart(2, '0')}`,
@@ -202,8 +202,8 @@ test('recent activity shows only the first ten API-ordered records, or all recor
     const h = dashboard({ recentTransactions: { data: transactions } });
     const tree = h.render();
     const titles = elements(tree).filter(item => item.type === 'Typography' && /^Recent #\d+!$/.test(text(item))).map(item => text(item));
-    assert.deepEqual(titles, transactions.slice(0, 10).map(tx => tx.display_title));
-    assert.equal(elements(tree).filter(item => item.type === 'TouchableOpacity' && elements(item).some(child => child.type === 'Typography' && /^Recent #/.test(text(child)))).length, Math.min(count, 10));
+    assert.deepEqual(titles, transactions.slice(0, 5).map(tx => tx.display_title));
+    assert.equal(elements(tree).filter(item => item.type === 'TouchableOpacity' && elements(item).some(child => child.type === 'Typography' && /^Recent #/.test(text(child)))).length, Math.min(count, 5));
     assert.match(text(tree), /Ver todo/);
     h.unmount();
   }

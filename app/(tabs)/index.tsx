@@ -16,6 +16,9 @@ import { formatCurrency, formatCurrencyWithSymbol, getCurrencySymbol } from '@/u
 import { FixedExpenseWidget } from '@/components/ui/FixedExpenseWidget';
 import { useBalanceVisibility } from '@/hooks/useBalanceVisibility';
 
+// The server answers with a page of 20 whatever size is asked for, so Home trims what it shows.
+const RECENT_LIMIT = 5;
+
 type CurrencyType = 'USD' | 'EUR' | 'USDT';
 
 export default function DashboardScreen() {
@@ -101,6 +104,7 @@ export default function DashboardScreen() {
   };
 
   const accentColor = getAccentColor();
+  const recentTransactions = transactions.slice(0, RECENT_LIMIT);
 
   return (
     <SafeAreaView className="flex-1 bg-gray-950" edges={['top']}>
@@ -292,9 +296,9 @@ export default function DashboardScreen() {
 
         <GlassCard intensity="medium" className="mb-4 relative overflow-hidden">
           <View className="p-4">
-            {transactions.length > 0 ? (
-              transactions.map((tx, index) => (
-                <TouchableOpacity key={tx.id} onPress={() => router.push(`/transaction/${tx.id}` as any)} className={`flex-row items-center py-4 ${index !== transactions.length - 1 ? 'border-b border-white/5' : ''}`}>
+            {recentTransactions.length > 0 ? (
+              recentTransactions.map((tx, index) => (
+                <TouchableOpacity key={tx.id} onPress={() => router.push(`/transaction/${tx.id}` as any)} className={`flex-row items-center py-4 ${index !== recentTransactions.length - 1 ? 'border-b border-white/5' : ''}`}>
                   <View className="flex-row items-center flex-1">
                     <View className="w-12 h-12 bg-white/5 rounded-2xl justify-center items-center border border-white/5">
                       <Ionicons name={(tx.display_icon || 'cash-outline') as any} size={20} color={tx.display_type === 'income' ? '#10b981' : '#f43f5e'} />
