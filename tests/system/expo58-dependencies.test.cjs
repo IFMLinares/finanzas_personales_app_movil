@@ -82,18 +82,17 @@ test('NativeWind resolves one css-interop runtime for Metro and application JSX'
   );
 });
 
-test('unrelated npm scripts keep their previous behavior', () => {
+test('npm scripts never point a development build at the production server', () => {
   assert.deepEqual(pkg.scripts, {
-    start: 'expo start',
+    start: 'node scripts/start-dev.mjs',
     dev: 'node scripts/start-dev.mjs',
-    prod: 'expo start --env-file .env.production',
     'build:local': 'npx eas build --platform android --profile production --local',
-    'build:android:debug:local': 'cd android && EXPO_PUBLIC_API_URL=http://144.91.101.243:8000/api ./gradlew assembleDebug',
+    'build:android:debug:local': 'cd android && ./gradlew assembleDebug',
     'build:android:release:local': 'cd android && EXPO_PUBLIC_API_URL=http://144.91.101.243:8000/api ./gradlew assembleRelease',
     'reset-project': 'node ./scripts/reset-project.js',
     android: 'expo run:android',
     ios: 'expo run:ios',
-    web: 'expo start --web',
+    web: 'node scripts/start-dev.mjs --web',
     lint: 'expo lint',
   });
   assert.equal(pkg.main, 'expo-router/entry');

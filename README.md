@@ -48,7 +48,9 @@ Al terminar, la terminal mostrará un mensaje verde de `BUILD SUCCESSFUL`. Tu ar
 
 ## 3. Ejecución en Desarrollo (VPN)
 
-`npm run dev` arranca Expo contra el backend local en el puerto 8000. Si Tailscale está activo, usa la IP de Tailscale para la API y para el empaquetador; si no, usa `127.0.0.1`. Este comando no lee los archivos `.env`: para apuntar a otro servidor, define `EXPO_PUBLIC_API_URL` en la terminal. `npm start` mantiene el comportamiento normal de Expo.
+`npm run dev` arranca Expo contra el backend local en el puerto 8000. Si Tailscale está activo, usa la IP de Tailscale para la API y para el empaquetador; si no, usa `127.0.0.1`. `npm start` y `npm run web` hacen lo mismo.
+
+**En desarrollo la app nunca se conecta al servidor de producción.** El comando rechaza cualquier dirección que no sea local y la app muestra un error en vez de arrancar si recibe otra. La dirección de los archivos de entorno solo se usa al compilar el APK. Si el backend local está apagado, levántalo con `docker compose up -d` en la carpeta del backend.
 
 Si usas otra VPN, indica a mano la dirección IP que debe usar el empaquetador de React Native:
 

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, KeyboardAvoidingView, Platform } from 'react-native';
 import { Link } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { API_BASE_URL } from '@/api/apiBaseUrl';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { Input } from '../../components/ui/Input';
@@ -119,7 +120,7 @@ export default function LoginScreen() {
 
           <View className="flex-1 justify-end items-center mt-12">
             <Typography variant="label" className="text-white/20 text-[10px] mb-2">
-              API: {process.env.EXPO_PUBLIC_API_URL || 'UNDEFINED'}
+              API: {API_BASE_URL || 'UNDEFINED'}
             </Typography>
             <Typography variant="label" className="text-white/40">
               © 2026 Ecosistema Finanzas Premium
