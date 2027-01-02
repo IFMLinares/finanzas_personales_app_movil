@@ -15,6 +15,13 @@
       "tradeoff": "Separa mejor cada renglón; entran menos movimientos por pantalla.",
       "width": 1440,
       "height": 1200
+    },
+    {
+      "file": "03-actividad-reciente.html",
+      "title": "Cuentas y Actividad reciente: actual y tres mejoras (por aprobar)",
+      "tradeoff": "A cambia menos; B iguala Historial; C ordena por día y ocupa más.",
+      "width": 1720,
+      "height": 1100
     }
   ]
 }
