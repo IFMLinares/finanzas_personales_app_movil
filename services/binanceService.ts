@@ -1,3 +1,5 @@
+// require() instead of import(): in development import() downloads a bundle, and once the file picker has sent
+// the app to the background Expo Go answers by reloading, which Android blocks, so the app just closed.
 import apiClient from '@/api/apiClient';
 import { API_BASE_URL } from '@/api/apiBaseUrl';
 import { ENDPOINTS } from '@/constants/Endpoints';
@@ -250,8 +252,8 @@ async function associationRequest(scope: BinanceConfirmationScope, permission: B
   signal.addEventListener('abort', cancel, { once: true });
   const timeout = setTimeout(cancel, 20_000);
   try {
-    const { readConfirmationSessionToken } = await import('./binancePendingConfirmation');
-    const { fetch } = await import('expo/fetch');
+    const { readConfirmationSessionToken } = require('./binancePendingConfirmation') as typeof import('./binancePendingConfirmation');
+    const { fetch } = require('expo/fetch') as typeof import('expo/fetch');
     const token = await readConfirmationSessionToken();
     const checkSession = async () => {
       if (await readConfirmationSessionToken() !== token || controller.signal.aborted) throw new Error('Review session changed');
@@ -628,7 +630,7 @@ class BinanceService {
 
   async getExistingRecords(scope: BinanceConfirmationScope, eventId: string, permission: BinanceHttpPermission | null,
     signal: AbortSignal, purpose: 'movement_preview' | 'history_preview' = 'movement_preview'): Promise<{ fingerprint: string; candidates: BinanceExistingRecord[] } | null> {
-    const { isConfirmationId, isPreviewFingerprint } = await import('./binancePendingConfirmation');
+    const { isConfirmationId, isPreviewFingerprint } = require('./binancePendingConfirmation') as typeof import('./binancePendingConfirmation');
     if (!isConfirmationId(eventId)) throw new Error('Invalid event ID');
     const { status, payload } = await associationRequest(scope, permission, signal,
       ENDPOINTS.BINANCE.SYNC_CANDIDATES(scope.accountId, eventId), undefined, purpose);
@@ -656,7 +658,7 @@ class BinanceService {
   async associateExistingRecord(scope: BinanceConfirmationScope, event: BinancePreviewEvent, candidate: BinanceExistingRecord,
     permission: BinanceHttpPermission | null, signal: AbortSignal,
     purpose: 'movement_preview' | 'history_preview' = 'movement_preview'): Promise<'linked' | 'stale' | 'unverified'> {
-    const { isConfirmationId, isPreviewFingerprint } = await import('./binancePendingConfirmation');
+    const { isConfirmationId, isPreviewFingerprint } = require('./binancePendingConfirmation') as typeof import('./binancePendingConfirmation');
     if (!isConfirmationId(event.id) || !isPreviewFingerprint(event.fingerprint) || !existingRecord(candidate, scope.accountId, isPreviewFingerprint) ||
         event.status === 'consumed' || event.existing_record_status === 'linked' || event.existing_record_status === 'imported') {
       throw new Error('Invalid association intent');
@@ -680,7 +682,7 @@ class BinanceService {
   async getBankReconciliation(scope: BinanceConfirmationScope, eventId: string,
     permission: BinanceHttpPermission | null, signal: AbortSignal,
     purpose: 'movement_preview' | 'history_preview' = 'movement_preview'): Promise<{ status: number; payload: unknown }> {
-    const { isConfirmationId } = await import('./binancePendingConfirmation');
+    const { isConfirmationId } = require('./binancePendingConfirmation') as typeof import('./binancePendingConfirmation');
     if (!isConfirmationId(eventId)) throw new Error('Invalid event ID');
     return associationRequest(scope, permission, signal, bankReconciliationPath(scope.accountId, eventId), undefined, purpose);
   }
@@ -690,7 +692,7 @@ class BinanceService {
   async convertBankReconciliation(scope: BinanceConfirmationScope, eventId: string, body: object,
     permission: BinanceHttpPermission | null, signal: AbortSignal,
     purpose: 'movement_preview' | 'history_preview' = 'movement_preview'): Promise<{ status: number; payload: unknown }> {
-    const { isConfirmationId } = await import('./binancePendingConfirmation');
+    const { isConfirmationId } = require('./binancePendingConfirmation') as typeof import('./binancePendingConfirmation');
     if (!isConfirmationId(eventId)) throw new Error('Invalid event ID');
     const key = JSON.stringify([scope.userId, scope.serverUrl, scope.accountId, eventId]);
     if (conversions.has(key)) throw new Error('Conversion already running');
@@ -705,7 +707,7 @@ class BinanceService {
   async previewP2pResolution(scope: BinanceConfirmationScope, eventId: string,
     permission: BinanceHttpPermission | null, signal: AbortSignal,
     purpose: 'movement_preview' | 'history_preview' = 'movement_preview'): Promise<{ status: number; payload: unknown }> {
-    const { isConfirmationId } = await import('./binancePendingConfirmation');
+    const { isConfirmationId } = require('./binancePendingConfirmation') as typeof import('./binancePendingConfirmation');
     if (!isConfirmationId(eventId)) throw new Error('Invalid event ID');
     return associationRequest(scope, permission, signal, resolutionPath(scope.accountId, eventId, 'preview'), {},
       purpose, false, {});
@@ -715,7 +717,7 @@ class BinanceService {
     permission: BinanceHttpPermission | null, signal: AbortSignal,
     purpose: 'movement_preview' | 'history_preview' = 'movement_preview',
     onDispatch?: () => void): Promise<{ status: number; payload: unknown }> {
-    const { isConfirmationId } = await import('./binancePendingConfirmation');
+    const { isConfirmationId } = require('./binancePendingConfirmation') as typeof import('./binancePendingConfirmation');
     if (!isConfirmationId(eventId)) throw new Error('Invalid event ID');
     return associationRequest(scope, permission, signal, resolutionPath(scope.accountId, eventId, 'confirm'), body,
       purpose, false, { idempotencyKey, onDispatch });
@@ -725,7 +727,7 @@ class BinanceService {
   async registerNewIncome(scope: BinanceConfirmationScope, event: BinancePreviewEvent,
     permission: BinanceHttpPermission | null, signal: AbortSignal,
     purpose: 'movement_preview' | 'history_preview' = 'movement_preview'): Promise<BinanceIncomeResult> {
-    const { isConfirmationId, isPreviewFingerprint } = await import('./binancePendingConfirmation');
+    const { isConfirmationId, isPreviewFingerprint } = require('./binancePendingConfirmation') as typeof import('./binancePendingConfirmation');
     const income = binanceNewIncome(event);
     if (!isConfirmationId(event.id) || !isPreviewFingerprint(event.fingerprint) || !income ||
         !isPreviewFingerprint(income.fingerprint) || event.status === 'consumed' ||
@@ -754,7 +756,7 @@ class BinanceService {
 
   async hasPendingConfirmation(scope: BinanceConfirmationScope): Promise<boolean> {
     checkConfirmationScope(scope);
-    const { readPendingConfirmation } = await import('./binancePendingConfirmation');
+    const { readPendingConfirmation } = require('./binancePendingConfirmation') as typeof import('./binancePendingConfirmation');
     return (await readPendingConfirmation(scope)) !== null;
   }
 
@@ -762,7 +764,7 @@ class BinanceService {
   async confirmMovements(scope: BinanceConfirmationScope, body: BinanceConfirmationBody | null,
     permission: BinanceHttpPermission | null, signal: AbortSignal,
     purpose: 'movement_preview' | 'history_preview' = 'movement_preview'): Promise<BinanceConfirmationResult> {
-    const durable = await import('./binancePendingConfirmation');
+    const durable = require('./binancePendingConfirmation') as typeof import('./binancePendingConfirmation');
     const check = () => {
       checkConfirmationScope(scope);
       if (signal.aborted || authorizeBinanceRequest(scope.accountId, permission, purpose) !== scope.serverUrl) {
@@ -782,7 +784,7 @@ class BinanceService {
       if (pending && body !== null) return 'pending';
       if (!pending && body === null) throw new Error('No pending confirmation');
       const serialized = body && durable.serializeConfirmation(body);
-      const { fetch } = await import('expo/fetch');
+      const { fetch } = require('expo/fetch') as typeof import('expo/fetch');
       const token = await durable.readConfirmationSessionToken();
       check();
       const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
