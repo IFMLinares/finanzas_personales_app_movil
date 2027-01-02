@@ -11,6 +11,12 @@ for (const context of [
   test(`${context.name} keeps the numeric keypad outside scrolling fields and above the safe area`, () => {
     let token;
     const h = harness(({ react }) => ({
+      ...(context.vehicle ? {} : {
+        'react-native': {
+          ...Object.fromEntries(['View', 'ScrollView', 'TouchableOpacity', 'TextInput', 'KeyboardAvoidingView'].map(name => [name, name])),
+          Platform: { OS: 'android' },
+        },
+      }),
       'expo-router': {
         useLocalSearchParams: () => ({ type: context.type, ...(context.vehicle ? { vehicleExpenseReturn: token } : {}) }),
         useRouter: () => ({ back() {}, push() {} }),
@@ -34,16 +40,26 @@ for (const context of [
 
     const screen = h.find(node => node.type === 'SafeAreaView');
     const scrollingFields = h.find(node => node.type === 'ScrollView');
-    assert.equal(elements(scrollingFields).some(node => node.type === 'CustomNumpad'), false,
+    // Manual creation draws its own step keypad; the vehicle return keeps the shared one.
+    const isKeypad = node => context.vehicle ? node.type === 'CustomNumpad' : node.props.accessibilityLabel === '00';
+    assert.equal(elements(scrollingFields).some(isKeypad), false,
       'Scrolling the form must not scroll the numeric keypad off-screen');
-    const siblings = screen.children.flat(Infinity).filter(child => child && typeof child === 'object');
-    const footer = siblings.find(child => elements(child).some(node => node.type === 'CustomNumpad'));
+    const flatten = children => children.flat(Infinity).flatMap(child => child?.type === 'Fragment' ? flatten(child.children) : [child]);
+    const siblings = flatten(screen.children).filter(child => child && typeof child === 'object');
+    const footer = siblings.find(child => elements(child).some(isKeypad));
     assert.ok(footer, 'Keypad footer must be a direct sibling of the scrolling form');
     assert.match(footer.props.className, /shrink-0/);
     assert.ok(siblings.indexOf(footer) > siblings.indexOf(scrollingFields));
     assert.deepEqual(Array.from(screen.props.edges), ['top', 'bottom']);
-    const keypad = h.find(node => node.type === 'CustomNumpad');
-    for (const action of ['onPress', 'onDelete', 'onClear', 'onConfirm']) assert.equal(typeof keypad.props[action], 'function');
+    if (context.vehicle) {
+      const keypad = h.find(node => node.type === 'CustomNumpad');
+      for (const action of ['onPress', 'onDelete', 'onClear', 'onConfirm']) assert.equal(typeof keypad.props[action], 'function');
+    } else {
+      for (const label of ['1', '00', '0', 'Borrar', 'Continuar']) {
+        const key = elements(footer).find(node => node.props.accessibilityLabel === label);
+        assert.equal(typeof key?.props.onPress, 'function', `footer keypad must keep ${label}`);
+      }
+    }
     h.unmount();
   });
 }

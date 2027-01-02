@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { View, TouchableOpacity, Modal, Pressable, DimensionValue } from 'react-native';
+import { View, TouchableOpacity, Modal, Pressable, DimensionValue, KeyboardAvoidingView, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Typography } from './Typography';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,6 +19,8 @@ interface BaseBottomSheetProps {
   backgroundColor?: string;
   maxHeight?: DimensionValue;
   showBlur?: boolean;
+  /** Keeps the sheet above the keyboard when it holds a text field. */
+  avoidKeyboard?: boolean;
 }
 
 export function BaseBottomSheet({
@@ -29,6 +31,7 @@ export function BaseBottomSheet({
   backgroundColor = 'bg-gray-950',
   maxHeight = '90%',
   showBlur = true,
+  avoidKeyboard = false,
 }: BaseBottomSheetProps) {
   const insets = useSafeAreaInsets();
   const translateY = useSharedValue(600);
@@ -68,8 +71,10 @@ export function BaseBottomSheet({
       animationType="none"
       onRequestClose={handleClose}
       statusBarTranslucent={true}
+      navigationBarTranslucent={true}
     >
-      <View className="flex-1 justify-end">
+      {/* On Android the bottom inset already includes the keyboard; avoiding it twice collapses the list. */}
+      <KeyboardAvoidingView behavior="padding" enabled={avoidKeyboard && Platform.OS === 'ios'} className="flex-1 justify-end">
         <Animated.View 
           className="absolute inset-0"
           style={backdropStyle}
@@ -95,20 +100,25 @@ export function BaseBottomSheet({
           ]}
         >
           {/* Drag Indicator */}
-          <View className="w-12 h-1.5 bg-white/10 rounded-full self-center mt-4 mb-6" />
+          <View className="w-12 h-1.5 bg-white/10 rounded-full self-center mt-3 mb-4" />
 
           {title && (
-            <View className="px-8 flex-row justify-between items-center mb-6">
-              <Typography variant="h3" weight="bold" className="text-white">{title}</Typography>
-              <TouchableOpacity onPress={handleClose}>
-                <Ionicons name="close-circle-outline" size={28} color="#4b5563" />
+            <View className="px-6 flex-row justify-between items-center mb-4">
+              <Typography accessibilityRole="header" weight="semibold" className="flex-1 mr-3 text-white" style={{ fontSize: 20, lineHeight: 26 }}>{title}</Typography>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Cerrar"
+                onPress={handleClose}
+                className="w-11 h-11 rounded-xl bg-white/5 items-center justify-center"
+              >
+                <Ionicons name="close" size={22} color="white" />
               </TouchableOpacity>
             </View>
           )}
 
           {children}
         </Animated.View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

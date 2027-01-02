@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, TouchableOpacity, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { Button } from './Button';
 
 interface CustomNumpadProps {
   onPress: (key: string) => void;
@@ -10,6 +11,9 @@ interface CustomNumpadProps {
   confirmColor?: string;
   confirmLabel?: string;
   compact?: boolean;
+  /** Full-width confirm button under three columns, instead of the side column. */
+  confirmBelow?: boolean;
+  confirmDisabled?: boolean;
 }
 
 export const CustomNumpad: React.FC<CustomNumpadProps> = ({ 
@@ -19,7 +23,9 @@ export const CustomNumpad: React.FC<CustomNumpadProps> = ({
   onConfirm,
   confirmColor = '#12b76a',
   confirmLabel,
-  compact = false
+  compact = false,
+  confirmBelow = false,
+  confirmDisabled = false,
 }) => {
   const numpadKeys = [
     ['1', '2', '3'],
@@ -56,6 +62,37 @@ export const CustomNumpad: React.FC<CustomNumpadProps> = ({
       {children}
     </Text>
   );
+
+  if (confirmBelow) {
+    return (
+      <View className="p-3 gap-2 rounded-3xl bg-surface-base border border-white/10">
+        {numpadKeys.map(row => (
+          <View key={row[0]} className="flex-row gap-2">
+            {row.map(key => (
+              <TouchableOpacity
+                key={key}
+                accessibilityRole="button"
+                accessibilityLabel={key === '⌫' ? 'Borrar' : key}
+                onPress={() => key === '⌫' ? onDelete() : onPress(key)}
+                className="flex-1 items-center justify-center rounded-2xl bg-gray-900 border border-gray-800 active:bg-gray-800"
+                style={{ height: 58 }}
+              >
+                {key === '⌫' ? <Ionicons name="backspace-outline" size={24} color="#94a3b8" /> : <KeyText>{key}</KeyText>}
+              </TouchableOpacity>
+            ))}
+          </View>
+        ))}
+        <Button
+          title={confirmLabel}
+          accessibilityRole="button"
+          accessibilityLabel={confirmLabel}
+          accessibilityState={{ disabled: confirmDisabled }}
+          disabled={confirmDisabled}
+          onPress={onConfirm}
+        />
+      </View>
+    );
+  }
 
   return (
     <View className="flex-row px-3 py-2 gap-x-2">

@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { harness, elements, text } = require('../vehicles/finance-options-harness.cjs');
 
-test('/transaction/new passes compact={true} to CustomNumpad for ordinary creation', () => {
+test('/transaction/new uses its own step keypad for ordinary creation', () => {
   const h = harness(({ react }) => ({
     'expo-router': {
       useLocalSearchParams: () => ({ type: 'EX' }),
@@ -23,16 +23,24 @@ test('/transaction/new passes compact={true} to CustomNumpad for ordinary creati
     '@/components/ui/SelectModal': { SelectModal: props => react.createElement('SelectModal', props) },
   }));
   h.mount(h.load('app/transaction/new.tsx').default, {});
-  const keypad = h.find(node => node.type === 'CustomNumpad');
-  assert.equal(keypad.props.compact, true, '/transaction/new must pass compact={true} to CustomNumpad');
+  const nodes = elements(h.render());
+  assert.equal(nodes.some(node => node.type === 'CustomNumpad'), false, 'ordinary creation has no confirm-in-keypad layout');
+  for (const label of ['00', '0', 'Borrar']) assert.ok(h.button(label), `step keypad must keep ${label}`);
+  assert.equal(h.button('Continuar').props.disabled, true);
   h.unmount();
 });
 
 test('/transaction/new preserves EX/IN/TR selector and all form fields', () => {
   const h = harness(({ react }) => ({
     'expo-router': {
-      useLocalSearchParams: () => ({ type: 'EX' }),
+      useLocalSearchParams: () => ({ type: 'EX', amount: '10' }),
       useRouter: () => ({ back() {}, push() {} }),
+      useFocusEffect: effect => react.useEffect(() => effect(), [effect]),
+    },
+    'react-native': {
+      ...Object.fromEntries(['View', 'ScrollView', 'TouchableOpacity', 'TextInput', 'KeyboardAvoidingView'].map(name => [name, name])),
+      Platform: { OS: 'android' },
+      BackHandler: { addEventListener: () => ({ remove() {} }) },
     },
     '@tanstack/react-query': {
       useQueryClient: () => ({ invalidateQueries() {} }),
@@ -54,7 +62,7 @@ test('/transaction/new preserves EX/IN/TR selector and all form fields', () => {
   // Check EX/IN/TR selector exists
   const typeButtons = elements(tree).filter(node =>
     node.type === 'TouchableOpacity' &&
-    (text(node).includes('GASTO') || text(node).includes('INGRESO') || text(node).includes('TRANSF'))
+    (text(node).includes('Gasto') || text(node).includes('Ingreso') || text(node).includes('Transferencia'))
   );
   assert.ok(typeButtons.length >= 3, 'Form must have EX/IN/TR type selector with all three options');
 
@@ -69,8 +77,11 @@ test('/transaction/new preserves EX/IN/TR selector and all form fields', () => {
   // Concept and Notes are TextInput placeholders, check props
   const textInputs = elements(tree).filter(node => node.type === 'TextInput');
   const placeholders = textInputs.map(n => n.props.placeholder || '').join(' ');
-  assert.ok(placeholders.includes('Concepto'), 'Form must have concept TextInput');
-  assert.ok(placeholders.includes('Notas'), 'Form must have notes TextInput');
+  const labels = textInputs.map(n => n.props.accessibilityLabel);
+  assert.ok(labels.includes('Concepto'), 'Form must have concept TextInput');
+  assert.ok(labels.includes('Notas'), 'Form must have notes TextInput');
+  assert.ok(placeholders.includes('Almuerzo'), 'Concept keeps its example placeholder');
+  assert.ok(placeholders.includes('Notas'), 'Notes keeps its placeholder');
 
   h.unmount();
 });

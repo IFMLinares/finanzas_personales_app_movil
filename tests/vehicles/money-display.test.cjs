@@ -48,7 +48,12 @@ for (const context of [
     const categories = [{ id: 3, name: 'Repairs', type: 'EX' }, { id: 4, name: 'Income', type: 'IN' }];
     const summary = { rates: { USD: 40.123456 } };
     const h = harness(({ react }) => ({
-      'expo-router': { useLocalSearchParams: () => ({ type: context.type, ...(context.vehicle ? { vehicleExpenseReturn: token } : {}) }), useRouter: () => ({ back() {}, push() {} }) },
+      'react-native': {
+        ...Object.fromEntries(['View', 'ScrollView', 'TouchableOpacity', 'TextInput', 'KeyboardAvoidingView'].map(name => [name, name])),
+        Platform: { OS: 'android' },
+        BackHandler: { addEventListener: () => ({ remove() {} }) },
+      },
+      'expo-router': { useLocalSearchParams: () => ({ type: context.type, ...(context.vehicle ? { vehicleExpenseReturn: token } : {}) }), useRouter: () => ({ back() {}, push() {} }), useFocusEffect: effect => react.useEffect(() => effect(), [effect]) },
       '@tanstack/react-query': {
         useQueryClient: () => ({ invalidateQueries() {} }),
         useQuery: ({ queryKey }) => ({ data: queryKey[0] === 'accounts' ? accounts : queryKey[0] === 'categories' ? categories : queryKey[0] === 'dashboardSummary' ? summary : undefined }),
@@ -70,27 +75,34 @@ for (const context of [
     h.mount(h.load('app/transaction/new.tsx').default, {});
     const hero = () => h.find(node => node.props.variant === 'h1');
     assert.match(text(hero()), /0,00/);
-    for (const digit of '12587787') { h.find(node => node.type === 'CustomNumpad').props.onPress(digit); h.render(); }
+    // Manual creation uses the stepped keypad; the vehicle return keeps the shared one.
+    const keypad = () => h.find(node => node.type === 'CustomNumpad').props;
+    const press = digit => { if (context.vehicle) keypad().onPress(digit); else h.button(digit).props.onPress(); h.render(); };
+    const erase = () => { if (context.vehicle) keypad().onDelete(); else h.button('Borrar').props.onPress(); h.render(); };
+    const clear = () => { if (context.vehicle) { keypad().onClear(); h.render(); } else for (let index = 0; index < 8; index++) erase(); };
+    for (const digit of '12587787') press(digit);
     assert.match(text(hero()), /125\.877,87/);
-    h.find(node => node.type === 'CustomNumpad').props.onDelete(); h.render();
+    erase();
     assert.match(text(hero()), /12\.587,78/);
-    h.find(node => node.type === 'CustomNumpad').props.onClear(); h.render();
+    clear();
     assert.match(text(hero()), /0,00/);
-    for (const digit of '12587787') { h.find(node => node.type === 'CustomNumpad').props.onPress(digit); h.render(); }
+    for (const digit of '12587787') press(digit);
 
-    h.find(node => node.type === 'TouchableOpacity' && text(node).includes(context.type === 'TR' ? 'Origen' : 'Seleccionar cuenta')).props.onPress();
+    h.find(node => node.type === 'TouchableOpacity' && text(node).includes(context.vehicle ? 'Seleccionar cuenta' : 'Elegir cuenta')).props.onPress();
     const accountModal = h.find(node => node.type === 'SelectModal' && node.props.title === 'Seleccionar Cuenta' && node.props.isVisible);
     assert.match(accountModal.props.options[0].sublabel, /1\.234,57/);
     accountModal.props.onSelect({ id: 1 });
+    if (!context.vehicle) { h.button('Continuar').props.onPress(); h.render(); }
     if (context.type === 'TR') {
-      h.find(node => node.type === 'TouchableOpacity' && text(node).includes('Destino')).props.onPress();
+      h.find(node => node.props.accessibilityLabel === 'Hacia: Seleccionar cuenta').props.onPress();
       h.find(node => node.type === 'SelectModal' && node.props.title === 'Hacia (Destino)' && node.props.isVisible).props.onSelect({ id: 2 });
       await h.settle();
     } else {
       h.find(node => node.type === 'TouchableOpacity' && text(node).includes('Seleccionar categoría')).props.onPress();
       h.find(node => node.type === 'SelectModal' && node.props.title === 'Selecciona Categoría' && node.props.isVisible).props.onSelect({ id: context.type === 'IN' ? 4 : 3 });
     }
-    h.find(node => node.type === 'CustomNumpad').props.onConfirm();
+    if (context.vehicle) keypad().onConfirm();
+    else h.button({ EX: 'Guardar gasto', IN: 'Guardar ingreso', TR: 'Guardar transferencia' }[context.type]).props.onPress();
     await h.settle();
     assert.equal(calls.length, 1);
     assert.equal(calls[0].amount, 125877.87);

@@ -1,14 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, TouchableOpacity, ScrollView, FlatList, ActivityIndicator } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { View, TouchableOpacity, ScrollView, FlatList, ActivityIndicator, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Typography } from './Typography';
 import { BaseBottomSheet } from './BaseBottomSheet';
+
+const SEARCH_THRESHOLD = 8;
+
+const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 interface Option {
   id: string | number;
   label: string;
   sublabel?: string;
+  /** Short figure shown on the right, such as a balance. */
+  value?: string;
   icon?: string;
   color?: string;
   parentId?: string | number | null;
@@ -54,7 +59,7 @@ export function SelectModal({
   const [layoutHeight, setLayoutHeight] = useState(0);
   const [contentHeight, setContentHeight] = useState(-1);
   const autoTriggered = useRef<{ layout: number; content: number; next: string | null } | null>(null);
-  const insets = useSafeAreaInsets();
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     if (isVisible) {
@@ -66,6 +71,7 @@ export function SelectModal({
         }
       }
     } else {
+      setQuery('');
       autoTriggered.current = null;
       setLayoutHeight(0);
       setContentHeight(0);
@@ -94,81 +100,80 @@ export function SelectModal({
     }));
   };
 
-  const visibleOptions = options.filter(option => {
-    if (!option.parentId) return true;
-    return expandedParents[option.parentId];
-  });
+  // A paginated list only holds the loaded pages, so a local search would miss results.
+  const searchable = !paginated && options.length >= SEARCH_THRESHOLD;
+  const term = searchable ? normalize(query) : '';
+  const parentOf = (option: Option) => option.parentId ? options.find(item => item.id === option.parentId) : undefined;
+  const matches = (option?: Option) => !!option &&
+    [option.label, option.sublabel, option.value].some(text => !!text && normalize(text).includes(term));
+
+  const visibleOptions = options.filter(option => term
+    ? matches(option) || matches(parentOf(option))
+    : !option.parentId || expandedParents[option.parentId]);
 
   const renderOption = (option: Option) => {
     const isSelected = selectedValue === option.id;
-    const isParent = option.hasChildren;
     const isChild = !!option.parentId;
-    const isExpanded = expandedParents[option.id];
+    const isExpanded = !!expandedParents[option.id];
+    const detail = option.sublabel || (term ? parentOf(option)?.label : undefined);
 
     return (
-      <View key={option.id} className={isChild ? "ml-6 mt-1" : "mt-2"}>
-        <View
-          className={`flex-row items-center rounded-3xl border ${
-            isSelected
-              ? 'bg-brand-500/10 border-brand-500'
-              : 'bg-white/5 border-white/5'
-          }`}
+      <View
+        key={option.id}
+        className={`flex-row items-center rounded-2xl ${isSelected ? 'bg-brand-500/20' : ''}`}
+      >
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={[option.label, detail, option.value].filter(Boolean).join(', ')}
+          accessibilityState={{ selected: isSelected }}
+          onPress={() => {
+            onSelect(option);
+            onClose();
+          }}
+          activeOpacity={0.7}
+          className="flex-1 flex-row items-center py-2 pr-3"
+          style={{ minHeight: isChild ? 50 : 58, paddingLeft: isChild && !term ? 62 : 12 }}
         >
-          <TouchableOpacity
-            onPress={() => {
-              onSelect(option);
-              onClose();
-            }}
-            activeOpacity={0.7}
-            className="flex-1 flex-row items-center p-5"
-          >
-            {option.icon && (
-              <View
-                className="w-10 h-10 rounded-2xl justify-center items-center mr-4"
-                style={{ backgroundColor: option.color ? `${option.color}20` : 'rgba(255,255,255,0.05)' }}
-              >
-                <Ionicons
-                  name={option.icon as any}
-                  size={20}
-                  color={option.color || (isSelected ? '#465fff' : '#94a3b8')}
-                />
-              </View>
-            )}
-            <View className="flex-1">
-              <Typography
-                variant="body"
-                weight={isSelected ? "bold" : "semibold"}
-                className={isSelected ? 'text-brand-500' : 'text-white'}
-              >
-                {option.label}
-              </Typography>
-              {option.sublabel && (
-                <Typography variant="caption" className="text-ink-tertiary mt-0.5">
-                  {option.sublabel}
-                </Typography>
-              )}
-            </View>
-
-            {isSelected && (
-              <View className="w-5 h-5 rounded-full bg-brand-500 justify-center items-center ml-2">
-                <Ionicons name="checkmark" size={12} color="white" />
-              </View>
-            )}
-          </TouchableOpacity>
-
-          {isParent && !isChild && (
-            <TouchableOpacity
-              onPress={() => toggleExpand(option.id)}
-              className="pr-5 py-5 pl-2"
+          {option.icon && (!isChild || !!term) && (
+            <View
+              className="w-10 h-10 rounded-xl justify-center items-center mr-3"
+              style={{ backgroundColor: option.color ? `${option.color}20` : 'rgba(255,255,255,0.06)' }}
             >
               <Ionicons
-                name={isExpanded ? "chevron-up" : "chevron-down"}
-                size={18}
-                color="#64748b"
+                name={option.icon as any}
+                size={20}
+                color={option.color || (isSelected ? '#a5b1ff' : '#94a3b8')}
               />
-            </TouchableOpacity>
+            </View>
           )}
-        </View>
+          <View className="flex-1 mr-2">
+            <Typography weight={isSelected ? 'semibold' : 'regular'} className="text-white" style={{ fontSize: 16, lineHeight: 22 }}>
+              {option.label}
+            </Typography>
+            {!!detail && (
+              <Typography className="text-ink-secondary" style={{ fontSize: 14, lineHeight: 19 }}>{detail}</Typography>
+            )}
+          </View>
+          {!!option.value && (
+            <Typography className="text-ink-secondary" style={{ fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'] }}>{option.value}</Typography>
+          )}
+          <View className="w-5 ml-2 items-center">
+            {isSelected && <Ionicons name="checkmark" size={18} color="#a5b1ff" />}
+          </View>
+        </TouchableOpacity>
+
+        {option.hasChildren && !isChild && !term && (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`${isExpanded ? 'Contraer' : 'Expandir'} ${option.label}`}
+            accessibilityState={{ expanded: isExpanded }}
+            onPress={() => toggleExpand(option.id)}
+            className="items-center justify-center"
+            style={{ width: 48, minHeight: 58 }}
+          >
+            <Ionicons name={isExpanded ? 'chevron-up' : 'chevron-down'} size={18} color="#94a3b8" />
+          </TouchableOpacity>
+        )}
       </View>
     );
   };
@@ -202,16 +207,38 @@ export function SelectModal({
       onClose={onClose}
       title={title}
       maxHeight="85%"
+      backgroundColor="bg-surface-base"
+      avoidKeyboard={searchable}
     >
-      <View className="px-8 mb-4">
+      <View className="px-4 shrink">
+        {searchable && (
+          <View className="flex-row items-center mb-2 px-4 rounded-2xl border border-white/10 bg-white/5">
+            <Ionicons name="search" size={18} color="#94a3b8" />
+            <TextInput
+              accessibilityLabel="Buscar"
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Buscar"
+              placeholderTextColor="#94a3b8"
+              autoCorrect={false}
+              className="flex-1 ml-2 text-white"
+              style={{ height: 50, fontSize: 16, fontFamily: 'Outfit_400Regular' }}
+            />
+            {!!query && (
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Borrar búsqueda" onPress={() => setQuery('')} className="w-11 h-11 -mr-3 items-center justify-center">
+                <Ionicons name="close-circle" size={18} color="#94a3b8" />
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
         {paginated ? (
           <FlatList
             data={options}
             keyExtractor={item => String(item.id)}
             renderItem={({ item }) => renderOption(item)}
             showsVerticalScrollIndicator={false}
-            style={{ maxHeight: '70%' }}
-            contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 24) }}
+            style={{ flexShrink: 1 }}
+            contentContainerStyle={{ paddingBottom: 8 }}
             onLayout={event => setLayoutHeight(event.nativeEvent.layout.height)}
             onContentSizeChange={(_, height) => setContentHeight(height)}
             onEndReached={onEndReached}
@@ -221,11 +248,16 @@ export function SelectModal({
         ) : (
           <ScrollView
             showsVerticalScrollIndicator={false}
-            className="gap-3"
-            style={{ maxHeight: '70%' }}
-            contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 24) }}
+            keyboardShouldPersistTaps="handled"
+            style={{ flexGrow: 0, flexShrink: 1 }}
+            contentContainerStyle={{ paddingBottom: 8 }}
           >
             {visibleOptions.map(renderOption)}
+            {!!term && visibleOptions.length === 0 && (
+              <Typography accessibilityLiveRegion="polite" className="text-ink-secondary text-center py-6" style={{ fontSize: 16, lineHeight: 22 }}>
+                {`Sin resultados para «${query.trim()}»`}
+              </Typography>
+            )}
           </ScrollView>
         )}
 
@@ -235,19 +267,14 @@ export function SelectModal({
               onClose();
               onFooterPress?.();
             }}
-            className="mt-6 flex-row items-center justify-center py-4 bg-brand-500/10 rounded-2xl border border-brand-500/20"
+            accessibilityRole="button"
+            className="mt-2 flex-row items-center justify-center rounded-2xl border border-brand-500/40"
+            style={{ minHeight: 52 }}
           >
-            <Ionicons name="add-circle-outline" size={20} color="#465fff" className="mr-2" />
-            <Typography weight="bold" className="text-brand-500 ml-2">{footerLabel}</Typography>
+            <Ionicons name="add-circle-outline" size={20} color="#a5b1ff" />
+            <Typography weight="semibold" className="ml-2" style={{ color: '#a5b1ff', fontSize: 16, lineHeight: 22 }}>{footerLabel}</Typography>
           </TouchableOpacity>
         )}
-
-        <TouchableOpacity
-          onPress={onClose}
-          className="mt-3 py-4 bg-white/5 rounded-2xl items-center border border-white/5 mb-4"
-        >
-          <Typography weight="bold" className="text-ink-secondary">Cancelar</Typography>
-        </TouchableOpacity>
       </View>
     </BaseBottomSheet>
   );
